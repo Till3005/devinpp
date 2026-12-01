@@ -395,7 +395,14 @@ async function renderSettings() {
     <div class="settings-box">
       <h3>Cost Guard 策略</h3>
       <div class="mode-row">
-        ${['off', 'warn', 'enforce'].map((m) => `<button class="mode-btn ${p.mode === m ? 'on' : ''}" onclick="setMode('${m}')">${m}</button>`).join('')}
+        <button class="mode-btn ${p.masterSwitch ? 'on' : ''}" onclick="setPolicy({masterSwitch:${!p.masterSwitch}})">总开关 ${p.masterSwitch ? '开' : '关'}</button>
+        ${['off', 'warn', 'enforce'].map((m) => `<button class="mode-btn ${p.mode === m ? 'on' : ''}" onclick="setPolicy({mode:'${m}'})">${m}</button>`).join('')}
+        <button class="mode-btn ${p.requireStandardSpeed ? 'on' : ''}" onclick="setPolicy({requireStandardSpeed:${!p.requireStandardSpeed}})">standard speed ${p.requireStandardSpeed ? '强制' : '不强制'}</button>
+      </div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+        <span style="font-size:11px;color:var(--dim)">免费模型 allowlist</span>
+        <input id="allow-models" value="${esc((p.allowedModels || []).join(','))}" style="width:260px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:5px 8px;font:12px var(--mono)">
+        <button class="btn" onclick="saveAllowedModels()">保存</button>
       </div>
       <div class="policy-note">
         off：不干预。warn：检测到付费模型/非 standard speed 时提示但不改配置。enforce：在 devinpp 驱动的 session 上主动把模型纠正回 allowlist（${esc((p.allowedModels || []).join(', '))}）+ standard speed，纠正不了就拒绝执行。<br><br>
@@ -404,9 +411,13 @@ async function renderSettings() {
     </div>`;
 }
 
-window.setMode = async (mode) => {
-  await fetch('/api/policy', { method: 'POST', body: JSON.stringify({ mode }) });
+window.setPolicy = async (patch) => {
+  await fetch('/api/policy', { method: 'POST', body: JSON.stringify(patch) });
   renderSettings();
+};
+window.saveAllowedModels = () => {
+  const allowedModels = ($('#allow-models')?.value || '').split(',').map((m) => m.trim()).filter(Boolean);
+  setPolicy({ allowedModels });
 };
 
 function renderPlugins() {

@@ -186,7 +186,8 @@ async function main() {
       }
       const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
       try {
-        await loadSession(client, sessionId, flag('cwd') ?? cwd);
+        const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
+        await applyPolicy(client, sessionId, loaded, loadPolicy());
         const res = await client.prompt(sessionId, item.text);
         item.state = 'sent';
         item.sentAt = new Date().toISOString();
@@ -218,7 +219,8 @@ async function main() {
     }
     const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
     try {
-      await loadSession(client, sessionId, flag('cwd') ?? cwd);
+      const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
+      await applyPolicy(client, sessionId, loaded, loadPolicy());
       const res = await client.prompt(sessionId, prompt);
       console.log(`rescued ${sessionId}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
     } finally {

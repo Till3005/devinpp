@@ -85,17 +85,17 @@ export async function applyPolicy(
     if (!verdict.allowed || verdict.reasons.length) log(`cost-guard warn: ${verdict.reasons.join('; ')}`);
     return { model: before.model, speed: before.speed };
   }
-  if (before.model && before.model !== targetModel) {
+  if (current('model') !== targetModel) {
     const res = await client.setConfigOption(sessionId, 'model', targetModel);
     configOptions = (res.configOptions ?? []) as NonNullable<ConfigLike['configOptions']>;
   }
-  if (policy.requireStandardSpeed && current('speed') && current('speed') !== 'standard') {
+  if (policy.requireStandardSpeed && current('speed') !== 'standard') {
     const res = await client.setConfigOption(sessionId, 'speed', 'standard');
     configOptions = (res.configOptions ?? []) as NonNullable<ConfigLike['configOptions']>;
   }
   const model = current('model');
   const speed = current('speed');
-  if (model && !policy.allowedModels.includes(model)) throw new Error(`cost-guard enforce: refusing paid model ${model}`);
-  if (policy.requireStandardSpeed && speed && speed !== 'standard') throw new Error(`cost-guard enforce: refusing paid speed ${speed}`);
+  if (!model || !policy.allowedModels.includes(model)) throw new Error(`cost-guard enforce: unable to verify free-safe model ${model ?? '(missing)'}`);
+  if (policy.requireStandardSpeed && speed !== 'standard') throw new Error(`cost-guard enforce: unable to verify standard speed ${speed ?? '(missing)'}`);
   return { model, speed: speed ?? 'standard' };
 }

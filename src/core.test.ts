@@ -6,6 +6,7 @@ import { replayTranscript } from './ledger.ts';
 import { HUD_PAYLOAD } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
+import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -91,4 +92,54 @@ test('local session state model treats alerts as observed rescue evidence and co
   const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'paid-model', tokens: 220000, contextWindow: 262000 });
   assert.equal(risk.status, 'at_risk');
   assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
+});
+
+
+test('cost guard enforce rewrites unsafe or missing model config before prompting', async () => {
+  const writes: Array<[string, string, string]> = [];
+  const current: Record<string, string> = { model: 'paid-model', speed: 'fast' };
+  const client = {
+    async setConfigOption(sessionId: string, configId: string, value: string) {
+      writes.push([sessionId, configId, value]);
+      current[configId] = value;
+      return { configOptions: Object.entries(current).map(([id, currentValue]) => ({ id, currentValue })) };
+    },
+  };
+  const result = await applyPolicy(client, 's1', { configOptions: [
+    { id: 'model', currentValue: 'paid-model' },
+    { id: 'speed', currentValue: 'fast' },
+  ] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {});
+  assert.deepEqual(writes, [['s1', 'model', 'swe-2-high'], ['s1', 'speed', 'standard']]);
+  assert.deepEqual(result, { model: 'swe-2-high', speed: 'standard' });
+});
+
+test('cost guard enforce fails closed when final config cannot be verified', async () => {
+  const client = {
+    async setConfigOption() {
+      return { configOptions: [{ id: 'model', currentValue: 'paid-model' }] };
+    },
+  };
+  await assert.rejects(
+    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {}),
+    /unable to verify free-safe model/,
+  );
+});
+
+test('cost guard warn detects but does not mutate unsafe config', async () => {
+  let writes = 0;
+  const warnings: string[] = [];
+  const client = {
+    async setConfigOption() {
+      writes += 1;
+      return { configOptions: [] };
+    },
+  };
+  const result = await applyPolicy(client, 's1', { configOptions: [
+    { id: 'model', currentValue: 'paid-model' },
+    { id: 'speed', currentValue: 'fast' },
+  ] }, { ...DEFAULT_POLICY, mode: 'warn' }, (msg) => warnings.push(msg));
+  assert.equal(writes, 0);
+  assert.equal(result.model, 'paid-model');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /paid-model/);
 });

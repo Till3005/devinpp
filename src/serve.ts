@@ -233,6 +233,10 @@ export function serve() {
           const policy = loadPolicy();
           if (patch.mode && ['off', 'warn', 'enforce'].includes(patch.mode)) policy.mode = patch.mode as PolicyMode;
           if (typeof patch.masterSwitch === 'boolean') policy.masterSwitch = patch.masterSwitch;
+          if (typeof patch.requireStandardSpeed === 'boolean') policy.requireStandardSpeed = patch.requireStandardSpeed;
+          if (Array.isArray(patch.allowedModels) && patch.allowedModels.every((m: unknown) => typeof m === 'string' && m.trim()) && patch.allowedModels.length) {
+            policy.allowedModels = patch.allowedModels.map((m: string) => m.trim());
+          }
           savePolicy(policy);
           return json(res, { ok: true, policy });
         }
