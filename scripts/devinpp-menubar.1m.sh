@@ -2,7 +2,9 @@
 # xbar/SwiftBar plugin. Copy or symlink into the xbar/SwiftBar plugins folder.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 node --input-type=module <<'NODE'
-const state = await fetch('http://127.0.0.1:3426/api/state').then((r) => r.json()).catch(() => null);
+const base = 'http://127.0.0.1:3426';
+const action = '/Users/devin/repos/devinpp/scripts/devinpp-xbar-action.sh';
+const state = await fetch(base + '/api/state').then((r) => r.json()).catch(() => null);
 if (!state) {
   console.log('D++ off | color=#d95c5c');
   console.log('---');
@@ -11,17 +13,44 @@ if (!state) {
 }
 const locals = state.locals || [];
 const count = (status) => locals.filter((l) => l.assessment?.status === status).length;
-const rescue = count('needs_rescue');
-const active = count('possibly_active');
-const risk = count('at_risk');
+const rescueItems = locals.filter((l) => l.assessment?.status === 'needs_rescue');
+const activeItems = locals.filter((l) => l.assessment?.status === 'possibly_active');
+const riskItems = locals.filter((l) => l.assessment?.status === 'at_risk');
+const rescue = rescueItems.length;
+const active = activeItems.length;
+const risk = riskItems.length;
 const color = rescue ? '#d9a13c' : risk ? '#d95c5c' : active ? '#5b8dd9' : '#3fb970';
+const mode = state.policy?.mode || '?';
 console.log(`D++ ${rescue ? rescue + '救' : active ? active + '跑' : risk ? risk + '险' : '稳'} | color=${color}`);
 console.log('---');
 console.log(`要救 ${rescue} · 可能在跑 ${active} · 风险 ${risk} · 空闲 ${count('idle')}`);
-for (const l of locals.filter((x) => x.assessment?.status === 'needs_rescue').slice(0, 5)) {
-  console.log(`${l.id} — ${l.assessment?.label || '要救'}`);
-}
-console.log('---');
+console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开关关'} | color=${mode === 'enforce' ? '#3fb970' : mode === 'warn' ? '#d9a13c' : '#d95c5c'}`);
 console.log('打开 Devin++ 控制面 | href=http://127.0.0.1:3426/');
-console.log(`Cost Guard: ${state.policy?.mode || '?'}${state.policy?.masterSwitch ? '' : '（总开关关）'}`);
+console.log('---');
+if (rescueItems.length) {
+  console.log('要救');
+  for (const l of rescueItems.slice(0, 5)) {
+    const ctx = l.ctx ? ` · ctx ${Math.round((l.ctx.used / Math.max(1, l.ctx.size)) * 100)}%` : '';
+    console.log(`${l.id} — ${l.assessment?.label || '要救'}${ctx}`);
+    console.log(`--排队恢复 | bash=${action} param1=queue param2=${l.id} terminal=false refresh=true`);
+    console.log(`--立即恢复（确认后发送） | bash=${action} param1=dispatch param2=${l.id} terminal=false refresh=true`);
+    if (!l.watching) console.log(`--接管 watch（会中断当前回合） | bash=${action} param1=watch param2=${l.id} terminal=false refresh=true`);
+  }
+  console.log('---');
+}
+if (activeItems.length) {
+  console.log('可能在跑');
+  for (const l of activeItems.slice(0, 4)) {
+    console.log(`${l.id}${l.watching ? ' · watching' : ''}`);
+    if (l.watching) console.log(`--停止 watch | bash=${action} param1=unwatch param2=${l.id} terminal=false refresh=true`);
+  }
+  console.log('---');
+}
+if (riskItems.length) {
+  console.log('风险');
+  for (const l of riskItems.slice(0, 4)) console.log(`${l.id} — ${(l.assessment?.risks || []).join('、') || '成本风险'}`);
+  console.log('---');
+}
+console.log(`切换 enforce | bash=${action} param1=policy-enforce terminal=false refresh=true`);
+console.log(`切换 warn | bash=${action} param1=policy-warn terminal=false refresh=true`);
 NODE
