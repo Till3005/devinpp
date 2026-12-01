@@ -267,6 +267,10 @@ export function serve() {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
         return res.end(uiHtml);
       }
+      if (url.pathname === '/design/devinpp-mark-white.png') {
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
+        return res.end(readFileSync(join(repoRoot, 'design', 'devinpp-mark-white.png')));
+      }
       if (url.pathname === '/api/state') return json(res, await state());
       if (url.pathname === '/api/usage') return json(res, usageReport());
       if (url.pathname === '/api/cloud') {
