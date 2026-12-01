@@ -25,6 +25,22 @@ const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
 let cloudSnapshot: any = null;
 const sseClients = new Set<ServerResponse>();
+const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
+function readUiRegistry() {
+  try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [] }; }
+}
+function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
+function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages', input: any) {
+  const registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
+  const item: any = { id: cleanText(input?.id, 80) };
+  if (!item.id) throw new Error('ui item id required');
+  if (kind === 'statusItems') Object.assign(item, { text: cleanText(input?.text, 160), title: cleanText(input?.title, 240) });
+  else Object.assign(item, { title: cleanText(input?.title, 120), lines: Array.isArray(input?.lines) ? input.lines.slice(0, 80).map((line: unknown) => cleanText(line, 500)) : [] });
+  registry[kind] = registry[kind].filter((old: any) => old.id !== item.id).concat(item);
+  mkdirSync(dirname(uiRegistryFile), { recursive: true });
+  writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
+  return registry;
+}
 
 function publishSse(event: string, data: unknown) {
   const payload = `event: ${event}\ndata: ${JSON.stringify({ at: new Date().toISOString(), data })}\n\n`;
@@ -285,6 +301,24 @@ export function serve() {
         return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
       }
 
+      if (url.pathname === '/api/ui-registry') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          const kind = patch.kind === 'panels' || patch.kind === 'pages' ? patch.kind : 'statusItems';
+          let registry;
+          if (patch.remove) {
+            registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
+            registry[kind] = registry[kind].filter((old: any) => old.id !== patch.remove);
+            writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
+          } else registry = upsertUiItem(kind, patch.item ?? {});
+          publishSse('change', { kind: 'ui-registry' });
+          return json(res, { ok: true, registry });
+        }
+        return json(res, { apiVersion: 1, registry: readUiRegistry() });
+      }
+
       if (url.pathname === '/api/middleware') {
         if (req.method === 'POST') {
           let body = '';
@@ -297,7 +331,7 @@ export function serve() {
           return json(res, { ok: true, middleware: middleware.list() });
         }
         await middleware.load();
-        return json(res, { apiVersion: 1, directory: join(process.env.HOME ?? '', '.config', 'devinpp', 'middleware'), middleware: middleware.list() });
+        return json(res, { apiVersion: 1, directory: join(process.env.HOME ?? '', '.config', 'devinpp', 'middleware'), middleware: middleware.list(), uiStatusItems: readUiRegistry().statusItems ?? [] });
       }
 
       if (url.pathname === '/api/features') {

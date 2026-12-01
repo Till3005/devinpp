@@ -285,6 +285,10 @@
   .skeleton-wrap { padding: 18px 24px; max-width: 780px; }
   .skeleton-row { height: 54px; border-radius: 6px; margin: 8px 0; background: linear-gradient(90deg,rgba(255,255,255,.025),rgba(255,255,255,.055),rgba(255,255,255,.025)); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
   @keyframes skeleton { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .ui-panel { padding: 12px 24px; border-top: 1px solid var(--line); }
+  .ui-panel h3 { margin: 0 0 6px; font-size: 13px; font-weight: 520; }
+  .ui-panel-line { color: var(--dim); font-size: 12px; line-height: 20px; white-space: pre-wrap; }
+  .ui-status-item { color: var(--dim); }
   .chart-box { margin: 8px 0 18px; padding: 6px 0 10px; border: 0; border-radius: 0; background: transparent; }
   .chart-summary { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 2px 0 12px; }
   .chart-summary strong { display: block; font-size: 30px; line-height: 34px; font-weight: 520; letter-spacing: -.03em; color: var(--text); }
@@ -367,6 +371,7 @@ async function load() {
   try {
     const r = await fetch('/api/state');
     state = await r.json();
+    void loadUiRegistry();
     $('#conn').innerHTML = 'daemon <b>已连接</b>';
     renderSidebar();
     if (selected) renderDetail();
@@ -603,15 +608,70 @@ window.dispatchQueue = async () => {
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 let currentTab = 'sessions';
+let uiRegistry = { statusItems: [], panels: [], pages: [] };
+async function postUiItem(kind, item, remove) {
+  const r = await fetch('/api/ui-registry', { method: 'POST', body: JSON.stringify({ kind, item, remove }) });
+  const body = await r.json();
+  uiRegistry = body.registry;
+  syncUiChrome();
+  if (currentTab === 'sessions') renderBoard();
+  return item.id;
+}
+window.devinPlus = {
+  apiVersion: 1,
+  registerStatusItem: (item) => postUiItem('statusItems', item),
+  registerPanel: (item) => postUiItem('panels', item),
+  registerPage: (item) => postUiItem('pages', item),
+  unregisterStatusItem: (id) => postUiItem('statusItems', {}, id),
+  unregisterPanel: (id) => postUiItem('panels', {}, id),
+  unregisterPage: (id) => postUiItem('pages', {}, id),
+};
+async function loadUiRegistry() {
+  const d = await fetch('/api/ui-registry').then((r) => r.json()).catch(() => null);
+  if (d?.registry) uiRegistry = d.registry;
+  syncUiChrome();
+}
+function syncUiChrome() {
+  document.querySelectorAll('.ui-status-item').forEach((el) => el.remove());
+  const quota = document.querySelector('.quota');
+  for (const item of (uiRegistry.statusItems || []).slice(-4)) {
+    const el = document.createElement('div');
+    el.className = 'ui-status-item';
+    el.textContent = item.text || item.id;
+    if (item.title) el.title = item.title;
+    quota?.prepend(el);
+  }
+  const tabs = document.querySelector('.tabs');
+  tabs?.querySelectorAll('[data-uipage]').forEach((el) => el.remove());
+  for (const page of (uiRegistry.pages || [])) {
+    const el = document.createElement('div');
+    el.className = 'tab' + (currentTab === 'uipage:' + page.id ? ' on' : '');
+    el.dataset.tab = 'uipage:' + page.id;
+    el.dataset.uipage = page.id;
+    el.title = page.title || page.id;
+    el.setAttribute('aria-label', page.title || page.id);
+    el.onclick = () => switchTab('uipage:' + page.id);
+    el.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.8h8v10.4H4z" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.8 5.4h4.4M5.8 8h4.4M5.8 10.6h2.8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span></span>';
+    tabs?.appendChild(el);
+  }
+}
 window.switchTab = (tab) => {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   if (tab === 'usage') renderUsage();
   else if (tab === 'settings') renderSettings();
   else if (tab === 'plugins') renderPlugins();
+  else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
   else { renderSidebar(); if (selected) renderDetail(); else location.reload(); }
   if (tab === 'sessions') renderSessionsHome();
 };
+
+function renderUiPage(id) {
+  const page = (uiRegistry.pages || []).find((item) => item.id === id);
+  $('#content').innerHTML = page
+    ? `<div class="board-wrap"><div class="board-head"><h2>${esc(page.title || page.id)}</h2><span>devinPlus registered page · text-only safe UI</span></div>${(page.lines || []).map((line) => `<div class="ui-panel-line">${esc(line)}</div>`).join('')}</div>`
+    : '<div class="empty">registered page 不存在</div>';
+}
 
 function boardItems() {
   const ledger = new Map((state?.sessions || []).map((s) => [s.id, s]));
@@ -662,6 +722,7 @@ function renderBoard() {
             </div>
           </section>`).join('')}
       </div>
+      ${(uiRegistry.panels || []).map((panel) => `<section class="ui-panel"><h3>${esc(panel.title || panel.id)}</h3>${(panel.lines || []).map((line) => `<div class="ui-panel-line">${esc(line)}</div>`).join('')}</section>`).join('')}
     </div>`;
 }
 

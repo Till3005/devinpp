@@ -169,6 +169,7 @@ export const HUD_PAYLOAD = `
     if (!m.enabled || !m.ui) continue;
     for (const item of (m.ui.statusItems || [])) mwItems.push(item);
   }
+  for (const item of (((mwCache.data || {}).uiStatusItems) || [])) mwItems.push(item);
 
   // ---- mount --------------------------------------------------------------
   function findMount() {
