@@ -219,7 +219,7 @@ export const HUD_PAYLOAD = `
       strip.id = 'devinpp-status-strip';
     }
     if (strip.parentElement !== bar) bar.appendChild(strip);
-    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:30px;padding:0 12px;gap:6px;border-bottom:1px solid rgba(255,255,255,0.04);background:rgb(20,20,20);overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.72);white-space:nowrap;letter-spacing:-0.01em;';
+    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:28px;padding:0 12px;gap:10px;border-bottom:1px solid rgba(255,255,255,0.04);background:rgb(20,20,20);overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.52);white-space:nowrap;letter-spacing:-0.01em;';
     strip.textContent = '';
     const sidebarEl = [...document.querySelectorAll('div')].find((e) => String(e.className || '').includes('group/sidebar-content'));
     const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : 0;
@@ -232,11 +232,11 @@ export const HUD_PAYLOAD = `
     const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.textContent = 'D++';
-    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:5px;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.78);font-size:10px;font-weight:600;line-height:1;margin-right:2px;';
+    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:5px;color:rgba(255,255,255,0.52);font-size:10px;font-weight:500;line-height:1;margin-right:-4px;';
     strip.appendChild(brand);
     function stripChip(text, dotColor, title) {
       const el = document.createElement('span');
-      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.03);color:rgba(255,255,255,0.72);font-size:11px;line-height:18px;flex-shrink:0;';
+      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:20px;padding:0;color:rgba(255,255,255,0.52);font-size:11px;line-height:18px;flex-shrink:0;';
       if (dotColor) {
         const dot = document.createElement('span');
         dot.style.cssText = 'width:5px;height:5px;border-radius:50%;background:' + dotColor + ';flex-shrink:0;';
@@ -252,7 +252,7 @@ export const HUD_PAYLOAD = `
       const live = ledgerMap[prime.id] || {};
       const a = prime.assessment || {};
       const ctx = live.ctx && live.ctx.used != null ? ' · ctx ' + fmtStatusNum(live.ctx.used) + '/' + fmtStatusNum(live.ctx.size || prime.contextWindow || 262000) : '';
-      const dotColor = a.status === 'needs_rescue' ? '#ff9f0a' : a.status === 'at_risk' ? '#ff453a' : a.status === 'possibly_active' ? '#34c759' : 'rgba(255,255,255,0.28)';
+      const dotColor = a.status === 'needs_rescue' ? '#ff9f0a' : a.status === 'at_risk' ? '#ff9f0a' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
       strip.appendChild(stripChip((a.label || '空闲') + ctx + ' · ' + (prime.model || 'model?'), dotColor));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
     } else {
@@ -262,12 +262,12 @@ export const HUD_PAYLOAD = `
       strip.title = '点击打开 Devin++ 控制台';
     }
     if (cloud.quota) {
-      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#ff453a' : cloud.quota.weekly_percentage >= 50 ? '#ff9f0a' : null);
+      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#ff9f0a' : null);
       q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
     for (const item of mwItems.slice(0, 4)) {
-      const el = stripChip(item.text, item.color || null, item.title || 'middleware status item');
+      const el = stripChip(item.text, null, item.title || 'middleware status item');
       strip.appendChild(el);
     }
     strip.onclick = () => { window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
@@ -401,7 +401,7 @@ export const HUD_PAYLOAD = `
         const status = assessment.status || 'unknown';
         const isActive = status === 'possibly_active';
         const needsRescue = status === 'needs_rescue';
-        const statusColor = needsRescue ? '#ff9f0a' : isActive ? '#34c759' : status === 'at_risk' ? '#ff453a' : 'rgba(255,255,255,0.28)';
+        const statusColor = needsRescue ? '#ff9f0a' : isActive ? 'rgba(255,255,255,0.52)' : status === 'at_risk' ? '#ff9f0a' : 'rgba(255,255,255,0.28)';
         ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + statusColor + ';';
         const lname = document.createElement('span');
         lname.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.75);';

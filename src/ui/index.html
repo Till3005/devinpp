@@ -94,9 +94,9 @@
   .sess .name { font-size: 14px; line-height: 20px; letter-spacing: -.01em; font-weight: 400; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .sess .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-  .dot.run { background: var(--green); box-shadow: 0 0 0 3px rgba(52,199,89,.08); }
-  .dot.cool { background: var(--amber); box-shadow: 0 0 0 3px rgba(255,159,10,.08); }
-  .dot.stall { background: var(--red); box-shadow: 0 0 0 3px rgba(255,69,58,.08); }
+  .dot.run { background: var(--green); }
+  .dot.cool { background: var(--amber); }
+  .dot.stall { background: var(--red); }
   .dot.idle { background: rgba(255,255,255,.22); }
   .sess .meta { font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--dim); margin-top: 2px; padding-left: 14px; display: flex; justify-content: space-between; gap: 8px; }
   .ctxbar { height: 2px; background: rgba(255,255,255,.06); border-radius: 999px; margin: 6px 0 0 14px; overflow: hidden; }
@@ -109,8 +109,8 @@
     min-height: 20px; display: inline-flex; align-items: center; font-size: 11px; padding: 1px 8px; border-radius: 999px;
     font-weight: 500; font-family: var(--sans); letter-spacing: 0; border: 1px solid var(--line); color: var(--dim); background: rgba(255,255,255,.03);
   }
-  .badge.cool { background: rgba(255,159,10,.1); color: #ffb340; border-color: rgba(255,159,10,.22); }
-  .badge.ok { background: rgba(52,199,89,.09); color: #40d166; border-color: rgba(52,199,89,.18); }
+  .badge.cool { color: var(--amber); background: transparent; border-color: var(--line); }
+  .badge.ok { color: var(--dim); background: transparent; border-color: var(--line); }
   .actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
   .btn {
     height: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -122,18 +122,18 @@
   .btn:active { transform: translateY(.5px); }
   .btn.primary { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.12); color: #fff; }
   .btn.primary:hover { background: rgba(255,255,255,.14); }
-  .btn.danger { color: #ff6b62; border-color: rgba(255,69,58,.2); background: rgba(255,69,58,.06); }
-  .btn.danger:hover { background: rgba(255,69,58,.1); border-color: rgba(255,69,58,.3); }
+  .btn.danger { color: var(--red); border-color: var(--line); background: transparent; }
+  .btn.danger:hover { background: rgba(255,255,255,.035); border-color: var(--line-strong); }
 
-  .stats { display: grid; grid-template-columns: repeat(6, minmax(110px, 1fr)); gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
-  .stat { min-height: 62px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.018); }
+  .stats { display: flex; flex-wrap: wrap; gap: 22px; padding: 12px 24px 14px; border-bottom: 1px solid var(--line); }
+  .stat { min-width: 82px; padding: 0; }
   .stat .k { font-size: 11px; color: var(--dim); font-weight: 500; letter-spacing: -.01em; }
   .stat .v { font-family: var(--mono); font-size: 15px; line-height: 22px; margin-top: 3px; color: var(--text); }
   .stat .v small { font-size: 11px; color: var(--dim); }
-  .stat .v.zero { color: var(--green); }
+  .stat .v.zero { color: var(--text); }
   .banner {
     margin: 12px 20px 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 18px;
-    background: rgba(255,159,10,.07); border: 1px solid rgba(255,159,10,.18); color: #ffb340;
+    background: rgba(255,255,255,.03); border: 1px solid var(--line); color: var(--dim);
     display: flex; align-items: center; gap: 8px;
   }
   .panels { flex: 1; display: flex; min-height: 0; }
@@ -143,7 +143,7 @@
   .ev:last-child { border-bottom: 0; }
   .ev .t { color: var(--faint); flex-shrink: 0; width: 62px; }
   .ev .tag { flex-shrink: 0; width: 86px; }
-  .tag.usage { color: var(--blue); } .tag.agent_stopped { color: var(--green); } .tag.error { color: var(--red); } .tag.info { color: var(--dim); } .tag.notification,.tag.response { color: var(--dim); }
+  .tag.usage,.tag.agent_stopped,.tag.info,.tag.notification,.tag.response { color: var(--faint); } .tag.error { color: var(--red); }
   .ev .msg { color: var(--text); word-break: break-word; }
   .queue { width: 280px; border-left: 1px solid var(--line); padding: 16px 16px 20px; background: rgba(255,255,255,.012); flex-shrink: 0; }
   .empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--dim); flex-direction: column; gap: 6px; font-size: 14px; }
@@ -155,7 +155,7 @@
   .utable tr:last-child td { border-bottom: 0; }
   .utable td:nth-child(1), .utable td:nth-child(2), .utable td:nth-child(3), .utable td:last-child { white-space: nowrap; }
   .utable tbody tr:hover td, .utable tr:hover td { background: rgba(255,255,255,.018); }
-  .utable .zero { color: var(--green); }
+  .utable .zero { color: var(--text); }
   .usage-wrap { padding: 20px 24px 32px; overflow: auto; flex: 1; }
   .usage-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
   .usage-head h2 { font-size: 15px; line-height: 22px; font-weight: 550; letter-spacing: -.01em; }
@@ -174,45 +174,38 @@
   .mode-btn.on { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.1); color: var(--text); }
   .policy-note { font-size: 12px; color: var(--dim); margin-top: 8px; max-width: 720px; line-height: 1.6; }
 
-  .board-wrap { flex: 1; overflow: auto; padding: 18px 20px 28px; }
+  .board-wrap { flex: 1; overflow: auto; padding: 18px 24px 32px; }
   .board-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
   .board-head h2 { font-size: 15px; line-height: 22px; font-weight: 550; letter-spacing: -.01em; }
   .board-head span { color: var(--faint); font-size: 11px; font-family: var(--mono); }
-  .board-grid { display: grid; grid-template-columns: repeat(4, minmax(210px, 1fr)); gap: 10px; align-items: start; }
-  .lane { background: rgba(255,255,255,.014); border: 1px solid var(--line); border-radius: 12px; min-height: 180px; overflow: hidden; }
-  .lane-head { height: 36px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 500; color: var(--text); }
-  .lane-count { margin-left: auto; color: var(--faint); font-family: var(--mono); font-size: 11px; font-weight: 400; }
-  .lane-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .board-grid { display: flex; flex-direction: column; gap: 18px; max-width: 780px; align-items: stretch; }
+  .lane { min-height: 0; }
+  .lane:has(.lane-empty) { display: none; }
+  .lane-head { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 4px; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .lane-count { margin-left: 4px; color: var(--faint); font-family: var(--mono); font-size: 11px; font-weight: 400; }
+  .lane-body { padding: 0; display: flex; flex-direction: column; gap: 1px; }
   .session-card {
-    background: var(--elevated); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer;
-    transition: background-color .12s ease, border-color .12s ease, transform .12s ease;
+    display: flex; align-items: center; gap: 14px; min-height: 54px;
+    background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 7px 8px; cursor: pointer;
+    transition: background-color .12s ease, border-color .12s ease;
   }
-  .session-card:hover { background: #292929; border-color: var(--line-strong); }
-  .session-card:active { transform: translateY(.5px); }
-  .session-card.attention { border-color: rgba(255,159,10,.28); }
-  .session-top { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 10px; font-family: var(--mono); }
-  .session-title { font-size: 14px; font-weight: 500; letter-spacing: -.01em; line-height: 20px; margin: 5px 0 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .session-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-  .pill {
-    min-height: 18px; display: inline-flex; align-items: center; font-family: var(--mono); font-size: 10px; color: var(--dim);
-    border: 1px solid var(--line); background: rgba(255,255,255,.018); border-radius: 999px; padding: 1px 6px;
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .pill.warn { color: #ffb340; border-color: rgba(255,159,10,.2); background: rgba(255,159,10,.06); }
-  .pill.good { color: #40d166; border-color: rgba(52,199,89,.18); background: rgba(52,199,89,.05); }
-  .session-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--faint); font-size: 10px; font-family: var(--mono); min-height: 22px; }
-  .session-actions { margin-left: auto; display: flex; gap: 4px; opacity: .72; transition: opacity .12s ease; }
-  .session-card:hover .session-actions { opacity: 1; }
+  .session-card:hover { background: rgba(255,255,255,.03); }
+  .session-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .session-title { font-size: 14px; font-weight: 400; letter-spacing: -.01em; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-sub { font-size: 12px; line-height: 16px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-risk { font-size: 12px; line-height: 16px; color: var(--amber); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-side { flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 11px; font-family: var(--mono); }
+  .session-actions { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity .12s ease; }
+  .session-card:hover .session-actions, .session-card:focus-within .session-actions { opacity: 1; }
   .mini-btn {
     white-space: nowrap;
     height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500;
     padding: 0 7px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255,255,255,.025); color: var(--text); cursor: pointer;
   }
   .mini-btn:hover { background: rgba(255,255,255,.05); border-color: var(--line-strong); }
-  .mini-btn.primary { color: #fff; background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.12); }
-  .mini-btn.danger { color: #ff6b62; border-color: rgba(255,69,58,.2); background: rgba(255,69,58,.05); }
+  .mini-btn.primary { color: var(--text); background: rgba(255,255,255,.05); border-color: var(--line); }
+  .mini-btn.danger { color: var(--red); border-color: var(--line); background: transparent; }
   .lane-empty { color: var(--faint); font-size: 12px; padding: 18px 6px; text-align: center; }
-  .evidence { color: var(--faint); font-size: 10px; line-height: 1.45; margin: -3px 0 7px; }
 
   .side-note { display:flex;flex-direction:column;gap:8px;margin-top:2px; }
   .side-note > div { display:grid;grid-template-columns:42px 1fr;gap:8px;font-size:12px;line-height:18px;color:var(--dim); }
@@ -231,12 +224,10 @@
   input::placeholder { color: var(--faint); }
 
   @media (max-width: 1120px) {
-    .board-grid { grid-template-columns: repeat(2, minmax(220px, 1fr)); }
-    .stats { grid-template-columns: repeat(3, minmax(120px, 1fr)); }
+    .stats { gap: 16px; }
   }
   @media (max-width: 820px) {
     .sidebar { width: 236px; }
-    .board-grid { grid-template-columns: 1fr; }
     .panels { flex-direction: column; }
     .queue { width: auto; border-left: 0; border-top: 1px solid var(--line); }
     .quota > div:nth-child(2), .quota > div:nth-child(3) { display: none; }
@@ -276,7 +267,7 @@ async function load() {
   try {
     const r = await fetch('/api/state');
     state = await r.json();
-    $('#conn').innerHTML = 'daemon <b style="color:var(--green)">已连接</b>';
+    $('#conn').innerHTML = 'daemon <b>已连接</b>';
     renderSidebar();
     if (selected) renderDetail();
     else if (currentTab === 'sessions') renderBoard();
@@ -295,7 +286,7 @@ function sidebarStatus(item) {
   const lane = laneOf(item);
   if (lane === 'rescue') return ['cool', '要救'];
   if (lane === 'active') return ['run', '可能在跑'];
-  if (lane === 'risk') return ['stall', '风险'];
+  if (lane === 'risk') return ['idle', '风险'];
   return ['idle', item.watching ? '观察中' : '空闲'];
 }
 
@@ -560,25 +551,30 @@ function renderSessionCard(item) {
   const assessment = item.assessment;
   const qid = JSON.stringify(item.id);
   const reason = assessment?.label || (alert ? alert.kind : '状态未知');
-  return `<article class="session-card ${lane === 'rescue' ? 'attention' : ''}" onclick="select(${esc(qid)})">
-    <div class="session-top"><span>${esc(item.id)}</span><span style="margin-left:auto">${relTime(item.last_node_at)}</span></div>
-    <div class="session-title">${esc(item.title || item.id)}</div>
-    <div class="session-pills">
-      <span class="pill ${lane === 'rescue' ? 'warn' : item.watching ? 'good' : ''}">${esc(reason)}</span>
-      ${assessment?.confidence ? `<span class="pill">${assessment.confidence === 'observed' ? '观测' : '推断'}</span>` : ''}
-      ${item.watching ? '<span class="pill good">watching</span>' : ''}
-      ${(assessment?.risks || []).map((r) => `<span class="pill warn">${esc(r)}</span>`).join('')}
-      <span class="pill">${esc(item.model || '未知模型')}</span>
-      <span class="pill">${item.tokens ? fmt(item.tokens) + ' 峰值前文' : 'token 未知'}</span>
-      ${item.turns ? `<span class="pill">${item.turns} 轮</span>` : ''}
+  const confidence = assessment?.confidence === 'observed' ? '观测' : assessment?.confidence === 'inferred' ? '推断' : '';
+  const bits = [
+    item.id,
+    reason,
+    confidence,
+    item.watching ? 'watching' : '',
+    item.model || '',
+    item.tokens ? fmt(item.tokens) + ' 峰值前文' : '',
+    item.turns ? item.turns + ' 轮' : '',
+  ].filter(Boolean);
+  const risks = (assessment?.risks || []).join(' · ');
+  const evidence = (assessment?.evidence || []).slice(0, 4).join('\n');
+  return `<article class="session-card ${lane}" onclick="select(${esc(qid)})" title="${esc(evidence)}">
+    <div class="session-main">
+      <div class="session-title">${esc(item.title || item.id)}</div>
+      <div class="session-sub">${esc(bits.join(' · '))}</div>
+      ${risks ? `<div class="session-risk">${esc(risks)}</div>` : ''}
     </div>
-    ${(assessment?.evidence || []).length ? `<div class="evidence">${esc((assessment.evidence || []).slice(0, 3).join(' · '))}</div>` : ''}
-    <div class="session-foot">
-      <span>${live?.events ? live.events + ' events' : '未 watch'}</span>
+    <div class="session-side">
+      <span>${relTime(item.last_node_at)} · ${live?.events ? live.events + ' events' : '未 watch'}</span>
       <span class="session-actions">
         ${item.watching
           ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
-          : `<button class="mini-btn primary" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
+          : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
         ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
         ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
       </span>
@@ -620,7 +616,7 @@ async function renderUsage() {
   const cloudRows = (cloud?.sessions || []).map((c) => `
     <tr><td>${esc(c.title || c.uuid)}</td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.childSessionCount ?? '–'}</td><td>${c.overageDollars ?? '–'}</td></tr>`).join('');
   const automationRows = (cloud?.automations || []).map((a) => `
-    <tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '<span style="color:var(--amber)">启用</span>' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '<span style="color:var(--amber)">无上限</span>'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
+    <tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
   $('#content').innerHTML = `
     <div class="usage-wrap">
       <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 观测最新 ACU 合计 ${totalAcu}</span></div>
@@ -672,7 +668,7 @@ async function renderSettings() {
       <div class="policy-note" style="margin-bottom:8px">apiVersion ${mw?.apiVersion ?? '?'} · 用户目录 <span style="font-family:var(--mono)">${esc(mw?.directory || '~/.config/devinpp/middleware')}</span>。钩子：onEvent/onPrompt/onResponse/onAction；cost-guard 是内建第一条 middleware。</div>
       <table class="utable">
         <tr><th>id</th><th>状态</th><th>类型</th><th>说明/错误</th><th>操作</th></tr>
-        ${(mw?.middleware || []).map((m) => `<tr><td>${esc(m.id)}</td><td>${m.error ? '<span style="color:var(--red)">加载失败</span>' : m.enabled ? '<span style="color:var(--green)">启用</span>' : '停用'}</td><td>${m.builtin ? '内建' : '用户'}</td><td style="white-space:normal;max-width:360px">${esc(m.error || m.description || m.path || '')}</td><td>${m.builtin ? '始终加载' : `<button class="mini-btn" onclick="toggleMiddleware('${esc(m.id)}',${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>`}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--faint)">middleware API 不可用</td></tr>'}
+        ${(mw?.middleware || []).map((m) => `<tr><td>${esc(m.id)}</td><td>${m.error ? '加载失败' : m.enabled ? '启用' : '停用'}</td><td>${m.builtin ? '内建' : '用户'}</td><td style="white-space:normal;max-width:360px">${esc(m.error || m.description || m.path || '')}</td><td>${m.builtin ? '始终加载' : `<button class="mini-btn" onclick="toggleMiddleware('${esc(m.id)}',${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>`}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--faint)">middleware API 不可用</td></tr>'}
       </table>
     </div>`;
 }
@@ -706,7 +702,7 @@ async function renderPlugins() {
   const rows = (d.plugins || []).map((p) => `
     <tr>
       <td>${esc(p.id)}</td>
-      <td>${p.installed === null ? '未知' : p.installed ? '<span style="color:var(--green)">已安装</span>' : '可安装'}</td>
+      <td>${p.installed === null ? '未知' : p.installed ? '已安装' : '可安装'}</td>
       <td>${esc(p.kind)}</td>
       <td>${esc(p.summary)}</td>
       <td style="max-width:280px;white-space:normal">${esc(p.risk)}<br><span style="color:var(--faint)">${esc(p.costNote)}</span></td>
