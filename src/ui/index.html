@@ -203,6 +203,8 @@ async function renderDetail() {
           ? `<button class="btn danger" onclick="unwatch()">停止 watch</button>`
           : `<button class="btn primary" onclick="watch(false)">开始 watch</button>
              <button class="btn danger" onclick="watch(true)">接管 --force</button>`}
+        <button class="btn" onclick="exportSession()">导出</button>
+        <button class="btn danger" onclick="deleteSession()">删除</button>
       </div>
     </div>
     <div class="stats">
@@ -224,7 +226,7 @@ async function renderDetail() {
       </div>
       <div class="queue">
         <h3>救援 Recovery</h3>
-        <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；daemon 会先套用 cost-guard enforce。</div>
+        <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；daemon 会先套用 cost-guard enforce。当前 ACP 没有可用 fork/import API，所以「从第 N 轮分叉」只能导出审计，不能诚实实现。</div>
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
@@ -277,6 +279,27 @@ window.queueRescue = async () => {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert('排队失败：' + (body.error || r.status));
   renderDetail();
+};
+window.exportSession = async () => {
+  const r = await fetch('/api/session/export?session=' + encodeURIComponent(selected));
+  const blob = await r.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${selected}-devinpp-export.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+window.deleteSession = async () => {
+  const typed = prompt(`删除不可逆。devin++ 会先自动导出备份，但确认删除请输入完整 session id：${selected}`);
+  if (typed !== selected) return;
+  const r = await fetch('/api/session/delete', { method: 'POST', body: JSON.stringify({ sessionId: selected, confirmId: typed }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('删除失败：' + (body.error || r.status));
+  else {
+    alert('已删除；备份：' + body.exportPath);
+    backToBoard();
+    load();
+  }
 };
 window.dispatchQueue = async () => {
   if (!confirm('发送恢复队列会消耗一次模型调用；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;

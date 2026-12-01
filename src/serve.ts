@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync } from 'node:fs';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -179,6 +179,29 @@ function json(res: ServerResponse, data: any, status = 200) {
   res.end(JSON.stringify(data));
 }
 
+
+function exportSession(id: string) {
+  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+  const out: any = { exportedAt: new Date().toISOString(), sessionId: id, session: null, messages: [], ledger: [] };
+  if (existsSync(dbPath)) {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    out.session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) ?? null;
+    out.messages = db.prepare('SELECT node_id, created_at, chat_message, metadata FROM message_nodes WHERE session_id = ? ORDER BY created_at, node_id').all(id);
+    db.close();
+  }
+  const ledgerPath = join(ledgerDir, `${id}.jsonl`);
+  if (existsSync(ledgerPath)) out.ledger = readEvents(ledgerPath);
+  return out;
+}
+
+function writeExport(id: string) {
+  const dir = join(ledgerDir, 'exports');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${id}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  writeFileSync(path, JSON.stringify(exportSession(id), null, 2));
+  return path;
+}
+
 function usageReport() {
   const sessions = [];
   for (const id of ledgerSessions()) {
@@ -217,6 +240,33 @@ export function serve() {
           return json(res, { ok: true, policy });
         }
         return json(res, loadPolicy());
+      }
+
+      if (url.pathname === '/api/session/export') {
+        const id = url.searchParams.get('session') ?? '';
+        if (!id) return json(res, { error: 'missing session' }, 400);
+        return json(res, exportSession(id));
+      }
+
+      if (url.pathname === '/api/session/delete' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = String(patch.sessionId ?? '');
+        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        if (patch.confirmId !== id) return json(res, { error: 'confirmId must exactly match sessionId' }, 400);
+        const watcherPid = liveWatcherPid(id);
+        const lock = liveAcpLock(id);
+        const externalLock = lock && lock.ppid !== watcherPid;
+        if (watcherPid || externalLock) return json(res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
+        const exportPath = writeExport(id);
+        const client = await connectAuthed({});
+        try {
+          await client.request('session/delete', { sessionId: id });
+        } finally {
+          client.dispose();
+        }
+        return json(res, { ok: true, exportPath });
       }
 
       if (url.pathname === '/api/plugins') {
