@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Devin++ — Rescue Plane</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #14171c; --panel2: #1a1e24; --line: #262b33;
+    --text: #e6e9ee; --dim: #8b93a1; --faint: #5a6270;
+    --green: #3fb970; --amber: #d9a13c; --red: #d95c5c; --blue: #5b8dd9;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { margin: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font: 13px/1.5 -apple-system, "PingFang SC", sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  .topbar { height: 44px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px; gap: 16px; background: var(--panel); flex-shrink: 0; }
+  .logo { font-weight: 600; font-size: 14px; }
+  .logo span { color: var(--blue); }
+  .quota { margin-left: auto; display: flex; gap: 18px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  .quota b { color: var(--text); font-weight: 500; }
+  .main { flex: 1; display: flex; min-height: 0; }
+  .sidebar { width: 260px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow: auto; flex-shrink: 0; }
+  .side-head { padding: 10px 14px; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; display: flex; justify-content: space-between; position: sticky; top: 0; background: var(--panel); }
+  .sess { padding: 9px 14px; border-left: 2px solid transparent; cursor: pointer; }
+  .sess:hover { background: rgba(255,255,255,.02); }
+  .sess.active { background: var(--panel2); border-left-color: var(--blue); }
+  .sess .name { font-weight: 500; display: flex; align-items: center; gap: 7px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot.run { background: var(--green); box-shadow: 0 0 6px rgba(63,185,112,.5); }
+  .dot.cool { background: var(--amber); }
+  .dot.stall { background: var(--red); }
+  .dot.idle { background: var(--faint); }
+  .sess .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 3px; display: flex; justify-content: space-between; }
+  .ctxbar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 5px; overflow: hidden; }
+  .ctxbar i { display: block; height: 100%; border-radius: 2px; }
+  .content { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+  .detail-head { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+  .detail-head h2 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; font-family: var(--mono); }
+  .badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 500; font-family: -apple-system, "PingFang SC", sans-serif; }
+  .badge.cool { background: rgba(217,161,60,.15); color: var(--amber); border: 1px solid rgba(217,161,60,.35); }
+  .badge.ok { background: rgba(63,185,112,.12); color: var(--green); border: 1px solid rgba(63,185,112,.3); }
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .btn { font: 12px -apple-system, "PingFang SC", sans-serif; padding: 5px 13px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.danger { color: var(--red); border-color: rgba(217,92,92,.4); }
+  .btn:hover { filter: brightness(1.15); }
+  .stats { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--line); }
+  .stat { padding: 12px 16px; border-right: 1px solid var(--line); }
+  .stat:last-child { border-right: none; }
+  .stat .k { font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .stat .v { font-family: var(--mono); font-size: 16px; margin-top: 3px; }
+  .stat .v small { font-size: 11px; color: var(--dim); }
+  .stat .v.zero { color: var(--green); }
+  .banner { margin: 12px 20px 0; padding: 8px 12px; border-radius: 6px; font-size: 12px; background: rgba(217,161,60,.1); border: 1px solid rgba(217,161,60,.3); color: var(--amber); display: flex; align-items: center; gap: 8px; }
+  .panels { flex: 1; display: flex; min-height: 0; }
+  .timeline { flex: 1; padding: 14px 20px; overflow: auto; }
+  .timeline h3, .queue h3 { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 10px; }
+  .ev { display: flex; gap: 10px; padding: 5px 0; font-family: var(--mono); font-size: 11.5px; align-items: baseline; }
+  .ev .t { color: var(--faint); flex-shrink: 0; }
+  .ev .tag { flex-shrink: 0; width: 86px; }
+  .tag.usage { color: var(--blue); } .tag.agent_stopped { color: var(--green); } .tag.error { color: var(--red); } .tag.info { color: var(--dim); } .tag.notification,.tag.response { color: var(--dim); }
+  .ev .msg { color: var(--text); word-break: break-all; }
+  .queue { width: 250px; border-left: 1px solid var(--line); padding: 14px; background: var(--panel); flex-shrink: 0; }
+  .empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--faint); flex-direction: column; gap: 8px; }
+  .utable { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+.utable th { text-align: left; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; padding: 8px 14px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.utable td { padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--text); }
+.utable tr:hover td { background: rgba(255,255,255,.02); }
+.utable .zero { color: var(--green); }
+.usage-wrap { padding: 16px 20px; overflow: auto; flex: 1; }
+.usage-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.usage-head h2 { font-size: 14px; }
+.usage-head span { font-size: 11px; color: var(--faint); font-family: var(--mono); }
+.settings-box { padding: 20px; }
+.settings-box h3 { font-size: 13px; margin-bottom: 10px; }
+.mode-row { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+.mode-btn { font: 12px -apple-system, "PingFang SC", sans-serif; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; }
+.mode-btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.policy-note { font-size: 11px; color: var(--faint); margin-top: 8px; max-width: 480px; line-height: 1.6; }
+.tabs { display: flex; gap: 2px; margin-left: 12px; }
+  .tab { padding: 4px 12px; font-size: 12px; color: var(--dim); border-radius: 6px 6px 0 0; cursor: pointer; }
+  .tab.on { color: var(--text); background: var(--panel2); }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo">Devin<span>++</span> <span style="color:var(--faint);font-weight:400;font-size:11px;margin-left:6px">Rescue Plane</span></div>
+    <div class="tabs">
+      <div class="tab on" data-tab="sessions" onclick="switchTab('sessions')">会话</div><div class="tab" data-tab="usage" onclick="switchTab('usage')">成本</div><div class="tab" data-tab="plugins" onclick="switchTab('plugins')">插件</div><div class="tab" data-tab="settings" onclick="switchTab('settings')">设置</div>
+    </div>
+    <div class="quota">
+      <div id="conn">daemon <b>连接中…</b></div>
+      <div>计划 <b>Devin Max</b></div>
+      <div style="color:var(--faint)">额度明细 API 未开放</div>
+    </div>
+  </div>
+  <div class="main">
+    <div class="sidebar">
+      <div class="side-head"><span>Sessions</span><span id="count">–</span></div>
+      <div id="sesslist"></div>
+    </div>
+    <div class="content" id="content">
+      <div class="empty"><div>选择一个 session 查看详情</div><div style="font-size:11px">本地 ledger + 实时 ACP watch</div></div>
+    </div>
+  </div>
+<script>
+let state = null, selected = null;
+const $ = (s) => document.querySelector(s);
+const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
+
+async function load() {
+  try {
+    const r = await fetch('/api/state');
+    state = await r.json();
+    $('#conn').innerHTML = 'daemon <b style="color:var(--green)">已连接</b>';
+    renderSidebar();
+    if (selected) renderDetail();
+  } catch (e) {
+    $('#conn').innerHTML = 'daemon <b style="color:var(--red)">断开</b>';
+  }
+}
+
+function statusOf(s) {
+  if (s.alerts?.some(a => a.kind === 'cooldown')) return ['cool', '冷却'];
+  if (s.alerts?.some(a => a.kind === 'stall')) return ['stall', '停滞'];
+  if (s.watching) return ['run', 'watching'];
+  return ['idle', s.events ? '有记录' : '无记录'];
+}
+
+function renderSidebar() {
+  const list = state.sessions || [];
+  $('#count').textContent = list.length;
+  $('#sesslist').innerHTML = list.map(s => {
+    const [cls, label] = statusOf(s);
+    const pct = s.ctx ? Math.min(100, s.ctx.used / s.ctx.size * 100) : 0;
+    const col = pct > 75 ? 'var(--red)' : 'var(--green)';
+    return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select('${s.id}')">
+      <div class="name"><i class="dot ${cls}"></i>${esc(s.id)}</div>
+      <div class="meta"><span>${s.turn?.model || '–'}</span><span>${label}</span></div>
+      <div class="ctxbar"><i style="width:${pct}%;background:${col}"></i></div>
+    </div>`;
+  }).join('') || '<div style="padding:14px;color:var(--faint);font-size:12px">暂无 session<br>跑一次 smoke 或 watch 后出现</div>';
+}
+
+window.select = async (id) => { selected = id; renderSidebar(); renderDetail(); };
+
+async function renderDetail() {
+  const s = (state.sessions || []).find(x => x.id === selected);
+  if (!s) return;
+  const evr = await fetch('/api/events?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({events: []}));
+  const [cls, label] = statusOf(s);
+  const cool = s.alerts?.find(a => a.kind === 'cooldown');
+  $('#content').innerHTML = `
+    <div class="detail-head">
+      <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
+      <div class="actions">
+        ${s.watching
+          ? `<button class="btn danger" onclick="unwatch()">停止 watch</button>`
+          : `<button class="btn primary" onclick="watch(false)">开始 watch</button>
+             <button class="btn" onclick="watch(true)">接管 --force</button>`}
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">Context</div><div class="v">${fmt(s.ctx?.used)} <small>/ ${fmt(s.ctx?.size)}</small></div></div>
+      <div class="stat"><div class="k">Input / Output</div><div class="v">${fmt(s.ctx?.input)} <small>/ ${fmt(s.ctx?.output)}</small></div></div>
+      <div class="stat"><div class="k">Cache read</div><div class="v">${s.ctx?.cache ?? '–'}</div></div>
+      <div class="stat"><div class="k">TTFT</div><div class="v">${s.turn?.ttftMs ? (s.turn.ttftMs/1000).toFixed(1)+'s' : '–'}</div></div>
+      <div class="stat"><div class="k">TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
+      <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
+    </div>
+    ${cool ? `<div class="banner">检测到模型冷却 — CLI 已支持 --auto-queue 自动恢复；Web 一键恢复在下一迭代</div>` : ''}
+    <div class="panels">
+      <div class="timeline">
+        <h3>事件时间线 (append-only ledger)</h3>
+        ${(evr.events || []).slice().reverse().map(e => `
+          <div class="ev"><span class="t">${(e.at || '').slice(11, 19)}</span><span class="tag ${e.type}">${e.type}</span><span class="msg">${esc(summarizeEv(e))}</span></div>
+        `).join('') || '<div style="color:var(--faint);font-size:12px">暂无事件</div>'}
+      </div>
+      <div class="queue">
+        <h3>转向队列 Steering</h3>
+        <div style="color:var(--faint);font-size:12px">CLI: devinpp queue add ${esc(s.id)} …<br>Web 队列编辑在下一迭代</div>
+      </div>
+    </div>`;
+}
+
+function summarizeEv(e) {
+  const d = e.data || {};
+  if (e.type === 'usage') {
+    const m = d?._meta || {};
+    const used = d?.used ?? '';
+    const acu = m['cognition.ai/totalAcuCost'] ?? d?.totalAcuCost;
+    const credit = m['cognition.ai/totalCreditCost'] ?? d?.totalCreditCost;
+    return `ctx ${used}/${d?.size ?? '?'} · acu ${acu ?? '?'} · credit ${credit ?? '?'}`;
+  }
+  if (e.type === 'agent_stopped') return `stopped · ${d?.cause ?? ''}`;
+  if (e.type === 'error') return d?.error?.message || d?.message || JSON.stringify(d).slice(0, 120);
+  return (e.method || '') + ' ' + JSON.stringify(d).slice(0, 110);
+}
+
+window.watch = async (force) => {
+  await fetch('/api/watch?session=' + encodeURIComponent(selected) + (force ? '&force=1' : ''), { method: 'POST' });
+  setTimeout(load, 800);
+};
+window.unwatch = async () => {
+  await fetch('/api/unwatch?session=' + encodeURIComponent(selected), { method: 'POST' });
+  setTimeout(load, 500);
+};
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+let currentTab = 'sessions';
+window.switchTab = (tab) => {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  if (tab === 'usage') renderUsage();
+  else if (tab === 'settings') renderSettings();
+  else if (tab === 'plugins') renderPlugins();
+  else { renderSidebar(); if (selected) renderDetail(); else location.reload(); }
+  if (tab === 'sessions') renderSessionsHome();
+};
+
+function renderSessionsHome() {
+  $('#content').innerHTML = selected ? $('#content').innerHTML : '<div class="empty"><div>选择一个 session 查看详情</div><div style="font-size:11px">本地 ledger + 实时 ACP watch</div></div>';
+  if (selected) renderDetail();
+}
+
+async function renderUsage() {
+  const d = await fetch('/api/usage').then((r) => r.json()).catch(() => null);
+  if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
+  const rows = (d.sessions || []).map((s) => `
+    <tr>
+      <td>${esc(s.id)}</td>
+      <td>${esc(s.model || '–')}</td>
+      <td>${fmt(s.input)}</td>
+      <td>${fmt(s.output)}</td>
+      <td>${fmt(s.cache)}</td>
+      <td>${s.turns}</td>
+      <td>${s.ttftMs ? (s.ttftMs/1000).toFixed(1)+'s' : '–'}</td>
+      <td>${s.tps ? fmt(Math.round(s.tps)) : '–'}</td>
+      <td class="${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</td>
+    </tr>`).join('');
+  const totalAcu = (d.sessions || []).reduce((n, s) => n + (s.cost?.acu || 0), 0);
+  $('#content').innerHTML = `
+    <div class="usage-wrap">
+      <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 合计 ${totalAcu} ACU</span></div>
+      <table class="utable">
+        <tr><th>Session</th><th>模型</th><th>Input</th><th>Output</th><th>Cache</th><th>轮次</th><th>TTFT</th><th>TPS</th><th>费用</th></tr>
+        ${rows || '<tr><td colspan="9" style="color:var(--faint)">暂无数据</td></tr>'}
+      </table>
+      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">数据源：本地 append-only ledger（真实 ACP 事件）。额度趋势与日历在官方开放余额 API 后补上。</div>
+    </div>`;
+}
+
+async function renderSettings() {
+  const p = await fetch('/api/policy').then((r) => r.json()).catch(() => null);
+  if (!p) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
+  $('#content').innerHTML = `
+    <div class="settings-box">
+      <h3>Cost Guard 策略</h3>
+      <div class="mode-row">
+        ${['off', 'warn', 'enforce'].map((m) => `<button class="mode-btn ${p.mode === m ? 'on' : ''}" onclick="setMode('${m}')">${m}</button>`).join('')}
+      </div>
+      <div class="policy-note">
+        off：不干预。warn：检测到付费模型/非 standard speed 时提示但不改配置。enforce：在 devinpp 驱动的 session 上主动把模型纠正回 allowlist（${esc((p.allowedModels || []).join(', '))}）+ standard speed，纠正不了就拒绝执行。<br><br>
+        诚实边界：enforce 只能管 devinpp 自己驱动（watch/rescue/smoke）的 session；在 Devin Desktop 里手动切换模型不经过 daemon，只能靠 warn+HUD 提示，这是 ACP 架构决定的。
+      </div>
+    </div>`;
+}
+
+window.setMode = async (mode) => {
+  await fetch('/api/policy', { method: 'POST', body: JSON.stringify({ mode }) });
+  renderSettings();
+};
+
+function renderPlugins() {
+  $('#content').innerHTML = '<div class="empty"><div>插件目录</div><div style="font-size:11px">CLI: devinpp plugins list / catalog / install</div></div>';
+}
+
+load();
+setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,388 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import type { AcpClient } from './acp-client.ts';
+import { serve } from './serve.ts';
+import { launchDesktop, readInstance } from './desktop.ts';
+import { addQueueItem, connectAuthed, readQueue, recoveryPrompt, withTimeout, writeQueue } from './actions.ts';
+import { detectAlerts, detectCooldown, detectStall } from './detectors.ts';
+import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
+import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
+import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
+import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
+
+const args = process.argv.slice(2);
+const cmd = args[0];
+const verbose = args.includes('--verbose');
+const cwd = process.cwd();
+
+function flag(name: string) {
+  const prefix = `--${name}=`;
+  return args.find((a) => a.startsWith(prefix))?.slice(prefix.length);
+}
+
+function printUsage() {
+  console.log(`devinpp 0.0.1 — local rescue plane for Devin ACP sessions
+
+usage:
+  devinpp doctor
+  devinpp replay <transcript.jsonl> [--stats] [--alerts]
+  devinpp stats <ledger.jsonl>
+  devinpp watch-fixture <transcript.jsonl>
+  devinpp list [--cwd=DIR]
+  devinpp log <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--force]
+  devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue] [--force]
+  devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
+  devinpp queue add <sessionId> <text...>
+  devinpp queue list [--queue=.devinpp/queue.json]
+  devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
+  devinpp smoke [--cwd=DIR] [--yes]
+  devinpp policy [--mode=off|warn|enforce]
+  devinpp serve
+  devinpp desktop
+  devinpp plugins list
+  devinpp plugins catalog
+  devinpp plugins install <id> [--yes] [--personal]
+
+offline commands are fixture-safe. list/log/rescue/queue dispatch connect to real devin acp.
+--force takes ownership away from another local Desktop/ACP process; use only for rescue.`);
+}
+
+function summarize(events: NormalizedEvent[]) {
+  const usageEvents = events.filter((e) => e.type === 'usage');
+  const seenUsage = new Set<string>();
+  const usages = usageEvents.map(usageFrom).filter((usage, index) => {
+    const key = `${usageEvents[index].at}|${usage.used}|${usage.inputTokens}|${usage.outputTokens}`;
+    if (seenUsage.has(key)) return false;
+    seenUsage.add(key);
+    return true;
+  });
+  const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
+  const lastUsage = usages.at(-1);
+  const lastStop = stops.at(-1);
+  const cached = lastUsage?.cachedReadTokens ?? lastStop?.cachedInputTokens;
+  console.log(`events: ${events.length}`);
+  if (lastUsage) console.log(`ctx: ${lastUsage.used}/${lastUsage.size} · in ${lastUsage.inputTokens} · out ${lastUsage.outputTokens} · cache ${cached ?? 0}`);
+  if (lastStop) console.log(`last turn: ${lastStop.modelLabel ?? 'unknown model'} · TTFT ${lastStop.ttftMs}ms · TPS ${lastStop.tokensPerSec} · tools ${lastStop.toolCalls} · files ${lastStop.filesChanged} · commands ${lastStop.commandsRun} · cause ${lastStop.cause}`);
+  console.log(`turns stopped: ${stops.length} · usage updates: ${usages.length}`);
+}
+
+function printAlerts(events: NormalizedEvent[]) {
+  const alerts = detectAlerts(events);
+  if (!alerts.length) console.log('alerts: none');
+  for (const a of alerts) console.log(`${a.severity}\t${a.kind}\t${a.message}`);
+}
+
+function commandExists(command: string) {
+  if (command.includes('/')) return existsSync(command);
+  return spawnSync('sh', ['-lc', 'command -v -- "$1"', 'sh', command], { stdio: 'ignore' }).status === 0;
+}
+
+function makeEventLogger(out: string) {
+  return (message: any) => {
+    const event = normalizeRpcLine(JSON.stringify(message));
+    if (event) appendEvent(out, event);
+  };
+}
+
+async function loadSession(client: AcpClient, sessionId: string, sessionCwd: string) {
+  try {
+    return await withTimeout(client.sessionLoad(sessionId, sessionCwd, [], { force: args.includes('--force') }), 20_000, 'session/load timed out');
+  } catch (e) {
+    if (!args.includes('--force') && e instanceof Error && e.message.includes('already open in another process')) {
+      throw new Error(`${e.message}; rerun with --force to take ownership of the session`);
+    }
+    throw e;
+  }
+}
+
+async function main() {
+  if (!cmd || cmd === 'help' || cmd === '--help') return printUsage();
+
+  if (cmd === 'serve') return serve();
+
+  if (cmd === 'desktop') {
+    const inst = await launchDesktop(Number(flag('port') ?? 9222));
+    console.log(`Devin Desktop running with CDP on port ${inst.port} (pid ${inst.pid})`);
+    console.log('start the daemon (devinpp serve) and the HUD will inject automatically');
+    return;
+  }
+
+  if (cmd === 'policy') {
+    const policy = loadPolicy();
+    const mode = flag('mode');
+    if (mode) {
+      if (!['off', 'warn', 'enforce'].includes(mode)) throw new Error(`unknown mode ${mode}`);
+      policy.mode = mode as typeof policy.mode;
+      savePolicy(policy);
+      console.log(`cost-guard mode set to ${mode}`);
+      return;
+    }
+    console.log(JSON.stringify({ ...policy, defaults: DEFAULT_POLICY }, null, 2));
+    return;
+  }
+
+  if (cmd === 'doctor') {
+    const candidates = [process.env.DEVIN_BIN, 'devin', '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin'].filter(Boolean) as string[];
+    console.log('devinpp doctor');
+    for (const c of candidates) console.log(`${commandExists(c) ? 'ok' : 'missing'}  ${c}`);
+    return;
+  }
+
+  if (cmd === 'replay') {
+    const file = args[1];
+    if (!file) throw new Error('usage: replay <transcript.jsonl>');
+    const events = replayTranscript(file);
+    if (args.includes('--alerts')) printAlerts(events);
+    else summarize(events);
+    return;
+  }
+
+  if (cmd === 'watch-fixture') {
+    const file = args[1];
+    if (!file) throw new Error('usage: watch-fixture <transcript.jsonl>');
+    printAlerts(replayTranscript(file));
+    return;
+  }
+
+  if (cmd === 'stats') {
+    const file = args[1];
+    if (!file) throw new Error('usage: stats <ledger.jsonl>');
+    summarize(readEvents(file));
+    return;
+  }
+
+  if (cmd === 'queue') {
+    const queuePath = flag('queue') ?? '.devinpp/queue.json';
+    const sub = args[1];
+    if (sub === 'add') {
+      const sessionId = args[2];
+      const text = args.slice(3).join(' ');
+      if (!sessionId || !text) throw new Error('usage: queue add <sessionId> <text...>');
+      const item = addQueueItem(queuePath, sessionId, text);
+      console.log(`queued ${item.id} for ${sessionId}`);
+      return;
+    }
+    if (sub === 'list') {
+      for (const item of readQueue(queuePath)) console.log(`${item.state}\t${item.id}\t${item.sessionId}\t${item.text}`);
+      return;
+    }
+    if (sub === 'dispatch') {
+      const sessionId = args[2];
+      if (!sessionId) throw new Error('usage: queue dispatch <sessionId> [--yes]');
+      const items = readQueue(queuePath);
+      const item = items.find((q) => q.sessionId === sessionId && q.state === 'pending');
+      if (!item) {
+        console.log('no pending queue item');
+        return;
+      }
+      if (!args.includes('--yes')) {
+        console.log(`dry run: would send ${item.id} to ${sessionId}: ${item.text}`);
+        console.log('rerun with --yes to execute');
+        return;
+      }
+      const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+      try {
+        await loadSession(client, sessionId, flag('cwd') ?? cwd);
+        const res = await client.prompt(sessionId, item.text);
+        item.state = 'sent';
+        item.sentAt = new Date().toISOString();
+        writeQueue(queuePath, items);
+        console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+      } catch (e) {
+        item.state = 'failed';
+        item.error = e instanceof Error ? e.message : String(e);
+        writeQueue(queuePath, items);
+        throw e;
+      } finally {
+        client.dispose();
+      }
+      return;
+    }
+    throw new Error('usage: queue add|list|dispatch');
+  }
+
+  if (cmd === 'rescue') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: rescue <sessionId> [--yes]');
+    const reason = flag('reason') ?? 'interrupted or stalled turn';
+    const prompt = recoveryPrompt(reason);
+    if (!args.includes('--yes')) {
+      console.log(`dry run: would load ${sessionId} and send recovery prompt`);
+      console.log(prompt);
+      console.log('rerun with --yes to execute');
+      return;
+    }
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    try {
+      await loadSession(client, sessionId, flag('cwd') ?? cwd);
+      const res = await client.prompt(sessionId, prompt);
+      console.log(`rescued ${sessionId}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+    } finally {
+      client.dispose();
+    }
+    return;
+  }
+
+  if (cmd === 'plugins') {
+    const sub = args[1];
+    if (!sub || sub === 'list') {
+      const installed = installedPluginIds();
+      console.log('curated downloadable plugins:');
+      for (const plugin of pluginCatalog) console.log(`${installed.has(plugin.id) ? 'installed' : 'available'}\t${plugin.id}\t${plugin.kind}\t${plugin.summary}`);
+      const official = runDevinPlugins(['list']);
+      if (official.status === 0 && official.stdout.trim()) console.log(`\n${official.stdout.trim()}`);
+      return;
+    }
+    if (sub === 'catalog') {
+      for (const plugin of pluginCatalog) {
+        console.log(`${plugin.id}\t${plugin.source}`);
+        console.log(`  ${plugin.summary}`);
+        console.log(`  risk: ${plugin.risk}`);
+        console.log(`  cost: ${plugin.costNote}`);
+      }
+      return;
+    }
+    if (sub === 'install') {
+      const id = args[2];
+      const plugin = pluginCatalog.find((p) => p.id === id);
+      if (!plugin) throw new Error(`unknown curated plugin: ${id ?? '(missing)'}; run plugins catalog`);
+      const installArgs = ['install', plugin.source, '--yes'];
+      if (!args.includes('--personal')) installArgs.push('--local');
+      if (!args.includes('--yes')) {
+        console.log(`dry run: would install ${plugin.id} from ${plugin.source} using official devin plugins installer`);
+        console.log(`scope: ${args.includes('--personal') ? 'personal plugins' : 'this machine only'}`);
+        console.log(`risk: ${plugin.risk}`);
+        console.log('rerun with --yes to execute');
+        return;
+      }
+      const res = runDevinPlugins(installArgs);
+      process.stdout.write(res.stdout);
+      process.stderr.write(res.stderr);
+      if (res.status !== 0) throw new Error(`plugin install failed with exit ${res.status}`);
+      return;
+    }
+    throw new Error('usage: plugins list|catalog|install');
+  }
+
+  if (cmd === 'watch') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: watch <sessionId> [--out=.devinpp/ledger.jsonl]');
+    const out = flag('out') ?? '.devinpp/ledger.jsonl';
+    const events: NormalizedEvent[] = [];
+    const queuePath = flag('queue') ?? '.devinpp/queue.json';
+    let lastAlertAt = 0;
+    let cooldownHandled = false;
+    const record = (message: any) => {
+      const event = normalizeRpcLine(JSON.stringify(message));
+      if (!event) return;
+      events.push(event);
+      appendEvent(out, event);
+      if (event.type === 'usage') {
+        const u = usageFrom(event);
+        console.log(`ctx ${u.used}/${u.size} · in ${u.inputTokens} · out ${u.outputTokens}`);
+      }
+      if (event.type === 'agent_stopped') {
+        const st = stoppedStats(event);
+        console.log(`stopped: ${st.cause} · ${st.modelLabel ?? 'unknown model'} · TTFT ${st.ttftMs}ms · TPS ${st.tokensPerSec}`);
+      }
+      for (const alert of detectCooldown([event])) {
+        console.log(`${alert.severity}\t${alert.kind}\t${alert.message}`);
+        if (!cooldownHandled) {
+          cooldownHandled = true;
+          if (args.includes('--auto-queue')) {
+            const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message));
+            console.log(`queued recovery ${item.id} in ${queuePath}; dispatch manually after the reset`);
+          } else {
+            console.log(`rescue suggested: devinpp rescue ${sessionId} --yes`);
+          }
+        }
+      }
+    };
+    const client = await connectAuthed({
+      bin: flag('bin'),
+      auth: flag('auth'),
+      onMessage: record,
+    });
+    await loadSession(client, sessionId, flag('cwd') ?? cwd);
+    const stallMs = Number(flag('stall-ms') ?? 240_000);
+    const timer = setInterval(() => {
+      for (const alert of detectStall(events, Date.now(), stallMs)) {
+        if (Date.now() - lastAlertAt > stallMs) {
+          lastAlertAt = Date.now();
+          console.log(`${alert.severity}\t${alert.kind}\t${alert.message}`);
+        }
+      }
+    }, 30_000);
+    timer.unref();
+    console.log(`watching ${sessionId}; logging to ${out}; Ctrl+C to stop`);
+    return;
+  }
+
+  if (cmd === 'smoke') {
+    if (!args.includes('--yes')) {
+      console.log('dry run: would create one local ask-mode session, force model=swe-2-high speed=standard, send one minimal prompt, log events, then close/delete it');
+      console.log('rerun with --yes to execute; this uses the free SWE-2 model but still counts against free-model rate limits');
+      return;
+    }
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    let sessionId = '';
+    try {
+      const sessionCwd = flag('cwd') ?? cwd;
+      const session = await client.sessionNew(sessionCwd, []);
+      sessionId = session.sessionId as string;
+      const model = await applyPolicy(client, sessionId, session, loadPolicy());
+      await client.setConfigOption(sessionId, 'mode', 'ask');
+      const out = flag('out') ?? `.devinpp/smoke-${sessionId}.jsonl`;
+      const logEvent = makeEventLogger(out);
+      client.tap((method, params) => logEvent({ jsonrpc: '2.0', method, params }));
+      const res = await client.prompt(sessionId, 'Reply with exactly: OK');
+      console.log(`smoke session: ${sessionId} · model=${model.model} · speed=${model.speed} · stop=${res.stopReason} · tokens=${res.usage?.totalTokens ?? '?'}`);
+      summarize(readEvents(out));
+      console.log(`ledger: ${out}`);
+    } finally {
+      if (sessionId) await client.closeSession(sessionId);
+      client.dispose();
+    }
+    return;
+  }
+
+  if (cmd === 'list') {
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    try {
+      const res = await withTimeout(client.sessionList(flag('cwd')), 10_000, 'session/list timed out');
+      for (const s of (res.sessions ?? []) as any[]) console.log(`${s.sessionId}\t${s.title ?? '(untitled)'}\t${s.cwd ?? ''}\t${s.updatedAt ?? ''}`);
+    } finally {
+      client.dispose();
+    }
+    return;
+  }
+
+  if (cmd === 'log') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: log <sessionId> [--out=.devinpp/ledger.jsonl]');
+    const out = flag('out') ?? '.devinpp/ledger.jsonl';
+    const logEvent = makeEventLogger(out);
+    const client = await connectAuthed({
+      bin: flag('bin'),
+      auth: flag('auth'),
+      onEvent: verbose ? (method) => console.error(`[event] ${method}`) : undefined,
+      onMessage: logEvent,
+    });
+    try {
+      await loadSession(client, sessionId, flag('cwd') ?? cwd);
+    } catch (e) {
+      client.dispose();
+      throw e;
+    }
+    console.log(`logging ${sessionId} ACP events to ${out}; Ctrl+C to stop`);
+    return;
+  }
+
+  throw new Error(`unknown command: ${cmd}`);
+}
+
+main().catch((e) => {
+  console.error('error:', e.message);
+  process.exit(1);
+});
