@@ -174,3 +174,7 @@ test('usage aggregation marks event logs without stopped turns as incomplete cov
   assert.equal(usage.incompleteCoverage, true);
   assert.deepEqual(mergeDailyUsage([{ days: usage.days }]), {});
 });
+
+test('hud payload stays syntactically valid JavaScript', () => {
+  assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
+});

@@ -158,6 +158,7 @@ async function state() {
     const watching = ledger?.watching ?? watcherPid !== null;
     const lock = liveAcpLock(l.id);
     const lockOwner = lock ? (lock.ppid === watcherPid ? 'devinpp' : 'external') : null;
+    const contextWindow = ledger?.ctx?.size ?? (/swe-2/i.test(l.model ?? '') ? 262000 : null);
     const assessment = assessLocalSession({
       lastRole: l.last_role,
       lastNodeAt: l.last_node_at,
@@ -167,9 +168,9 @@ async function state() {
       alerts: ledger?.alerts ?? [],
       model: l.model,
       tokens: l.tokens,
-      contextWindow: ledger?.ctx?.size ?? (/swe-2/i.test(l.model ?? '') ? 262000 : null),
+      contextWindow,
     });
-    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, assessment };
+    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment };
   });
   return { sessions, locals, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy() };
 }

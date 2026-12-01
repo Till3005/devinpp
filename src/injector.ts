@@ -264,16 +264,20 @@ export const HUD_PAYLOAD = `
         const lrow = document.createElement('div');
         lrow.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 2px;border-radius:4px;cursor:pointer;';
         const ldot = document.createElement('span');
-        const isActive = Date.now() / 1000 - (l.last_node_at || 0) < 300;
-        ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (isActive ? '#3fb970' : '#5a9bd9') + ';';
+        const assessment = l.assessment || {};
+        const status = assessment.status || 'unknown';
+        const isActive = status === 'possibly_active';
+        const needsRescue = status === 'needs_rescue';
+        const statusColor = needsRescue ? '#d9a13c' : isActive ? '#3fb970' : status === 'at_risk' ? '#d95c5c' : '#5a9bd9';
+        ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + statusColor + ';';
         const lname = document.createElement('span');
         lname.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.75);';
         lname.textContent = short(l.title || l.id, 20);
         const lmeta = document.createElement('span');
         lmeta.style.cssText = 'flex-shrink:0;font-size:11px;color:rgba(255,255,255,0.45);';
-        lmeta.textContent = l.tokens ? fmtNum(l.tokens) + ' tok' : '—';
+        lmeta.textContent = assessment.label || (l.tokens ? fmtNum(l.tokens) + ' 峰值前文' : '—');
         lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
-        if (isActive && !(liveRaw && liveRaw.watching)) {
+        if ((needsRescue || isActive) && !(liveRaw && liveRaw.watching)) {
           window.__devinppArm = window.__devinppArm || {};
           const armKey = 'take:' + l.id;
           const armed = (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
@@ -326,17 +330,20 @@ export const HUD_PAYLOAD = `
             det.appendChild(line);
           }
           kv('模型', l.model || '?');
+          if (assessment.label) kv('状态', assessment.label + (assessment.confidence ? ' · ' + (assessment.confidence === 'observed' ? '观测' : '推断') : ''), statusColor, (assessment.evidence || []).join('\\n'));
           if (l.tokens) {
-            kv('累计上下文', fmtNum(l.tokens) + ' tokens', null, 'num_tokens_preceding 原值 — 每次请求重发全量上下文，这是计费输入的主体');
-            const ctxWin = 262000;
-            const pct = Math.min(100, Math.round((l.tokens / ctxWin) * 100));
-            const barWrap = document.createElement('div');
-            barWrap.style.cssText = 'height:3px;border-radius:2px;background:rgba(255,255,255,0.08);margin:3px 0 5px;overflow:hidden;';
-            const bar = document.createElement('div');
-            bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#d95c5c' : pct > 50 ? '#d9a13c' : '#3fb970') + ';';
-            barWrap.appendChild(bar);
-            barWrap.title = '占 swe-2 上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口值来自官方 usage_update 事件）';
-            det.appendChild(barWrap);
+            kv('峰值前文', fmtNum(l.tokens) + ' tokens', null, 'MAX(num_tokens_preceding) 原值；不是精确最终 ctx，精确值需 usage_update');
+            const ctxWin = l.contextWindow || null;
+            if (ctxWin) {
+              const pct = Math.min(100, Math.round((l.tokens / ctxWin) * 100));
+              const barWrap = document.createElement('div');
+              barWrap.style.cssText = 'height:3px;border-radius:2px;background:rgba(255,255,255,0.08);margin:3px 0 5px;overflow:hidden;';
+              const bar = document.createElement('div');
+              bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#d95c5c' : pct > 50 ? '#d9a13c' : '#3fb970') + ';';
+              barWrap.appendChild(bar);
+              barWrap.title = '占已知上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口来自 usage_update 或已验证 swe-2 事实）';
+              det.appendChild(barWrap);
+            }
           }
           if (l.turns) kv('消息轮次', String(l.turns));
           if (l.durationSec > 30) kv('运行时长', fmtDur(l.durationSec));
