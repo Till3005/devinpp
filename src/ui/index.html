@@ -227,11 +227,11 @@ async function renderDetail() {
       <div class="queue">
         <h3>救援 Recovery</h3>
         <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；daemon 会先套用 cost-guard enforce。当前 ACP 没有可用 fork/import API，所以「从第 N 轮分叉」只能导出审计，不能诚实实现。</div>
-        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+        ${state.features?.rescueQueue === false ? '<div style="color:var(--amber);font-size:11px;margin-top:8px">救援队列功能已在设置中关闭</div>' : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
-        </div>
+        </div>`}
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
           ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
@@ -472,11 +472,21 @@ async function renderSettings() {
         off：不干预。warn：检测到付费模型/非 standard speed 时提示但不改配置。enforce：在 devinpp 驱动的 session 上主动把模型纠正回 allowlist（${esc((p.allowedModels || []).join(', '))}）+ standard speed，纠正不了就拒绝执行。<br><br>
         诚实边界：enforce 只能管 devinpp 自己驱动（watch/rescue/smoke）的 session；在 Devin Desktop 里手动切换模型不经过 daemon，只能靠 warn+HUD 提示，这是 ACP 架构决定的。
       </div>
+      <h3 style="margin-top:18px">功能开关</h3>
+      <div class="mode-row">
+        ${['hud', 'rescueQueue', 'pluginManager'].map((k) => `<button class="mode-btn ${state.features?.[k] !== false ? 'on' : ''}" onclick="setFeature('${k}',${state.features?.[k] === false})">${k}</button>`).join('')}
+      </div>
+      <div class="policy-note">hud 关闭后注入器会在下一次 tick 移除 Desktop HUD；rescueQueue 关闭后详情页不再允许排队；pluginManager 关闭后插件页只读禁用。配置持久化在 ~/.config/devinpp/config.json。</div>
     </div>`;
 }
 
 window.setPolicy = async (patch) => {
   await fetch('/api/policy', { method: 'POST', body: JSON.stringify(patch) });
+  renderSettings();
+};
+window.setFeature = async (key, value) => {
+  await fetch('/api/features', { method: 'POST', body: JSON.stringify({ [key]: value }) });
+  await load();
   renderSettings();
 };
 window.saveAllowedModels = () => {
@@ -485,6 +495,10 @@ window.saveAllowedModels = () => {
 };
 
 async function renderPlugins() {
+  if (state.features?.pluginManager === false) {
+    $('#content').innerHTML = '<div class="empty"><div>插件管理已关闭</div><div style="font-size:11px">可在设置 → 功能开关重新开启</div></div>';
+    return;
+  }
   const d = await fetch('/api/plugins').then((r) => r.json()).catch(() => null);
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const rows = (d.plugins || []).map((p) => `

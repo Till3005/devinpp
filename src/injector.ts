@@ -16,6 +16,11 @@ export interface HudSession {
 export const HUD_PAYLOAD = `
 (function hud(state) {
   const ID = 'devinpp-hud';
+  if (state && state.features && state.features.hud === false) {
+    const off = document.getElementById(ID);
+    if (off) off.remove();
+    return 'devinpp-hud-disabled';
+  }
   // ---- cloud data plane -------------------------------------------------
   // the renderer itself is authenticated: the shell's own telemetry URLs carry
   // the session token, and the same token authorizes app.devin.ai internal APIs

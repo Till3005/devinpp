@@ -10,6 +10,7 @@ import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
 import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
+import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { DatabaseSync } from 'node:sqlite';
@@ -172,7 +173,7 @@ async function state() {
     });
     return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment };
   });
-  return { sessions, locals, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy() };
+  return { sessions, locals, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures() };
 }
 
 function json(res: ServerResponse, data: any, status = 200) {
@@ -225,6 +226,21 @@ export function serve() {
       }
       if (url.pathname === '/api/state') return json(res, await state());
       if (url.pathname === '/api/usage') return json(res, usageReport());
+      if (url.pathname === '/api/features') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          const features = loadFeatures();
+          for (const key of ['hud', 'rescueQueue', 'pluginManager']) {
+            if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
+          }
+          saveFeatures(features);
+          return json(res, { ok: true, features });
+        }
+        return json(res, loadFeatures());
+      }
+
       if (url.pathname === '/api/policy') {
         if (req.method === 'POST') {
           let body = '';
