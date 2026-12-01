@@ -22,6 +22,7 @@ const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
+let cloudSnapshot: any = null;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -226,6 +227,17 @@ export function serve() {
       }
       if (url.pathname === '/api/state') return json(res, await state());
       if (url.pathname === '/api/usage') return json(res, usageReport());
+      if (url.pathname === '/api/cloud') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          cloudSnapshot = { quota: patch.quota ?? null, sessions: Array.isArray(patch.sessions) ? patch.sessions : [], at: patch.at ?? new Date().toISOString() };
+          return json(res, { ok: true });
+        }
+        return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
+      }
+
       if (url.pathname === '/api/features') {
         if (req.method === 'POST') {
           let body = '';

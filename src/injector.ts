@@ -108,6 +108,29 @@ export const HUD_PAYLOAD = `
     cloud.quotaAt = now;
     cloudFetch(org + '/billing/quota/usage', (d) => { cloud.quota = d; });
   }
+
+  if (!cloud.reportedAt || now - cloud.reportedAt > 30000) {
+    cloud.reportedAt = now;
+    const snapshot = {
+      at: new Date(now).toISOString(),
+      quota: cloud.quota,
+      sessions: rows.slice(0, 8).map((r) => {
+        const c = cloud.sessions[r.uuid] || {};
+        const p = parseRow(r.rowText);
+        return {
+          uuid: r.uuid,
+          title: p.title,
+          sidebarStatus: p.status,
+          open: r.uuid === openUuid,
+          acuUsed: c.billing ? c.billing.acu_used : null,
+          acuLimit: c.billing ? c.billing.max_acu_limit : null,
+          childSessionCount: c.billing ? c.billing.child_session_count : null,
+          overageDollars: c.billing ? c.billing.overage_dollars : null,
+        };
+      }),
+    };
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', { method: 'POST', body: JSON.stringify(snapshot) }).catch(() => {});
+  }
   // ---- mount --------------------------------------------------------------
   function findMount() {
     const sb = [...document.querySelectorAll('div')].find((e) => (e.className || '').toString().includes('group/sidebar'));
