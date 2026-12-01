@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openS
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectAuthed } from './actions.ts';
+import { addQueueItem, connectAuthed, readQueue, recoveryPrompt } from './actions.ts';
 import { readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -19,6 +19,7 @@ const ledgerDir = join(repoRoot, '.devinpp');
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
+const dispatches = new Map<string, ChildProcess>();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -215,6 +216,40 @@ export function serve() {
           return json(res, { ok: true, policy });
         }
         return json(res, loadPolicy());
+      }
+
+      if (url.pathname === '/api/queue') {
+        const queuePath = join(ledgerDir, 'queue.json');
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          if (!patch.sessionId) return json(res, { error: 'missing sessionId' }, 400);
+          const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')));
+          return json(res, { ok: true, item });
+        }
+        return json(res, { items: readQueue(queuePath) });
+      }
+
+      if (url.pathname === '/api/queue/dispatch' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = String(patch.sessionId ?? '');
+        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        const queuePath = join(ledgerDir, 'queue.json');
+        const item = readQueue(queuePath).find((q) => q.sessionId === id && q.state === 'pending');
+        if (!item) return json(res, { error: 'no pending queue item' }, 404);
+        const running = dispatches.get(id);
+        if (running && running.exitCode === null && running.signalCode === null) return json(res, { ok: true, already: true, item });
+        const logPath = join(ledgerDir, `${id}.dispatch.log`);
+        const logFd = openSync(logPath, 'w');
+        const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
+        closeSync(logFd);
+        child.on('exit', () => dispatches.delete(id));
+        child.unref();
+        dispatches.set(id, child);
+        return json(res, { ok: true, pending: true, item });
       }
 
       if (url.pathname === '/api/events') {

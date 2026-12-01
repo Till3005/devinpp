@@ -187,6 +187,9 @@ async function renderDetail() {
     local,
   };
   const evr = await fetch('/api/events?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({events: []}));
+  const qr = await fetch('/api/queue').then(r => r.json()).catch(() => ({items: []}));
+  const queueItems = (qr.items || []).filter((q) => q.sessionId === selected).slice().reverse();
+  const pendingQueue = queueItems.find((q) => q.state === 'pending');
   const [cls, label] = statusOf(s);
   const unfinished = local?.unfinished;
   const rescueCmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${selected} --yes` : `devinpp rescue ${selected} --yes`;
@@ -221,8 +224,15 @@ async function renderDetail() {
       </div>
       <div class="queue">
         <h3>救援 Recovery</h3>
-        <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；默认策略下应先用 enforce 锁定免费模型。</div>
-        <button class="btn" style="margin-top:8px" onclick="copyRescue()">复制救援命令</button>
+        <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；daemon 会先套用 cost-guard enforce。</div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+          <button class="btn primary" onclick="queueRescue()">排队恢复</button>
+          ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
+          <button class="btn" onclick="copyRescue()">复制命令</button>
+        </div>
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
+          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
+        </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
       </div>
     </div>`;
@@ -262,6 +272,20 @@ window.copyRescueCommand = (id) => {
   navigator.clipboard?.writeText(cmd);
 };
 window.copyRescue = () => copyRescueCommand(selected);
+window.queueRescue = async () => {
+  const r = await fetch('/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('排队失败：' + (body.error || r.status));
+  renderDetail();
+};
+window.dispatchQueue = async () => {
+  if (!confirm('发送恢复队列会消耗一次模型调用；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;
+  const r = await fetch('/api/queue/dispatch', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('发送失败：' + (body.error || r.status));
+  else alert('恢复队列已开始发送；完成状态会稍后出现在队列里');
+  setTimeout(renderDetail, 800);
+};
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 let currentTab = 'sessions';
