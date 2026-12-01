@@ -42,6 +42,36 @@ function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages', input: any) {
   return registry;
 }
 
+const cloudActionsFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'cloud-actions.json');
+type CloudAction = { id: string; kind: 'automation-toggle'; automationId: string; enabled: boolean; status: 'pending' | 'done' | 'failed'; result?: unknown; error?: string; createdAt: string; updatedAt: string };
+function readCloudActions(): CloudAction[] {
+  try { return JSON.parse(readFileSync(cloudActionsFile, 'utf8')); } catch { return []; }
+}
+function writeCloudActions(actions: CloudAction[]) {
+  mkdirSync(dirname(cloudActionsFile), { recursive: true });
+  writeFileSync(cloudActionsFile, JSON.stringify(actions.slice(-80), null, 2));
+}
+function cleanCloudActionResult(input: unknown) {
+  if (typeof input !== 'object' || input === null) return undefined;
+  const out: Record<string, unknown> = {};
+  if ('status' in input && typeof input.status === 'number') out.status = input.status;
+  if ('automationId' in input && typeof input.automationId === 'string') out.automationId = input.automationId;
+  if ('enabled' in input && typeof input.enabled === 'boolean') out.enabled = input.enabled;
+  return Object.keys(out).length ? out : undefined;
+}
+function completeCloudAction(id: string, status: 'done' | 'failed', result: unknown, error: unknown) {
+  const actions = readCloudActions();
+  const action = actions.find((a) => a.id === id);
+  if (!action) return null;
+  action.status = status;
+  action.updatedAt = new Date().toISOString();
+  const cleanResult = cleanCloudActionResult(result);
+  if (cleanResult !== undefined) action.result = cleanResult;
+  if (typeof error === 'string') action.error = error.slice(0, 500);
+  writeCloudActions(actions);
+  return action;
+}
+
 function publishSse(event: string, data: unknown) {
   const payload = `event: ${event}\ndata: ${JSON.stringify({ at: new Date().toISOString(), data })}\n\n`;
   for (const client of sseClients) {
@@ -299,6 +329,41 @@ export function serve() {
           return json(res, { ok: true });
         }
         return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
+      }
+
+      if (url.pathname === '/api/cloud-actions') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          const automationId = String(patch.automationId ?? '');
+          if (patch.kind !== 'automation-toggle') return json(res, { error: 'unsupported cloud action' }, 400);
+          if (!/^auto-[0-9a-f]{32}$/.test(automationId)) return json(res, { error: 'invalid automationId' }, 400);
+          if (typeof patch.enabled !== 'boolean') return json(res, { error: 'enabled must be boolean' }, 400);
+          if (patch.confirmAutomationId !== automationId) return json(res, { error: 'confirmAutomationId must exactly match automationId' }, 400);
+          const actions = readCloudActions();
+          if (actions.some((a) => a.status === 'pending' && a.automationId === automationId)) return json(res, { error: 'automation already has a pending action' }, 409);
+          const now = new Date().toISOString();
+          const action: CloudAction = { id: `ca-${Date.now().toString(36)}`, kind: 'automation-toggle', automationId, enabled: patch.enabled, status: 'pending', createdAt: now, updatedAt: now };
+          actions.push(action);
+          writeCloudActions(actions);
+          publishSse('change', { kind: 'cloud-actions' });
+          return json(res, { ok: true, action });
+        }
+        return json(res, { actions: readCloudActions().slice().reverse() });
+      }
+      if (url.pathname === '/api/cloud-actions/pending') {
+        return json(res, { actions: readCloudActions().filter((a) => a.status === 'pending') });
+      }
+      if (url.pathname === '/api/cloud-actions/complete' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const status = patch.status === 'done' ? 'done' : 'failed';
+        const action = completeCloudAction(String(patch.id ?? ''), status, patch.result, patch.error);
+        if (!action) return json(res, { error: 'unknown action' }, 404);
+        publishSse('change', { kind: 'cloud-actions' });
+        return json(res, { ok: true, action });
       }
 
       if (url.pathname === '/api/ui-registry') {

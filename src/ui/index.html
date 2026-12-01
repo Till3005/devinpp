@@ -853,6 +853,7 @@ function renderUsageChart(dayEntries) {
 async function renderUsage() {
   const d = await fetch('/api/usage').then((r) => r.json()).catch(() => null);
   const cloud = await fetch('/api/cloud').then((r) => r.json()).catch(() => null);
+  const cloudActions = await fetch('/api/cloud-actions').then((r) => r.json()).catch(() => null);
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const rows = (d.sessions || []).map((s) => `
     <tr>
@@ -878,15 +879,26 @@ async function renderUsage() {
   const incomplete = (d.sessions || []).filter((s) => s.incompleteCoverage).length;
   const cloudRows = (cloud?.sessions || []).map((c) => `
     <tr><td>${esc(c.title || c.uuid)}</td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.childSessionCount ?? '–'}</td><td>${c.overageDollars ?? '–'}</td></tr>`).join('');
-  const automationRows = (cloud?.automations || []).map((a) => `
-    <tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
+  const latestActions = new Map();
+  for (const action of cloudActions?.actions || []) {
+    if (!latestActions.has(action.automationId)) latestActions.set(action.automationId, action);
+  }
+  const automationRows = (cloud?.automations || []).map((a) => {
+    const action = latestActions.get(a.id);
+    const pending = action?.status === 'pending';
+    const failed = action?.status === 'failed';
+    const control = pending
+      ? '<span style="color:var(--amber)">执行中</span>'
+      : `<button class="mini-btn" onclick="toggleAutomation('${esc(a.id)}',${!a.enabled})">${a.enabled ? '暂停' : '启用'}</button>`;
+    return `<tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td><td>${control}${failed ? `<div style="color:var(--red);font-size:10px;max-width:180px;white-space:normal">${esc(action.error || '执行失败')}</div>` : ''}</td></tr>`;
+  }).join('');
   $('#content').innerHTML = `
     <div class="usage-wrap">
       <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 观测最新 ACU 合计 ${totalAcu}</span></div>
-      <div class="usage-head" style="margin-top:4px"><h2>云端只读治理面</h2><span>${cloud?.at ? '同步 ' + esc(cloud.at.slice(11, 19)) : '等待 Desktop HUD 同步'}</span></div>
-      ${cloud?.quota ? `<div class="banner" style="margin:0 0 10px;color:${cloud.quota.weekly_percentage >= 80 ? 'var(--red)' : 'var(--amber)'}">组织周额度 ${cloud.quota.weekly_percentage}% · 今日 ${cloud.quota.daily_percentage}% · 透支余额 ${cloud.quota.overage_balance ?? '未知'}</div>` : '<div style="color:var(--faint);font-size:11px;margin-bottom:10px">云端数据由 Desktop HUD 在本地回传；未打开带注入的 Desktop 时为空。当前只做只读可见/告警，不能暂停 cloud automations。</div>'}
+      <div class="usage-head" style="margin-top:4px"><h2>云端治理面</h2><span>${cloud?.at ? '同步 ' + esc(cloud.at.slice(11, 19)) : '等待 Desktop HUD 同步'}</span></div>
+      ${cloud?.quota ? `<div class="banner" style="margin:0 0 10px;color:${cloud.quota.weekly_percentage >= 80 ? 'var(--red)' : 'var(--amber)'}">组织周额度 ${cloud.quota.weekly_percentage}% · 今日 ${cloud.quota.daily_percentage}% · 透支余额 ${cloud.quota.overage_balance ?? '未知'}</div>` : '<div style="color:var(--faint);font-size:11px;margin-bottom:10px">云端数据由 Desktop HUD 在本地回传；未打开带注入的 Desktop 时为空。写入动作通过 HUD 在已登录 renderer 内执行。</div>'}
       ${cloudRows ? `<table class="utable" style="margin-bottom:16px"><tr><th>Cloud session</th><th>状态</th><th>ACU</th><th>子会话</th><th>透支$</th></tr>${cloudRows}</table>` : ''}
-      ${automationRows ? `<div class="usage-head" style="margin-top:4px"><h2>Cloud automations</h2><span>只读 · 已剔除 webhook_secret/actions/prompt</span></div><table class="utable" style="margin-bottom:16px"><tr><th>Automation</th><th>状态</th><th>触发器</th><th>ACU 上限</th><th>并发上限</th><th>最近调用</th></tr>${automationRows}</table>` : ''}
+      ${automationRows ? `<div class="usage-head" style="margin-top:4px"><h2>Cloud automations</h2><span>写入口已验证 · 已剔除 webhook_secret/actions/prompt</span></div><table class="utable" style="margin-bottom:16px"><tr><th>Automation</th><th>状态</th><th>触发器</th><th>ACU 上限</th><th>并发上限</th><th>最近调用</th><th>操作</th></tr>${automationRows}</table>` : ''}
       ${incomplete ? `<div class="banner">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；input/output 不按完整消耗合计。</div>` : ''}
       <table class="utable">
         <tr><th>Session</th><th>模型</th><th>观测 Input</th><th>观测 Output</th><th>Cache read</th><th>完成轮次</th><th>覆盖</th><th>TTFT</th><th>TPS</th><th>最新费用</th></tr>
@@ -949,6 +961,13 @@ window.setFeature = async (key, value) => {
 window.toggleMiddleware = async (id, enabled) => {
   await fetch('/api/middleware', { method: 'POST', body: JSON.stringify({ id, enabled }) });
   renderSettings();
+};
+window.toggleAutomation = async (id, enabled) => {
+  if (!confirm(`确认${enabled ? '启用' : '暂停'} automation ${id}？该操作会写入真实云端状态。`)) return;
+  const r = await fetch('/api/cloud-actions', { method: 'POST', body: JSON.stringify({ kind: 'automation-toggle', automationId: id, enabled, confirmAutomationId: id }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert(body.error || '云端动作排队失败');
+  renderUsage();
 };
 
 window.saveAllowedModels = () => {

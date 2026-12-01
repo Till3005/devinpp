@@ -55,6 +55,43 @@ export const HUD_PAYLOAD = `
       .then((d) => { if (d) cb(d); })
       .catch(() => {});
   }
+  function completeCloudAction(port, payload) {
+    return fetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', { method: 'POST', body: JSON.stringify(payload) }).catch(() => {});
+  }
+  function pollCloudActions(port, org) {
+    if (cloud.actionsBusy) return;
+    const token = getToken();
+    if (!token || !org) return;
+    cloud.actionsBusy = true;
+    fetch('http://127.0.0.1:' + port + '/api/cloud-actions/pending')
+      .then((r) => (r.ok ? r.json() : { actions: [] }))
+      .then(async (d) => {
+        for (const action of (d.actions || []).slice(0, 3)) {
+          if (!action || action.kind !== 'automation-toggle') continue;
+          try {
+            const r = await fetch('https://app.devin.ai/api/' + org + '/automations/' + encodeURIComponent(action.automationId), {
+              method: 'PUT',
+              headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+              body: JSON.stringify({ enabled: action.enabled === true }),
+            });
+            const text = await r.text();
+            if (r.ok) cloud.automationsAt = 0;
+            let result = { status: r.status };
+            if (r.ok) {
+              try {
+                const body = JSON.parse(text);
+                result = { status: r.status, automationId: body.automation_id, enabled: body.enabled };
+              } catch (e) {}
+            }
+            await completeCloudAction(port, { id: action.id, status: r.ok ? 'done' : 'failed', result, error: r.ok ? undefined : text });
+          } catch (e) {
+            await completeCloudAction(port, { id: action.id, status: 'failed', error: String(e && e.message || e).slice(0, 500) });
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => { cloud.actionsBusy = false; });
+  }
   // ---- sidebar ground truth --------------------------------------------
   // identity comes from the sidebar itself: anchors carry real session uuids,
   // the row carries title/status/time. anything the DOM does not prove is not shown.
@@ -130,6 +167,10 @@ export const HUD_PAYLOAD = `
         canTurnOff: a.can_turn_off === true,
       }));
     });
+  }
+  if (!cloud.actionPollAt || now - cloud.actionPollAt > 5000) {
+    cloud.actionPollAt = now;
+    pollCloudActions(state && state.port || 3426, org);
   }
 
   if (!cloud.reportedAt || now - cloud.reportedAt > 30000) {
