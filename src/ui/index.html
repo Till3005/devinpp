@@ -459,6 +459,7 @@ async function renderUsage() {
 
 async function renderSettings() {
   const p = await fetch('/api/policy').then((r) => r.json()).catch(() => null);
+  const mw = await fetch('/api/middleware').then((r) => r.json()).catch(() => null);
   if (!p) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   $('#content').innerHTML = `
     <div class="settings-box">
@@ -479,9 +480,15 @@ async function renderSettings() {
       </div>
       <h3 style="margin-top:18px">功能开关</h3>
       <div class="mode-row">
-        ${['hud', 'rescueQueue', 'pluginManager'].map((k) => `<button class="mode-btn ${state.features?.[k] !== false ? 'on' : ''}" onclick="setFeature('${k}',${state.features?.[k] === false})">${k}</button>`).join('')}
+        ${['hud', 'rescueQueue', 'pluginManager', 'extensionHost'].map((k) => `<button class="mode-btn ${state.features?.[k] !== false ? 'on' : ''}" onclick="setFeature('${k}',${state.features?.[k] === false})">${k}</button>`).join('')}
       </div>
       <div class="policy-note">hud 关闭后注入器会在下一次 tick 移除 Desktop HUD；rescueQueue 关闭后详情页不再允许排队；pluginManager 关闭后插件页只读禁用。配置持久化在 ~/.config/devinpp/config.json。</div>
+      <h3 style="margin-top:18px">拓展宿主 Middleware</h3>
+      <div class="policy-note" style="margin-bottom:8px">apiVersion ${mw?.apiVersion ?? '?'} · 用户目录 <span style="font-family:var(--mono)">${esc(mw?.directory || '~/.config/devinpp/middleware')}</span>。钩子：onEvent/onPrompt/onResponse/onAction；cost-guard 是内建第一条 middleware。</div>
+      <table class="utable">
+        <tr><th>id</th><th>状态</th><th>类型</th><th>说明/错误</th><th>操作</th></tr>
+        ${(mw?.middleware || []).map((m) => `<tr><td>${esc(m.id)}</td><td>${m.error ? '<span style="color:var(--red)">加载失败</span>' : m.enabled ? '<span style="color:var(--green)">启用</span>' : '停用'}</td><td>${m.builtin ? '内建' : '用户'}</td><td style="white-space:normal;max-width:360px">${esc(m.error || m.description || m.path || '')}</td><td>${m.builtin ? '始终加载' : `<button class="mini-btn" onclick="toggleMiddleware('${esc(m.id)}',${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>`}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--faint)">middleware API 不可用</td></tr>'}
+      </table>
     </div>`;
 }
 
@@ -494,6 +501,11 @@ window.setFeature = async (key, value) => {
   await load();
   renderSettings();
 };
+window.toggleMiddleware = async (id, enabled) => {
+  await fetch('/api/middleware', { method: 'POST', body: JSON.stringify({ id, enabled }) });
+  renderSettings();
+};
+
 window.saveAllowedModels = () => {
   const allowedModels = ($('#allow-models')?.value || '').split(',').map((m) => m.trim()).filter(Boolean);
   setPolicy({ allowedModels });

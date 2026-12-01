@@ -6,12 +6,14 @@ export interface Features {
   hud: boolean;
   rescueQueue: boolean;
   pluginManager: boolean;
+  extensionHost: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
   hud: true,
   rescueQueue: true,
   pluginManager: true,
+  extensionHost: true,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');

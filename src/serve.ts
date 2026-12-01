@@ -13,6 +13,7 @@ import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { MiddlewareHost } from './middleware.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -218,6 +219,8 @@ function usageReport() {
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
 
 export function serve() {
+  const middleware = new MiddlewareHost();
+  void middleware.load();
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
     try {
@@ -238,13 +241,27 @@ export function serve() {
         return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
       }
 
+      if (url.pathname === '/api/middleware') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          const id = String(patch.id ?? '');
+          if (!id) return json(res, { error: 'missing id' }, 400);
+          middleware.setEnabled(id, patch.enabled !== false);
+          return json(res, { ok: true, middleware: middleware.list() });
+        }
+        await middleware.load();
+        return json(res, { apiVersion: 1, directory: join(process.env.HOME ?? '', '.config', 'devinpp', 'middleware'), middleware: middleware.list() });
+      }
+
       if (url.pathname === '/api/features') {
         if (req.method === 'POST') {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -288,6 +305,7 @@ export function serve() {
         const lock = liveAcpLock(id);
         const externalLock = lock && lock.ppid !== watcherPid;
         if (watcherPid || externalLock) return json(res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
+        await middleware.beforeAction({ type: 'session/delete', sessionId: id });
         const exportPath = writeExport(id);
         const client = await connectAuthed({});
         try {

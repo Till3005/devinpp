@@ -10,6 +10,7 @@ import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from 
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
 import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
+import { MiddlewareHost } from './middleware.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -101,6 +102,8 @@ async function loadSession(client: AcpClient, sessionId: string, sessionCwd: str
 
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '--help') return printUsage();
+  const middleware = new MiddlewareHost();
+  await middleware.load();
 
   if (cmd === 'serve') return serve();
 
@@ -189,7 +192,9 @@ async function main() {
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
         await applyPolicy(client, sessionId, loaded, loadPolicy());
-        const res = await client.prompt(sessionId, item.text);
+        const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
+        const res = await client.prompt(sessionId, promptInput.text);
+        middleware.emitResponse(res, sessionId, 'queue-dispatch');
         item.state = 'sent';
         item.sentAt = new Date().toISOString();
         writeQueue(queuePath, items);
@@ -223,7 +228,9 @@ async function main() {
     try {
       const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
       await applyPolicy(client, sessionId, loaded, loadPolicy());
-      const res = await client.prompt(sessionId, prompt);
+      const promptInput = await middleware.beforePrompt({ sessionId, text: prompt, reason }, 'rescue');
+      const res = await client.prompt(sessionId, promptInput.text);
+      middleware.emitResponse(res, sessionId, 'rescue');
       console.log(`rescued ${sessionId}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
     } finally {
       client.dispose();

@@ -8,6 +8,10 @@ import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -177,4 +181,33 @@ test('usage aggregation marks event logs without stopped turns as incomplete cov
 
 test('hud payload stays syntactically valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
+});
+
+
+test('middleware host loads user hooks and lets them rewrite prompts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-'));
+  writeFileSync(join(dir, 'rewrite.mjs'), 'export default { description: "test", onPrompt(input) { return { text: input.text + "!" }; } };\n');
+  const host = new MiddlewareHost(dir, join(dir, 'config.json'));
+  await host.load();
+  assert.equal(host.list().find((m) => m.id === 'rewrite')?.apiVersion, DEVINPLUS_API_VERSION);
+  const result = await host.beforePrompt({ sessionId: 's', text: 'hello' }, 'test');
+  assert.equal(result.text, 'hello!');
+});
+
+test('middleware host blocks dangerous actions when a hook returns block', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-'));
+  writeFileSync(join(dir, 'guard.mjs'), 'export default { onAction(action) { if (action.type === "session/delete") return { block: "protected" }; } };\n');
+  const host = new MiddlewareHost(dir, join(dir, 'config.json'));
+  await host.load();
+  await assert.rejects(host.beforeAction({ type: 'session/delete', sessionId: 's' }, 'test'), /protected/);
+});
+
+test('middleware can be disabled persistently without deleting the module', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-'));
+  writeFileSync(join(dir, 'rewrite.mjs'), 'export default { onPrompt(input) { return { text: "rewritten" }; } };\n');
+  const host = new MiddlewareHost(dir, join(dir, 'config.json'));
+  await host.load();
+  host.setEnabled('rewrite', false);
+  const result = await host.beforePrompt({ sessionId: 's', text: 'original' }, 'test');
+  assert.equal(result.text, 'original');
 });
