@@ -172,21 +172,19 @@ export class AcpClient {
     return this.request('session/list', cwd ? { cwd } : {});
   }
 
-  sessionLoad(sessionId: string, cwd: string, mcpServers: Json[] = [], opts: { force?: boolean } = {}) {
-    return this.request('session/load', {
-      sessionId,
-      cwd,
-      mcpServers,
-      ...(opts.force ? { _meta: { 'cognition.ai/forced': true } } : {}),
-    });
+  sessionLoad(sessionId: string, cwd: string, mcpServers: Json[] = []) {
+    return this.request('session/load', { sessionId, cwd, mcpServers });
   }
 
   setConfigOption(sessionId: string, configId: string, value: string) {
     return this.request('session/set_config_option', { sessionId, configId, value });
   }
 
-  closeSession(sessionId: string) {
-    return this.request('session/close', { sessionId });
+  closeSession(sessionId: string, opts: { force?: boolean } = {}) {
+    return this.request('session/close', {
+      sessionId,
+      ...(opts.force ? { _meta: { 'cognition.ai/force': true } } : {}),
+    });
   }
 
   prompt(sessionId: string, text: string) {

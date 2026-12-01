@@ -4,6 +4,7 @@ import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
 import { HUD_PAYLOAD } from './injector.ts';
+import { AcpClient } from './acp-client.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -36,8 +37,30 @@ test('agent stopped dimensions expose cached input tokens', () => {
 });
 
 
-test('active local sessions expose forced takeover action', () => {
+test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /接管/);
+  assert.match(HUD_PAYLOAD, /确认中断/);
+  assert.match(HUD_PAYLOAD, /当前回合会被取消/);
   assert.match(HUD_PAYLOAD, /force=1&session=/);
   assert.match(HUD_PAYLOAD, /api\/watch/);
+});
+
+test('forced close uses the protocol force metadata without inventing load params', async () => {
+  const original = AcpClient.prototype.request;
+  const calls: Array<{ method: string; params: unknown }> = [];
+  AcpClient.prototype.request = function request(method: string, params?: unknown) {
+    calls.push({ method, params });
+    return Promise.resolve({});
+  };
+  try {
+    const client = Object.create(AcpClient.prototype) as AcpClient;
+    await client.closeSession('session-x', { force: true });
+    await client.sessionLoad('session-x', '/tmp/repo', []);
+  } finally {
+    AcpClient.prototype.request = original;
+  }
+  assert.deepEqual(calls, [
+    { method: 'session/close', params: { sessionId: 'session-x', _meta: { 'cognition.ai/force': true } } },
+    { method: 'session/load', params: { sessionId: 'session-x', cwd: '/tmp/repo', mcpServers: [] } },
+  ]);
 });

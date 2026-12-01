@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, openSync, closeSync } from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,7 @@ const ledgerDir = join(repoRoot, '.devinpp');
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
 
 function summarizeData(events: NormalizedEvent[], watchingLive = false) {
@@ -185,12 +186,25 @@ export function serve() {
         const id = url.searchParams.get('session') ?? '';
         if (!id) return json(res, { error: 'missing session' }, 400);
         if (watchers.has(id)) return json(res, { ok: true, already: true });
-        const force = url.searchParams.get('force') === '1' ? ' --force' : '';
-        const child = spawn('sh', ['-lc', `"${process.execPath}" "${join(srcDir, 'cli.ts')}" watch "$1" --out="${join(ledgerDir, `$1.jsonl`)}"${force}`, 'sh', id], { detached: true, stdio: 'ignore' });
+        const outPath = join(ledgerDir, `${id}.jsonl`);
+        const logPath = join(ledgerDir, `${id}.watch.log`);
+        const logFd = openSync(logPath, 'w');
+        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`];
+        if (url.searchParams.get('force') === '1') childArgs.push('--force');
+        const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
+        closeSync(logFd);
         child.on('exit', () => watchers.delete(id));
         child.unref();
         watchers.set(id, child);
-        return json(res, { ok: true });
+        for (let i = 0; i < 40; i++) {
+          if (existsSync(logPath) && readFileSync(logPath, 'utf8').includes(`watching ${id}`)) return json(res, { ok: true });
+          if (child.exitCode !== null || child.signalCode !== null) {
+            const tail = existsSync(logPath) ? readFileSync(logPath, 'utf8').trim().split('\n').at(-1) : '';
+            return json(res, { error: tail || 'watch exited before attaching' }, 500);
+          }
+          await sleep(200);
+        }
+        return json(res, { ok: true, pending: true });
       }
       if (url.pathname === '/api/unwatch' && req.method === 'POST') {
         const id = url.searchParams.get('session') ?? '';

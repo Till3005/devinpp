@@ -87,7 +87,10 @@ function makeEventLogger(out: string) {
 
 async function loadSession(client: AcpClient, sessionId: string, sessionCwd: string) {
   try {
-    return await withTimeout(client.sessionLoad(sessionId, sessionCwd, [], { force: args.includes('--force') }), 20_000, 'session/load timed out');
+    if (args.includes('--force')) {
+      await withTimeout(client.closeSession(sessionId, { force: true }), 10_000, 'session/close timed out').catch(() => null);
+    }
+    return await withTimeout(client.sessionLoad(sessionId, sessionCwd, []), 20_000, 'session/load timed out');
   } catch (e) {
     if (!args.includes('--force') && e instanceof Error && e.message.includes('already open in another process')) {
       throw new Error(`${e.message}; rerun with --force to take ownership of the session`);

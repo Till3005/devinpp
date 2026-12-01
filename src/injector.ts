@@ -264,7 +264,7 @@ export const HUD_PAYLOAD = `
         const lrow = document.createElement('div');
         lrow.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 2px;border-radius:4px;cursor:pointer;';
         const ldot = document.createElement('span');
-        const isActive = Date.now() / 1000 - (l.last_node_at || 0) < 120;
+        const isActive = Date.now() / 1000 - (l.last_node_at || 0) < 300;
         ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (isActive ? '#3fb970' : '#5a9bd9') + ';';
         const lname = document.createElement('span');
         lname.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.75);';
@@ -274,17 +274,31 @@ export const HUD_PAYLOAD = `
         lmeta.textContent = l.tokens ? fmtNum(l.tokens) + ' tok' : '—';
         lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
         if (isActive && !(liveRaw && liveRaw.watching)) {
+          window.__devinppArm = window.__devinppArm || {};
+          const armKey = 'take:' + l.id;
+          const armed = (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
           const take = document.createElement('button');
           take.type = 'button';
-          take.textContent = '接管';
-          take.title = '检测到最近 120 秒内有活动。点击后 devinpp 强制接管此本地 session 并开始实时 watch；会抢占当前本地 ACP/Desktop 所有权。';
-          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.18);border-radius:4px;background:rgba(63,185,112,0.14);color:#8ee0aa;font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.textContent = armed ? '确认中断' : '接管';
+          take.title = armed
+            ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。'
+            : '检测到最近 5 分钟内有活动。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.18);border-radius:4px;background:' + (armed ? 'rgba(217,92,92,0.22)' : 'rgba(63,185,112,0.14)') + ';color:' + (armed ? '#ff9a9a' : '#8ee0aa') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
           take.onclick = (ev) => {
             ev.stopPropagation();
+            if (!armed) {
+              window.__devinppArm[armKey] = Date.now();
+              take.textContent = '确认中断';
+              return;
+            }
+            delete window.__devinppArm[armKey];
             take.disabled = true;
             take.textContent = '启动…';
             fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), { method: 'POST' })
-              .then((r) => { take.textContent = r.ok ? '已接管' : '失败'; })
+              .then(async (r) => {
+                const body = await r.json().catch(() => ({}));
+                take.textContent = !r.ok ? '失败' : body.pending ? '启动中' : '已接管';
+              })
               .catch(() => { take.textContent = '失败'; });
           };
           lrow.appendChild(take);
