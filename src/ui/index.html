@@ -236,6 +236,45 @@
   .session-card:active { transform: translateY(0); }
   .dot.run, .dot.cool { animation: statusPulse 1.8s ease-in-out infinite; }
   @keyframes statusPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+  .content { position: relative; }
+  .boot-loader {
+    position: fixed; inset: 40px 0 0 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: var(--panel); color: var(--dim); transition: opacity .24s ease, visibility .24s ease;
+  }
+  .boot-loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+  .boot-mark { width: 86px; height: 86px; overflow: visible; }
+  .boot-hex { fill: rgba(255,255,255,.9); transform-box: fill-box; transform-origin: center; opacity: 0; animation-duration: 2.15s; animation-timing-function: cubic-bezier(.2,.7,.2,1); animation-iteration-count: infinite; }
+  .boot-hex.one { animation-name: merge-one; }
+  .boot-hex.two { animation-name: merge-two; }
+  .boot-hex.three { animation-name: merge-three; }
+  .boot-plus { fill: var(--panel); transform-box: fill-box; transform-origin: center; opacity: 0; animation: plus-pop 2.15s cubic-bezier(.2,.7,.2,1) infinite; }
+  .boot-word { font-size: 12px; letter-spacing: .01em; animation: boot-word 2.15s ease infinite; }
+  @keyframes merge-one {
+    0% { opacity: 0; transform: translate(-25px,-21px) scale(.45); }
+    10%, 34% { opacity: .92; transform: translate(-25px,-21px) scale(.45); }
+    52%, 86% { opacity: 1; transform: translate(0,0) scale(1); }
+    100% { opacity: 0; transform: translate(0,0) scale(1); }
+  }
+  @keyframes merge-two {
+    0% { opacity: 0; transform: translate(-25px,21px) scale(.45); }
+    10%, 34% { opacity: .92; transform: translate(-25px,21px) scale(.45); }
+    52%, 86% { opacity: 1; transform: translate(0,0) scale(1); }
+    100% { opacity: 0; transform: translate(0,0) scale(1); }
+  }
+  @keyframes merge-three {
+    0% { opacity: 0; transform: translate(25px,0) scale(.45); }
+    10%, 34% { opacity: .92; transform: translate(25px,0) scale(.45); }
+    52%, 86% { opacity: 1; transform: translate(0,0) scale(1); }
+    100% { opacity: 0; transform: translate(0,0) scale(1); }
+  }
+  @keyframes plus-pop {
+    0%, 45% { opacity: 0; transform: scale(.15); }
+    58% { opacity: 1; transform: scale(1.16); }
+    66%, 86% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+  @keyframes boot-word { 0%,100% { opacity: .45; } 45%,75% { opacity: .9; } }
   .skeleton-wrap { padding: 18px 24px; max-width: 780px; }
   .skeleton-row { height: 54px; border-radius: 6px; margin: 8px 0; background: linear-gradient(90deg,rgba(255,255,255,.025),rgba(255,255,255,.055),rgba(255,255,255,.025)); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
   @keyframes skeleton { from { background-position: 100% 0; } to { background-position: -100% 0; } }
@@ -270,6 +309,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    .boot-hex, .boot-plus, .boot-word { animation: none !important; opacity: 1; transform: none; }
   }
 </style>
 </head>
@@ -297,10 +337,30 @@
       <div class="skeleton-wrap" aria-label="加载中"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
     </div>
   </div>
+  <div class="boot-loader" id="boot-loader" aria-label="Devin++ 加载中">
+        <svg class="boot-mark" viewBox="0 0 128 128" aria-hidden="true">
+          <path class="boot-hex one" d="M64 14 107 39V89L64 114 21 89V39Z"/>
+          <path class="boot-hex two" d="M64 14 107 39V89L64 114 21 89V39Z"/>
+          <path class="boot-hex three" d="M64 14 107 39V89L64 114 21 89V39Z"/>
+          <rect class="boot-plus" x="58" y="38" width="12" height="52" rx="3"/>
+          <rect class="boot-plus" x="38" y="58" width="52" height="12" rx="3"/>
+        </svg>
+        <span class="boot-word">Devin++</span>
+      </div>
 <script>
 let state = null, selected = null;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
+const bootStartedAt = performance.now();
+function dismissBootLoader() {
+  const boot = $('#boot-loader');
+  if (!boot || boot.classList.contains('done')) return;
+  const wait = Math.max(0, 1450 - (performance.now() - bootStartedAt));
+  setTimeout(() => {
+    boot.classList.add('done');
+    setTimeout(() => boot.remove(), 280);
+  }, wait);
+}
 
 async function load() {
   try {
@@ -313,6 +373,7 @@ async function load() {
   } catch (e) {
     $('#conn').innerHTML = 'daemon <b style="color:var(--red)">断开</b>';
   }
+  dismissBootLoader();
 }
 
 function statusOf(s) {

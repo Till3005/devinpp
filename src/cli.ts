@@ -44,6 +44,7 @@ usage:
   devinpp serve
   devinpp tui [--once] [--port=3426]
   devinpp desktop
+  devinpp install-launcher
   devinpp plugins list
   devinpp plugins catalog
   devinpp plugins install <id> [--yes] [--personal]
@@ -117,6 +118,14 @@ async function main() {
     const inst = await launchDesktop(Number(flag('port') ?? 9222));
     console.log(`Devin Desktop running with CDP on port ${inst.port} (pid ${inst.pid})`);
     console.log('start the daemon (devinpp serve) and the HUD will inject automatically');
+    return;
+  }
+
+  if (cmd === 'install-launcher') {
+    const script = new URL('../scripts/install-devinpp-launcher.sh', import.meta.url).pathname;
+    const result = spawnSync('sh', [script], { stdio: 'inherit' });
+    if (result.status !== 0) throw new Error('launcher installation failed');
+    console.log('launcher uses the generated Devin++ hex-plus icon; original Devin.app is untouched');
     return;
   }
 
