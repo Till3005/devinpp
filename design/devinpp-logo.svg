@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 52L432 154V358L256 460L80 358V154ZM228 144H284V228H368V284H284V368H228V284H144V228H228Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<mask id="devinpp-negative" maskUnits="userSpaceOnUse">
+<rect width="128" height="128" fill="black"/>
+<path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/>
+<circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/>
+<rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/>
+</mask>
+</defs>
+<g fill="currentColor" mask="url(#devinpp-negative)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g>
+</svg>

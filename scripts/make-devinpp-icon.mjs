@@ -19,7 +19,7 @@ mkdirSync(workDir, { recursive: true });
 
 const base64 = readFileSync(sourceIcon).toString('base64');
 const composer = join(workDir, 'composer.html');
-writeFileSync(composer, `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:1024px;height:1024px;background:transparent;overflow:hidden}svg{display:block;width:1024px;height:1024px}</style><svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${base64}" width="512" height="512"/><rect x="346" y="231" width="70" height="22" rx="11" fill="#fff"/><rect x="370" y="207" width="22" height="70" rx="11" fill="#fff"/></svg>`);
+writeFileSync(composer, `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:1024px;height:1024px;background:transparent;overflow:hidden}svg{display:block;width:1024px;height:1024px}</style><svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${base64}" width="512" height="512"/><rect x="315" y="245" width="70" height="22" rx="11" fill="#fff"/><rect x="339" y="221" width="22" height="70" rx="11" fill="#fff"/></svg>`);
 
 const shot = spawnSync(chrome, [
   '--headless', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
