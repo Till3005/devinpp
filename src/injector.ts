@@ -172,15 +172,14 @@ export const HUD_PAYLOAD = `
 
   // ---- mount --------------------------------------------------------------
   function findMount() {
-    const sb = [...document.querySelectorAll('div')].find((e) => (e.className || '').toString().includes('group/sidebar'));
-    if (sb) {
-      const col = [...sb.querySelectorAll('div')].find((c) => {
-        const cls = (c.className || '').toString();
-        return cls.includes('grow') && cls.includes('flex-col') && !cls.includes('overflow');
-      });
-      if (col) return { el: col, kind: 'sidebar' };
-      return { el: sb, kind: 'sidebar' };
+    const aside = [...document.querySelectorAll('aside')].find((e) => (e.className || '').toString().includes('group/sidebar'));
+    if (aside) {
+      const footer = aside.lastElementChild;
+      if (footer) return { el: footer, kind: 'sidebar-footer' };
+      return { el: aside, kind: 'sidebar' };
     }
+    const sb = [...document.querySelectorAll('div')].find((e) => (e.className || '').toString().includes('group/sidebar'));
+    if (sb) return { el: sb, kind: 'sidebar' };
     const bar = document.querySelector('.part.statusbar .left-items-container') || document.querySelector('.part.statusbar');
     if (bar) return { el: bar, kind: 'statusbar' };
     return null;
@@ -192,20 +191,20 @@ export const HUD_PAYLOAD = `
     panel.id = ID;
     if (mount) mount.el.appendChild(panel);
     else { panel.style.cssText = 'position:fixed;left:8px;bottom:28px;z-index:99999;'; document.body.appendChild(panel); }
-  } else if (mount && mount.kind === 'sidebar') {
+  } else if (mount && mount.kind.startsWith('sidebar')) {
     const siblings = [...mount.el.children].filter((c) => c !== panel);
     const anchor = siblings[siblings.length - 1] || null;
     const misplaced = panel.parentElement !== mount.el || (anchor && (panel.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_PRECEDING));
     if (misplaced) { if (anchor) mount.el.insertBefore(panel, anchor); else mount.el.appendChild(panel); }
   }
-  const inSidebar = mount && mount.kind === 'sidebar' && panel.parentElement === mount.el;
+  const inSidebar = mount && mount.kind.startsWith('sidebar') && panel.parentElement === mount.el;
   panel.style.cssText = inSidebar
-    ? 'flex-shrink:0;border-top:1px solid rgba(255,255,255,0.08);padding:8px 12px 10px;font:12px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;color:rgba(255,255,255,0.9);user-select:none;max-height:280px;overflow-y:auto;'
+    ? 'flex-shrink:0;border-top:1px solid rgba(255,255,255,0.04);padding:8px;font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.9);user-select:none;max-height:42vh;overflow-y:auto;'
     : 'display:flex;align-items:center;height:22px;font:12px/22px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.9);white-space:nowrap;';
   panel.textContent = '';
   function short(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function acuColor(acu, limit) {
-    if (acu <= 0) return '#3fb970';
+    if (acu <= 0) return 'rgba(255,255,255,0.52)';
     if (limit && acu / limit > 0.8) return '#d95c5c';
     return '#d9a13c';
   }
@@ -220,7 +219,7 @@ export const HUD_PAYLOAD = `
       strip.id = 'devinpp-status-strip';
     }
     if (strip.parentElement !== bar) bar.appendChild(strip);
-    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:24px;padding:0 8px;gap:8px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(15,15,15,0.96);overflow:hidden;font:11px/24px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.72);white-space:nowrap;';
+    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:30px;padding:0 12px;gap:6px;border-bottom:1px solid rgba(255,255,255,0.04);background:rgb(20,20,20);overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.72);white-space:nowrap;letter-spacing:-0.01em;';
     strip.textContent = '';
     const sidebarEl = [...document.querySelectorAll('div')].find((e) => String(e.className || '').includes('group/sidebar-content'));
     const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : 0;
@@ -233,17 +232,28 @@ export const HUD_PAYLOAD = `
     const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.textContent = 'D++';
-    brand.style.cssText = 'font-weight:600;color:rgba(255,255,255,0.5);';
+    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:5px;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.78);font-size:10px;font-weight:600;line-height:1;margin-right:2px;';
     strip.appendChild(brand);
+    function stripChip(text, dotColor, title) {
+      const el = document.createElement('span');
+      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.03);color:rgba(255,255,255,0.72);font-size:11px;line-height:18px;flex-shrink:0;';
+      if (dotColor) {
+        const dot = document.createElement('span');
+        dot.style.cssText = 'width:5px;height:5px;border-radius:50%;background:' + dotColor + ';flex-shrink:0;';
+        el.appendChild(dot);
+      }
+      const tx = document.createElement('span');
+      tx.textContent = text;
+      el.appendChild(tx);
+      if (title) el.title = title;
+      return el;
+    }
     if (prime) {
       const live = ledgerMap[prime.id] || {};
       const a = prime.assessment || {};
-      const main = document.createElement('span');
       const ctx = live.ctx && live.ctx.used != null ? ' · ctx ' + fmtStatusNum(live.ctx.used) + '/' + fmtStatusNum(live.ctx.size || prime.contextWindow || 262000) : '';
-      const shortStatus = a.status === 'needs_rescue' ? '救' : a.status === 'possibly_active' ? '跑' : a.status === 'at_risk' ? '险' : '闲';
-      main.textContent = (a.label || '空闲') + ctx + ' · ' + (prime.model || 'model?');
-      main.style.color = a.status === 'needs_rescue' ? '#d9a13c' : a.status === 'at_risk' ? '#d95c5c' : a.status === 'possibly_active' ? '#3fb970' : 'rgba(255,255,255,0.72)';
-      strip.appendChild(main);
+      const dotColor = a.status === 'needs_rescue' ? '#ff9f0a' : a.status === 'at_risk' ? '#ff453a' : a.status === 'possibly_active' ? '#34c759' : 'rgba(255,255,255,0.28)';
+      strip.appendChild(stripChip((a.label || '空闲') + ctx + ' · ' + (prime.model || 'model?'), dotColor));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
     } else {
       const empty = document.createElement('span');
@@ -252,16 +262,12 @@ export const HUD_PAYLOAD = `
       strip.title = '点击打开 Devin++ 控制台';
     }
     if (cloud.quota) {
-      const q = document.createElement('span');
-      q.textContent = '周 ' + cloud.quota.weekly_percentage + '%';
-      q.style.color = cloud.quota.weekly_percentage >= 80 ? '#d95c5c' : cloud.quota.weekly_percentage >= 50 ? '#d9a13c' : 'rgba(255,255,255,0.55)';
+      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#ff453a' : cloud.quota.weekly_percentage >= 50 ? '#ff9f0a' : null);
+      q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
     for (const item of mwItems.slice(0, 4)) {
-      const el = document.createElement('span');
-      el.textContent = item.text;
-      el.title = item.title || 'middleware status item';
-      if (item.color) el.style.color = item.color;
+      const el = stripChip(item.text, item.color || null, item.title || 'middleware status item');
       strip.appendChild(el);
     }
     strip.onclick = () => { window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
@@ -270,11 +276,11 @@ export const HUD_PAYLOAD = `
   renderStatusStrip();
 
   if (inSidebar) {
-    let expanded = true;
-    try { expanded = localStorage.getItem('devinpp.hud.expanded') !== '0'; } catch (e) {}
+    let expanded = false;
+    try { expanded = localStorage.getItem('devinpp.hud.expanded') === '1'; } catch (e) {}
     // header: brand + org quota truth
     const head = document.createElement('div');
-    head.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:0.04em;color:rgba(255,255,255,0.45);cursor:pointer;padding:1px 0;';
+    head.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:rgba(255,255,255,0.52);cursor:pointer;padding:2px 4px;border-radius:6px;';
     head.title = expanded ? '点击折叠' : '点击展开';
     head.onclick = () => { try { localStorage.setItem('devinpp.hud.expanded', expanded ? '0' : '1'); } catch (e) {} };
     const arrow = document.createElement('span');
@@ -302,7 +308,7 @@ export const HUD_PAYLOAD = `
       const b = c.billing;
       const d = c.detail;
       const det = document.createElement('div');
-      det.style.cssText = 'margin:4px 0 6px;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.04);font-size:11px;line-height:1.7;';
+      det.style.cssText = 'margin:4px 0 8px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:rgb(37,37,37);font-size:12px;line-height:1.55;';
       const titleRow = document.createElement('div');
       titleRow.style.cssText = 'font-weight:600;color:rgba(255,255,255,0.85);margin-bottom:2px;';
       titleRow.textContent = '当前: ' + short(d && d.title ? d.title : (rows.find((r) => r.uuid === openUuid) || {}).rowText || openUuid.slice(0, 8), 28);
@@ -335,7 +341,7 @@ export const HUD_PAYLOAD = `
       const c = cloud.sessions[r.uuid];
       const p = parseRow(r.rowText);
       const rowEl = document.createElement('div');
-      rowEl.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 2px;border-radius:4px;cursor:default;';
+      rowEl.style.cssText = 'display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:6px;cursor:default;transition:background-color .12s ease;';
       const billingBits = [];
       if (c && c.billing) {
         billingBits.push('ACU: ' + c.billing.acu_used + (c.billing.max_acu_limit ? ' / 限额 ' + c.billing.max_acu_limit : ''));
@@ -345,13 +351,13 @@ export const HUD_PAYLOAD = `
         billingBits.push('ACU: 读取中或未拉取');
       }
       rowEl.title = p.title + '\\n' + (p.status ? '侧栏状态: ' + p.status + '\\n' : '') + billingBits.join('\\n') + '\\nuuid: ' + r.uuid + '\\n数据源: app.devin.ai 计费 API（渲染进程内实测认证）';
-      rowEl.onmouseenter = () => { rowEl.style.background = 'rgba(255,255,255,0.06)'; };
+      rowEl.onmouseenter = () => { rowEl.style.background = 'rgba(255,255,255,0.03)'; };
       rowEl.onmouseleave = () => { rowEl.style.background = ''; };
       const active = r.uuid === openUuid;
       const dot = document.createElement('span');
       const busy = /working/i.test(p.status);
       const failed = /failed/i.test(p.status);
-      dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (failed ? '#d95c5c' : busy ? '#3fb970' : 'rgba(255,255,255,0.3)') + ';';
+      dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (failed ? '#ff453a' : busy ? '#34c759' : 'rgba(255,255,255,0.28)') + ';';
       const name = document.createElement('span');
       name.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,' + (active ? '0.95' : '0.75') + ');' + (active ? 'font-weight:600;' : '');
       name.textContent = short(p.title || r.uuid.slice(0, 10), 22);
@@ -375,7 +381,7 @@ export const HUD_PAYLOAD = `
       let sel = null;
       try { sel = localStorage.getItem(selKey); } catch (e) {}
       const lhead = document.createElement('div');
-      lhead.style.cssText = 'margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.4);display:flex;justify-content:space-between;';
+      lhead.style.cssText = 'margin-top:10px;padding:8px 4px 4px;border-top:1px solid rgba(255,255,255,0.04);font-size:12px;font-weight:500;color:rgba(255,255,255,0.52);display:flex;justify-content:space-between;';
       const lhl = document.createElement('span');
       lhl.textContent = '本地 SESSION · ' + locals.length;
       lhead.appendChild(lhl);
@@ -389,13 +395,13 @@ export const HUD_PAYLOAD = `
         const liveRaw = ledgerBySess[l.id] || null;
         const live = liveRaw && (liveRaw.ctx || liveRaw.turn) ? liveRaw : null;
         const lrow = document.createElement('div');
-        lrow.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 2px;border-radius:4px;cursor:pointer;';
+        lrow.style.cssText = 'display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:6px;cursor:pointer;transition:background-color .12s ease;';
         const ldot = document.createElement('span');
         const assessment = l.assessment || {};
         const status = assessment.status || 'unknown';
         const isActive = status === 'possibly_active';
         const needsRescue = status === 'needs_rescue';
-        const statusColor = needsRescue ? '#d9a13c' : isActive ? '#3fb970' : status === 'at_risk' ? '#d95c5c' : '#5a9bd9';
+        const statusColor = needsRescue ? '#ff9f0a' : isActive ? '#34c759' : status === 'at_risk' ? '#ff453a' : 'rgba(255,255,255,0.28)';
         ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + statusColor + ';';
         const lname = document.createElement('span');
         lname.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.75);';
@@ -414,7 +420,7 @@ export const HUD_PAYLOAD = `
           take.title = armed
             ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。'
             : '检测到最近 5 分钟内有活动。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。';
-          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.18);border-radius:4px;background:' + (armed ? 'rgba(217,92,92,0.22)' : 'rgba(63,185,112,0.14)') + ';color:' + (armed ? '#ff9a9a' : '#8ee0aa') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:' + (armed ? 'rgba(217,92,92,0.22)' : 'rgba(63,185,112,0.14)') + ';color:' + (armed ? '#ff9a9a' : '#8ee0aa') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
           take.onclick = (ev) => {
             ev.stopPropagation();
             if (!armed) {
@@ -434,7 +440,7 @@ export const HUD_PAYLOAD = `
           };
           lrow.appendChild(take);
         }
-        lrow.onmouseenter = () => { lrow.style.background = 'rgba(255,255,255,0.06)'; };
+        lrow.onmouseenter = () => { lrow.style.background = 'rgba(255,255,255,0.03)'; };
         lrow.onmouseleave = () => { lrow.style.background = ''; };
         lrow.onclick = () => {
           try { localStorage.setItem(selKey, sel === l.id ? '' : l.id); } catch (e) {}
@@ -442,7 +448,7 @@ export const HUD_PAYLOAD = `
         panel.appendChild(lrow);
         if (sel === l.id) {
           const det = document.createElement('div');
-          det.style.cssText = 'margin:2px 0 6px;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,0.04);font-size:11px;line-height:1.7;';
+          det.style.cssText = 'margin:2px 0 8px;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:rgb(37,37,37);font-size:12px;line-height:1.55;';
           function kv(k, v, color, tip) {
             const line = document.createElement('div');
             line.style.cssText = 'display:flex;justify-content:space-between;';
@@ -464,9 +470,9 @@ export const HUD_PAYLOAD = `
             if (ctxWin) {
               const pct = Math.min(100, Math.round((l.tokens / ctxWin) * 100));
               const barWrap = document.createElement('div');
-              barWrap.style.cssText = 'height:3px;border-radius:2px;background:rgba(255,255,255,0.08);margin:3px 0 5px;overflow:hidden;';
+              barWrap.style.cssText = 'height:3px;border-radius:999px;background:rgba(255,255,255,0.06);margin:4px 0 6px;overflow:hidden;';
               const bar = document.createElement('div');
-              bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#d95c5c' : pct > 50 ? '#d9a13c' : '#3fb970') + ';';
+              bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#ff453a' : pct > 50 ? '#ff9f0a' : 'rgba(255,255,255,0.45)') + ';';
               barWrap.appendChild(bar);
               barWrap.title = '占已知上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口来自 usage_update 或已验证 swe-2 事实）';
               det.appendChild(barWrap);
@@ -486,15 +492,15 @@ export const HUD_PAYLOAD = `
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
             const steer = document.createElement('div');
-            steer.style.cssText = 'margin-top:6px;display:flex;gap:4px;align-items:center;';
+            steer.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
             const input = document.createElement('input');
             input.placeholder = '转向/补充指令（排队，不直接打断）';
-            input.style.cssText = 'flex:1;min-width:0;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:4px;color:rgba(255,255,255,0.85);font-size:11px;padding:3px 5px;';
+            input.style.cssText = 'flex:1;min-width:0;height:26px;box-sizing:border-box;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;color:rgba(255,255,255,0.9);font-size:12px;padding:0 8px;outline:none;';
             const send = document.createElement('button');
             send.type = 'button';
             send.textContent = '排队插话';
             send.title = '写入 Devin++ 队列。当前 ACP 没有无损注入进行中的 turn 的能力；队列派发会经过 cost-guard。';
-            send.style.cssText = 'border:1px solid rgba(255,255,255,0.16);border-radius:4px;background:rgba(63,185,112,0.14);color:#8ee0aa;font-size:10px;padding:2px 5px;cursor:pointer;';
+            send.style.cssText = 'height:26px;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.9);font-size:11px;font-weight:500;padding:0 8px;cursor:pointer;';
             send.onclick = (ev) => {
               ev.stopPropagation();
               const text = input.value.trim();
@@ -509,13 +515,13 @@ export const HUD_PAYLOAD = `
           }
           if (assessment.label === '冷却待救') {
             const cool = document.createElement('div');
-            cool.style.cssText = 'margin-top:6px;padding:5px 6px;border-radius:5px;background:rgba(217,161,60,0.13);color:#e7bd67;font-size:11px;display:flex;justify-content:space-between;gap:6px;align-items:center;';
+            cool.style.cssText = 'margin-top:8px;padding:8px;border-radius:8px;border:1px solid rgba(255,159,10,0.18);background:rgba(255,159,10,0.07);color:#ffb340;font-size:12px;display:flex;justify-content:space-between;gap:8px;align-items:center;';
             const txt = document.createElement('span');
             txt.textContent = '冷却恢复：daemon watcher 已武装自动恢复；也可排队自定义恢复词';
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.textContent = '排队恢复';
-            btn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);border-radius:4px;background:rgba(217,161,60,0.18);color:#f0cc82;font-size:10px;padding:2px 5px;cursor:pointer;';
+            btn.style.cssText = 'height:24px;border:1px solid rgba(255,159,10,0.22);border-radius:6px;background:rgba(255,159,10,0.1);color:#ffb340;font-size:11px;font-weight:500;padding:0 8px;cursor:pointer;';
             btn.onclick = (ev) => {
               ev.stopPropagation();
               btn.disabled = true;
