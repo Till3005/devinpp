@@ -86,7 +86,6 @@
   .sess {
     position: relative; margin: 1px 0; padding: 8px 10px; border-radius: 6px;
     border: 1px solid transparent; cursor: pointer; user-select: none;
-    transition: background-color .12s ease, border-color .12s ease;
   }
   .sess:hover { background: rgba(255,255,255,.025); }
   .sess.active { background: rgba(255,255,255,.05); border-color: var(--line); box-shadow: var(--shadow-menu); }
@@ -222,6 +221,37 @@
   input:focus { border-color: rgba(73,176,255,.45) !important; background: rgba(255,255,255,.04) !important; }
   input::placeholder { color: var(--faint); }
 
+
+  .side-search { padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
+  .side-search input {
+    width: 100%; height: 30px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px;
+    background: rgba(255,255,255,.03); color: var(--text); padding: 0 9px; font: 12px/18px var(--sans); outline: none;
+    transition: background-color .16s ease, border-color .16s ease;
+  }
+  .side-search input:hover { background: rgba(255,255,255,.04); }
+  .side-search input:focus { border-color: rgba(255,255,255,.16); background: rgba(255,255,255,.045); }
+  .side-search input::placeholder { color: var(--faint); }
+  .session-card { transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+  .session-card:hover { transform: translateY(-1px); }
+  .session-card:active { transform: translateY(0); }
+  .dot.run, .dot.cool { animation: statusPulse 1.8s ease-in-out infinite; }
+  @keyframes statusPulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+  .skeleton-wrap { padding: 18px 24px; max-width: 780px; }
+  .skeleton-row { height: 54px; border-radius: 6px; margin: 8px 0; background: linear-gradient(90deg,rgba(255,255,255,.025),rgba(255,255,255,.055),rgba(255,255,255,.025)); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
+  @keyframes skeleton { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .chart-box { margin: 14px 0 18px; padding: 14px 14px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.018); }
+  .chart-legend { display: flex; gap: 14px; color: var(--dim); font-size: 11px; margin-bottom: 12px; flex-wrap: wrap; }
+  .chart-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: 0; }
+  .usage-chart { height: 138px; display: flex; align-items: end; gap: 12px; padding: 4px 2px 0; border-bottom: 1px solid var(--line-strong); }
+  .usage-col { flex: 0 0 34px; min-width: 24px; max-width: 58px; height: 100%; display: flex; flex-direction: column; justify-content: end; gap: 0; cursor: default; }
+  .usage-col .seg { width: 100%; transition: opacity .16s ease, transform .16s ease; }
+  .usage-col:hover .seg { opacity: .82; transform: translateY(-1px); }
+  .seg.input { background: rgba(255,255,255,.26); border-radius: 0 0 3px 3px; }
+  .seg.cache { background: rgba(255,255,255,.48); }
+  .seg.output { background: rgba(255,255,255,.86); border-radius: 3px 3px 0 0; }
+  .chart-days { display: flex; gap: 12px; padding-top: 7px; color: var(--faint); font: 10px var(--mono); }
+  .chart-days span { flex: 0 0 34px; min-width: 24px; max-width: 58px; text-align: center; white-space: nowrap; overflow: hidden; }
+
   @media (max-width: 1120px) {
     .stats { gap: 16px; }
   }
@@ -251,10 +281,11 @@
   <div class="main">
     <div class="sidebar">
       <div class="side-head"><span>Sessions</span><span id="count">–</span></div>
+      <div class="side-search"><input id="session-search" type="search" aria-label="搜索 session" placeholder="搜索 session / 模型 / 状态 · /" oninput="setSessionQuery(this.value)"></div>
       <div id="sesslist"></div>
     </div>
     <div class="content" id="content">
-      <div class="empty"><div>选择一个 session 查看详情</div><div style="font-size:11px">本地 ledger + 实时 ACP watch</div></div>
+      <div class="skeleton-wrap" aria-label="加载中"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
     </div>
   </div>
 <script>
@@ -289,21 +320,40 @@ function sidebarStatus(item) {
   return ['idle', item.watching ? '观察中' : '空闲'];
 }
 
+let sessionQuery = '';
+window.setSessionQuery = (value) => {
+  sessionQuery = value.trim().toLowerCase();
+  renderSidebar();
+  if (!selected && currentTab === 'sessions') renderBoard();
+};
+
+function itemMatchesQuery(item) {
+  if (!sessionQuery) return true;
+  const status = sidebarStatus(item)[1];
+  const hay = [item.id, item.title, item.model, status, item.assessment?.label, item.watching ? 'watching' : ''].filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(sessionQuery);
+}
+
+function visibleBoardItems() {
+  return boardItems().filter(itemMatchesQuery);
+}
+
 function renderSidebar() {
-  const list = boardItems();
-  $('#count').textContent = list.length;
+  const all = boardItems();
+  const list = all.filter(itemMatchesQuery);
+  $('#count').textContent = sessionQuery ? list.length + '/' + all.length : list.length;
   $('#sesslist').innerHTML = list.map(item => {
     const live = item.live || {};
     const s = { ...live, id: item.id, watching: item.watching || live.watching, events: live.events || 0, alerts: live.alerts || [] };
     const [cls, label] = sidebarStatus(item);
     const pct = s.ctx?.used && s.ctx?.size ? Math.min(100, s.ctx.used / s.ctx.size * 100) : 0;
     const col = pct > 75 ? 'var(--red)' : 'rgba(255,255,255,.45)';
-    return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select('${s.id}')" tabindex="0" onkeydown="if(event.key==='Enter')select('${s.id}')">
+    return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select('${s.id}')" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select('${s.id}')}">
       <div class="name"><i class="dot ${cls}"></i><span style="overflow:hidden;text-overflow:ellipsis">${esc(item.title || s.id)}</span></div>
       <div class="meta"><span>${esc(item.model || live.turn?.model || '未知模型')} · ${esc(s.id)}</span><span>${label}</span></div>
       <div class="ctxbar"><i style="width:${pct}%;background:${col}"></i></div>
     </div>`;
-  }).join('') || '<div style="padding:14px;color:var(--faint);font-size:12px">暂无 session<br>跑一次 smoke 或 watch 后出现</div>';
+  }).join('') || `<div style="padding:14px;color:var(--faint);font-size:12px">${sessionQuery ? '没有匹配结果<br>试试 session id、模型或状态关键词' : '暂无 session<br>跑一次 smoke 或 watch 后出现'}</div>`;
 }
 
 window.select = async (id) => { selected = id; renderSidebar(); renderDetail(); };
@@ -521,7 +571,7 @@ function renderBoard() {
     ['risk', '风险', 'var(--red)'],
     ['idle', '空闲', 'var(--faint)'],
   ];
-  const items = boardItems();
+  const items = visibleBoardItems();
   const grouped = Object.fromEntries(lanes.map(([id]) => [id, []]));
   for (const item of items) grouped[laneOf(item)].push(item);
   grouped.rescue.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
@@ -531,6 +581,7 @@ function renderBoard() {
     <div class="board-wrap">
       <div class="board-head"><h2>本地成本/救援控制面</h2><span>${items.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</span></div>
       ${(state.globalRisks || []).map((r) => `<div class="banner" title="${esc((r.evidence || []).join('\n'))}">${esc(r.message)}</div>`).join('')}
+      ${items.length ? '' : `<div class="empty" style="min-height:180px"><div>没有匹配结果</div><div style="font-size:11px">试试 session id、模型或状态关键词</div></div>`}
       <div class="board-grid">
         ${lanes.map(([lane, title, color]) => `
           <section class="lane">
@@ -562,7 +613,7 @@ function renderSessionCard(item) {
   ].filter(Boolean);
   const risks = (assessment?.risks || []).join(' · ');
   const evidence = (assessment?.evidence || []).slice(0, 4).join('\n');
-  return `<article class="session-card ${lane}" onclick="select(${esc(qid)})" title="${esc(evidence)}">
+  return `<article class="session-card ${lane}" onclick="select(${esc(qid)})" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select(${esc(qid)})}" title="${esc(evidence)}">
     <div class="session-main">
       <div class="session-title">${esc(item.title || item.id)}</div>
       <div class="session-sub">${esc(bits.join(' · '))}</div>
@@ -584,6 +635,30 @@ function renderSessionCard(item) {
 function renderSessionsHome() {
   if (selected) renderDetail();
   else renderBoard();
+}
+
+
+function renderUsageChart(dayEntries) {
+  if (!dayEntries.length) return '';
+  const totals = dayEntries.map(([, row]) => (row.input || 0) + (row.output || 0) + (row.cache || 0));
+  const maxTotal = Math.max(1, ...totals);
+  const cols = dayEntries.map(([day, row], i) => {
+    const input = row.input || 0, output = row.output || 0, cache = row.cache || 0;
+    const total = Math.max(1, totals[i]);
+    const height = Math.max(4, Math.round((totals[i] / maxTotal) * 122));
+    const inputH = Math.round((input / total) * height);
+    const cacheH = Math.round((cache / total) * height);
+    const outputH = Math.max(1, height - inputH - cacheH);
+    const label = `${day}: input ${fmt(input)}, cache ${fmt(cache)}, output ${fmt(output)}`;
+    return `<div class="usage-col" title="${esc(label)}" aria-label="${esc(label)}" style="height:138px">
+      <div class="seg output" style="height:${outputH}px"></div><div class="seg cache" style="height:${cacheH}px"></div><div class="seg input" style="height:${inputH}px"></div>
+    </div>`;
+  }).join('');
+  const days = dayEntries.map(([day]) => `<span>${esc(day.slice(5))}</span>`).join('');
+  return `<div class="chart-box" role="img" aria-label="按天 token 堆叠趋势图" style="max-width:${Math.max(320, Math.min(760, dayEntries.length * 46 + 28))}px">
+    <div class="chart-legend"><span><i style="background:rgba(255,255,255,.86)"></i>Output</span><span><i style="background:rgba(255,255,255,.48)"></i>Cache read</span><span><i style="background:rgba(255,255,255,.26)"></i>Input</span><span style="margin-left:auto">悬停查看准确值 · 表格保留完整数据</span></div>
+    <div class="usage-chart">${cols}</div><div class="chart-days">${days}</div>
+  </div>`;
 }
 
 async function renderUsage() {
@@ -629,6 +704,7 @@ async function renderUsage() {
         ${rows || '<tr><td colspan="10" style="color:var(--faint)">暂无数据</td></tr>'}
       </table>
       <div class="usage-head" style="margin-top:18px"><h2>按天趋势</h2><span>只统计唯一 agent_stopped 事件</span></div>
+      ${renderUsageChart(dayEntries)}
       <table class="utable">
         <tr><th>日期</th><th>完成轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>相对量</th></tr>
         ${dayRows || '<tr><td colspan="6" style="color:var(--faint)">暂无已完成回合数据</td></tr>'}
@@ -729,6 +805,30 @@ window.pluginAction = async (id, action) => {
   if (!r.ok) alert(`${verb}失败：` + (body.stderr || body.error || r.status));
   renderPlugins();
 };
+
+document.addEventListener('keydown', (event) => {
+  const editing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
+  if (event.key === '/' && !editing) {
+    event.preventDefault();
+    $('#session-search')?.focus();
+    return;
+  }
+  if (event.key === 'Escape' && document.activeElement === $('#session-search')) {
+    setSessionQuery('');
+    $('#session-search').value = '';
+    document.activeElement.blur();
+    return;
+  }
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !editing && currentTab === 'sessions') {
+    const items = visibleBoardItems();
+    if (!items.length) return;
+    event.preventDefault();
+    const index = Math.max(0, items.findIndex((item) => item.id === selected));
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    const next = items[(index + delta + items.length) % items.length];
+    if (next) select(next.id);
+  }
+});
 
 load();
 setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
