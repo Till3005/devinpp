@@ -55,17 +55,15 @@
   .logo-mark svg { width: 100%; height: 100%; display: block; }
 
   .logo em { color: var(--faint); font-weight: 400; font-size: 11px; font-style: normal; margin-left: 2px; letter-spacing: 0; }
-  .tabs {
-    height: 28px; padding: 1px; margin-left: 2px; display: flex; align-items: center; gap: 1px;
-    border-radius: 20px; background: rgba(255,255,255,.03); border: 1px solid transparent;
-  }
+  .tabs { display: flex; flex-direction: column; gap: 1px; padding: 7px 8px; border-bottom: 1px solid var(--line); }
   .tab {
-    height: 26px; padding: 0 12px; display: flex; align-items: center; border-radius: 999px;
-    font-size: 13px; color: var(--dim); cursor: pointer; user-select: none;
-    transition: color .12s ease, background-color .12s ease;
+    height: 32px; padding: 0 8px; display: flex; align-items: center; border-radius: 6px;
+    gap: 8px; font-size: 13px; color: var(--dim); cursor: pointer; user-select: none;
+    transition: color .16s ease, background-color .16s ease;
   }
-  .tab:hover { color: var(--text); }
-  .tab.on { color: var(--text); background: rgba(255,255,255,.05); border: 1px solid var(--line); box-shadow: var(--shadow-menu); height: 24px; }
+  .tab svg { width: 15px; height: 15px; flex-shrink: 0; opacity: .78; }
+  .tab:hover { color: var(--text); background: rgba(255,255,255,.025); }
+  .tab.on { color: var(--text); background: rgba(255,255,255,.045); }
   .quota { margin-left: auto; display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
   .quota b { color: var(--text); font-weight: 500; }
   .quota > div { display: flex; align-items: center; gap: 4px; }
@@ -113,15 +111,15 @@
   .btn {
     height: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     font-size: 13px; font-weight: 500; padding: 0 10px; border-radius: 6px;
-    border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--text); cursor: pointer;
+    border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer;
     transition: background-color .12s ease, border-color .12s ease, color .12s ease;
   }
-  .btn:hover { background: rgba(255,255,255,.055); border-color: var(--line-strong); }
+  .btn:hover { background: rgba(255,255,255,.035); border-color: transparent; }
   .btn:active { transform: translateY(.5px); }
-  .btn.primary { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.12); color: #fff; }
-  .btn.primary:hover { background: rgba(255,255,255,.14); }
-  .btn.danger { color: var(--red); border-color: var(--line); background: transparent; }
-  .btn.danger:hover { background: rgba(255,255,255,.035); border-color: var(--line-strong); }
+  .btn.primary { background: rgba(255,255,255,.045); border-color: transparent; color: var(--text); }
+  .btn.primary:hover { background: rgba(255,255,255,.065); }
+  .btn.danger { color: var(--red); border-color: transparent; background: transparent; }
+  .btn.danger:hover { background: rgba(255,255,255,.035); border-color: transparent; }
 
   .stats { display: flex; flex-wrap: wrap; gap: 22px; padding: 12px 24px 14px; border-bottom: 1px solid var(--line); }
   .stat { min-width: 82px; padding: 0; }
@@ -224,8 +222,8 @@
 
   .side-search { padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
   .side-search input {
-    width: 100%; height: 30px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px;
-    background: rgba(255,255,255,.03); color: var(--text); padding: 0 9px; font: 12px/18px var(--sans); outline: none;
+    width: 100%; height: 30px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px;
+    background: rgba(255,255,255,.025); color: var(--text); padding: 0 9px; font: 12px/18px var(--sans); outline: none;
     transition: background-color .16s ease, border-color .16s ease;
   }
   .side-search input:hover { background: rgba(255,255,255,.04); }
@@ -239,7 +237,7 @@
   .skeleton-wrap { padding: 18px 24px; max-width: 780px; }
   .skeleton-row { height: 54px; border-radius: 6px; margin: 8px 0; background: linear-gradient(90deg,rgba(255,255,255,.025),rgba(255,255,255,.055),rgba(255,255,255,.025)); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
   @keyframes skeleton { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-  .chart-box { margin: 14px 0 18px; padding: 14px 14px 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.018); }
+  .chart-box { margin: 10px 0 18px; padding: 8px 0 10px; border: 0; border-radius: 0; background: transparent; }
   .chart-legend { display: flex; gap: 14px; color: var(--dim); font-size: 11px; margin-bottom: 12px; flex-wrap: wrap; }
   .chart-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: 0; }
   .usage-chart { height: 138px; display: flex; align-items: end; gap: 12px; padding: 4px 2px 0; border-bottom: 1px solid var(--line-strong); }
@@ -269,9 +267,6 @@
 <body>
   <div class="topbar">
     <div class="logo"><span class="logo-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 52L432 154V358L256 460L80 358V154ZM228 144H284V228H368V284H284V368H228V284H144V228H228Z"/></svg></span>Devin++<em>Rescue Plane</em></div>
-    <div class="tabs">
-      <div class="tab on" data-tab="sessions" onclick="switchTab('sessions')">会话</div><div class="tab" data-tab="usage" onclick="switchTab('usage')">成本</div><div class="tab" data-tab="plugins" onclick="switchTab('plugins')">插件</div><div class="tab" data-tab="settings" onclick="switchTab('settings')">设置</div>
-    </div>
     <div class="quota">
       <div id="conn">daemon <b>连接中…</b></div>
       <div>计划 <b>Devin Max</b></div>
@@ -280,6 +275,9 @@
   </div>
   <div class="main">
     <div class="sidebar">
+      <div class="tabs">
+        <div class="tab on" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="settings" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
+      </div>
       <div class="side-head"><span>Sessions</span><span id="count">–</span></div>
       <div class="side-search"><input id="session-search" type="search" aria-label="搜索 session" placeholder="搜索 session / 模型 / 状态 · /" oninput="setSessionQuery(this.value)"></div>
       <div id="sesslist"></div>
