@@ -31,6 +31,7 @@ usage:
   devinpp replay <transcript.jsonl> [--stats] [--alerts]
   devinpp stats <ledger.jsonl>
   devinpp watch-fixture <transcript.jsonl>
+  devinpp new [--cwd=DIR]
   devinpp list [--cwd=DIR]
   devinpp log <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--force]
   devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--force]
@@ -81,10 +82,13 @@ function commandExists(command: string) {
   return spawnSync('sh', ['-lc', 'command -v -- "$1"', 'sh', command], { stdio: 'ignore' }).status === 0;
 }
 
-function makeEventLogger(out: string) {
+function makeEventLogger(out: string, middleware?: MiddlewareHost, sessionId?: string) {
   return (message: any) => {
     const event = normalizeRpcLine(JSON.stringify(message));
-    if (event) appendEvent(out, event);
+    if (event) {
+      appendEvent(out, event);
+      middleware?.emitEvent(event, sessionId, 'ledger');
+    }
   };
 }
 
@@ -251,7 +255,7 @@ async function main() {
         return;
       }
       const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
-      const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out) });
+      const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
         await applyPolicy(client, sessionId, loaded, loadPolicy());
@@ -287,7 +291,7 @@ async function main() {
       return;
     }
     const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
-    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out) });
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
     try {
       const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
       await applyPolicy(client, sessionId, loaded, loadPolicy());
@@ -352,6 +356,7 @@ async function main() {
       const event = normalizeRpcLine(JSON.stringify(message));
       if (!event) return;
       appendEvent(out, event);
+      middleware.emitEvent(event, sessionId, 'watch');
       if (event.type === 'usage') {
         const u = usageFrom(event);
         console.log(`ctx ${u.used}/${u.size} · in ${u.inputTokens} · out ${u.outputTokens}`);
@@ -416,7 +421,7 @@ async function main() {
       const model = await applyPolicy(client, sessionId, session, loadPolicy());
       await client.setConfigOption(sessionId, 'mode', 'ask');
       const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
-      const logEvent = makeEventLogger(out);
+      const logEvent = makeEventLogger(out, middleware, sessionId);
       client.tap((method, params) => logEvent({ jsonrpc: '2.0', method, params }));
       const res = await client.prompt(sessionId, 'Reply with exactly: OK');
       console.log(`smoke session: ${sessionId} · model=${model.model} · speed=${model.speed} · stop=${res.stopReason} · tokens=${res.usage?.totalTokens ?? '?'}`);
@@ -424,6 +429,21 @@ async function main() {
       console.log(`ledger: ${out}`);
     } finally {
       if (sessionId) await client.closeSession(sessionId);
+      client.dispose();
+    }
+    return;
+  }
+
+
+  if (cmd === 'new') {
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    try {
+      const session = await client.sessionNew(flag('cwd') ?? cwd, []);
+      const sessionId = session.sessionId as string;
+      const model = await applyPolicy(client, sessionId, session, loadPolicy());
+      console.log(`${sessionId}\tmodel=${model.model ?? 'unverified'}\tspeed=${model.speed ?? 'unverified'}`);
+      console.log('created local session without prompting; use devinpp watch/rescue/queue or open it in Desktop');
+    } finally {
       client.dispose();
     }
     return;
@@ -444,7 +464,7 @@ async function main() {
     const sessionId = args[1];
     if (!sessionId) throw new Error('usage: log <sessionId> [--out=.devinpp/ledger.jsonl]');
     const out = flag('out') ?? '.devinpp/ledger.jsonl';
-    const logEvent = makeEventLogger(out);
+    const logEvent = makeEventLogger(out, middleware, sessionId);
     const client = await connectAuthed({
       bin: flag('bin'),
       auth: flag('auth'),
