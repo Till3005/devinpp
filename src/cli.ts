@@ -184,7 +184,8 @@ async function main() {
         console.log('rerun with --yes to execute');
         return;
       }
-      const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+      const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
+      const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out) });
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
         await applyPolicy(client, sessionId, loaded, loadPolicy());
@@ -217,7 +218,8 @@ async function main() {
       console.log('rerun with --yes to execute');
       return;
     }
-    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
+    const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out) });
     try {
       const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
       await applyPolicy(client, sessionId, loaded, loadPolicy());
