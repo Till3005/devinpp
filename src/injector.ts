@@ -273,6 +273,22 @@ export const HUD_PAYLOAD = `
         lmeta.style.cssText = 'flex-shrink:0;font-size:11px;color:rgba(255,255,255,0.45);';
         lmeta.textContent = l.tokens ? fmtNum(l.tokens) + ' tok' : '—';
         lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
+        if (isActive && !(liveRaw && liveRaw.watching)) {
+          const take = document.createElement('button');
+          take.type = 'button';
+          take.textContent = '接管';
+          take.title = '检测到最近 120 秒内有活动。点击后 devinpp 强制接管此本地 session 并开始实时 watch；会抢占当前本地 ACP/Desktop 所有权。';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.18);border-radius:4px;background:rgba(63,185,112,0.14);color:#8ee0aa;font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.onclick = (ev) => {
+            ev.stopPropagation();
+            take.disabled = true;
+            take.textContent = '启动…';
+            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), { method: 'POST' })
+              .then((r) => { take.textContent = r.ok ? '已接管' : '失败'; })
+              .catch(() => { take.textContent = '失败'; });
+          };
+          lrow.appendChild(take);
+        }
         lrow.onmouseenter = () => { lrow.style.background = 'rgba(255,255,255,0.06)'; };
         lrow.onmouseleave = () => { lrow.style.background = ''; };
         lrow.onclick = () => {

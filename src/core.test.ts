@@ -3,6 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
+import { HUD_PAYLOAD } from './injector.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -32,4 +33,11 @@ test('agent stopped dimensions expose cached input tokens', () => {
     data: { cause: 'complete', stats: { responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 123 } }] } },
   });
   assert.equal(stop.cachedInputTokens, 123);
+});
+
+
+test('active local sessions expose forced takeover action', () => {
+  assert.match(HUD_PAYLOAD, /接管/);
+  assert.match(HUD_PAYLOAD, /force=1&session=/);
+  assert.match(HUD_PAYLOAD, /api\/watch/);
 });
