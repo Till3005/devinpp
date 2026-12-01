@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import { emitKeypressEvents } from 'node:readline';
 import { existsSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
@@ -32,7 +33,7 @@ usage:
   devinpp watch-fixture <transcript.jsonl>
   devinpp list [--cwd=DIR]
   devinpp log <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--force]
-  devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue] [--force]
+  devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--force]
   devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
@@ -40,6 +41,7 @@ usage:
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
   devinpp serve
+  devinpp tui [--once] [--port=3426]
   devinpp desktop
   devinpp plugins list
   devinpp plugins catalog
@@ -125,6 +127,67 @@ async function main() {
       return;
     }
     console.log(JSON.stringify({ ...policy, defaults: DEFAULT_POLICY }, null, 2));
+    return;
+  }
+
+
+  if (cmd === 'tui') {
+    const port = Number(flag('port') ?? 3426);
+    const base = `http://127.0.0.1:${port}`;
+    async function snapshot() {
+      const [state, usage, cloud, queue] = await Promise.all([
+        fetch(`${base}/api/state`).then((r) => r.json()),
+        fetch(`${base}/api/usage`).then((r) => r.json()).catch(() => null),
+        fetch(`${base}/api/cloud`).then((r) => r.json()).catch(() => null),
+        fetch(`${base}/api/queue`).then((r) => r.json()).catch(() => ({ items: [] })),
+      ]);
+      return { state, usage, cloud, queue };
+    }
+    function render(data: any) {
+      const locals = data.state.locals ?? [];
+      const counts: Record<string, number> = { needs_rescue: 0, possibly_active: 0, at_risk: 0, idle: 0, unknown: 0 };
+      for (const l of locals) counts[l.assessment?.status ?? 'unknown'] = (counts[l.assessment?.status ?? 'unknown'] ?? 0) + 1;
+      const lines = [
+        `Devin++ TUI · ${new Date().toLocaleTimeString()} · q 退出`,
+        `要救 ${counts.needs_rescue} · 可能在跑 ${counts.possibly_active} · 风险 ${counts.at_risk} · 空闲 ${counts.idle}`,
+      ];
+      if (data.cloud?.quota) lines.push(`云端周额度 ${data.cloud.quota.weekly_percentage}% · 今日 ${data.cloud.quota.daily_percentage}% · 同步 ${data.cloud.at?.slice(11, 19) ?? '—'}`);
+      for (const risk of data.state.globalRisks ?? []) lines.push(`${risk.severity}: ${risk.message}`);
+      lines.push('');
+      for (const l of locals.slice(0, 12)) {
+        const a = l.assessment ?? {};
+        lines.push(`${String(a.status ?? 'unknown').padEnd(15)} ${String(l.id).padEnd(20)} ${String(a.label ?? '').padEnd(10)} ${l.model ?? 'model?'} ${l.tokens ? Math.round(l.tokens / 1000) + 'k峰值前文' : ''}`);
+      }
+      const pending = (data.queue.items ?? []).filter((q: any) => q.state === 'pending');
+      lines.push('', `队列 pending ${pending.length}${pending.length ? ' · 下一个: ' + pending[0].sessionId : ''}`);
+      const observed = (data.usage?.sessions ?? []).reduce((n: number, x: any) => n + (x.turns ?? 0), 0);
+      lines.push(`观测完成轮次 ${observed} · 数据源 daemon ledger`);
+      return lines.join('\n');
+    }
+    async function draw() {
+      try {
+        const data = await snapshot();
+        if (!args.includes('--once') && process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
+        console.log(render(data));
+      } catch (e) {
+        console.log(`Devin++ TUI · daemon 断开 (${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    if (args.includes('--once') || !process.stdout.isTTY) {
+      await draw();
+      return;
+    }
+    emitKeypressEvents(process.stdin);
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on('keypress', (_str, key) => {
+      if (key?.name === 'q' || (key?.ctrl && key?.name === 'c')) {
+        process.stdout.write('\x1b[2J\x1b[H');
+        process.exit(0);
+      }
+    });
+    await draw();
+    setInterval(() => void draw(), 2000);
     return;
   }
 
@@ -298,10 +361,28 @@ async function main() {
         console.log(`stopped: ${st.cause} · ${st.modelLabel ?? 'unknown model'} · TTFT ${st.ttftMs}ms · TPS ${st.tokensPerSec}`);
       }
       for (const alert of detectCooldown([event])) {
-        console.log(`${alert.severity}\t${alert.kind}\t${alert.message}`);
+        console.log(`${alert.severity}	${alert.kind}	${alert.message}`);
         if (!cooldownHandled) {
           cooldownHandled = true;
-          if (args.includes('--auto-queue')) {
+          if (args.includes('--auto-rescue')) {
+            const resetSeconds = Number(alert.evidence?.resetSeconds ?? 0);
+            const delayMs = Math.max(5_000, Math.min(resetSeconds * 1000, 2 * 60 * 60 * 1000));
+            const promptText = recoveryPrompt(alert.message);
+            console.log(`auto-rescue armed in ${Math.ceil(delayMs / 60000)}m using this watcher-owned ACP session`);
+            setTimeout(() => {
+              void (async () => {
+                try {
+                  await applyPolicy(client, sessionId, {}, loadPolicy());
+                  const promptInput = await middleware.beforePrompt({ sessionId, text: promptText, reason: alert.message }, 'auto-rescue');
+                  const res = await client.prompt(sessionId, promptInput.text);
+                  middleware.emitResponse(res, sessionId, 'auto-rescue');
+                  console.log(`auto-rescue sent: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+                } catch (e) {
+                  console.log(`auto-rescue failed: ${e instanceof Error ? e.message : String(e)}`);
+                }
+              })();
+            }, delayMs);
+          } else if (args.includes('--auto-queue')) {
             const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message));
             console.log(`queued recovery ${item.id} in ${queuePath}; dispatch manually after the reset`);
           } else {

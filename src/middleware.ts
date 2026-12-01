@@ -18,11 +18,18 @@ export interface HookResult {
   data?: unknown;
 }
 
+export interface UiContribution {
+  statusItems?: { id: string; text: string; title?: string; color?: string }[];
+  panels?: { id: string; title: string; lines?: string[] }[];
+  pages?: { id: string; title: string; lines?: string[] }[];
+}
+
 export interface MiddlewareHooks {
   onEvent?: (event: unknown, context: MiddlewareContext) => unknown;
   onPrompt?: (input: PromptInput, context: MiddlewareContext) => HookResult | void | Promise<HookResult | void>;
   onResponse?: (response: unknown, context: MiddlewareContext) => unknown;
   onAction?: (action: { type: string; sessionId?: string; data?: unknown }, context: MiddlewareContext) => HookResult | void | Promise<HookResult | void>;
+  ui?: UiContribution | (() => UiContribution);
 }
 
 export interface MiddlewareContext {
@@ -40,6 +47,7 @@ export interface MiddlewareInfo {
   description: string;
   path?: string;
   error?: string;
+  ui?: UiContribution;
 }
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
@@ -61,6 +69,12 @@ function enabledMap(path = configPath) {
 function costGuardMiddleware(): MiddlewareHooks & { description: string } {
   return {
     description: 'built-in cost policy observer; enforcement still happens in applyPolicy before prompts',
+    ui() {
+      const policy = loadPolicy();
+      return {
+        statusItems: [{ id: 'cost-guard-mode', text: `guard ${policy.masterSwitch ? policy.mode : 'off'}`, title: 'Devin++ middleware contribution', color: policy.mode === 'enforce' ? '#3fb970' : '#d9a13c' }],
+      };
+    },
     onPrompt(input) {
       const policy = loadPolicy();
       const verdict = judgeModel(policy, undefined, undefined);
@@ -119,7 +133,18 @@ export class MiddlewareHost {
       description: String((this.#hooks.get(id) as any)?.description ?? ''),
       path: this.#paths.get(id),
       error: this.#errors.get(id),
+      ui: this.uiFor(id),
     }));
+  }
+
+  uiFor(id: string): UiContribution | undefined {
+    const hooks = this.#hooks.get(id) as any;
+    try {
+      const ui = typeof hooks?.ui === 'function' ? hooks.ui() : hooks?.ui;
+      return ui && typeof ui === 'object' ? ui as UiContribution : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   setEnabled(id: string, enabled: boolean) {

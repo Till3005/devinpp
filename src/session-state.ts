@@ -10,6 +10,9 @@ export interface SessionFacts {
   model?: string | null;
   tokens?: number | null;
   contextWindow?: number | null;
+  stoppedTurns?: number | null;
+  inputTokens?: number | null;
+  cacheReadTokens?: number | null;
 }
 
 export interface SessionAssessment {
@@ -28,6 +31,10 @@ export function assessLocalSession(facts: SessionFacts): SessionAssessment {
 
   if (facts.model && !/swe-2/i.test(facts.model)) risks.push('非免费模型');
   if (facts.tokens && facts.contextWindow && facts.tokens / facts.contextWindow >= 0.8) risks.push('上下文超过 80%');
+  if ((facts.stoppedTurns ?? 0) >= 2 && facts.inputTokens && facts.inputTokens > 1000) {
+    const cacheRatio = (facts.cacheReadTokens ?? 0) / facts.inputTokens;
+    if (cacheRatio < 0.2) risks.push(`cache 命中率 ${Math.round(cacheRatio * 100)}% 低于 20%`);
+  }
 
   const cooldown = (facts.alerts ?? []).find((a) => {
     if (a.kind !== 'cooldown' || !a.at || !Number.isFinite(a.resetSeconds)) return false;

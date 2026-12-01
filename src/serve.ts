@@ -24,6 +24,14 @@ const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
 let cloudSnapshot: any = null;
+const sseClients = new Set<ServerResponse>();
+
+function publishSse(event: string, data: unknown) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify({ at: new Date().toISOString(), data })}\n\n`;
+  for (const client of sseClients) {
+    try { client.write(payload); } catch { sseClients.delete(client); }
+  }
+}
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -151,6 +159,7 @@ async function state() {
       watching: liveWatcherPid(id) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
       ...summarizeData(events),
+      usage: aggregateUsageEvents(events),
     };
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
@@ -172,10 +181,40 @@ async function state() {
       model: l.model,
       tokens: l.tokens,
       contextWindow,
+      stoppedTurns: ledger?.usage?.turns ?? null,
+      inputTokens: ledger?.usage?.input ?? null,
+      cacheReadTokens: ledger?.usage?.cache ?? null,
     });
     return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment };
   });
-  return { sessions, locals, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures() };
+  const activeFreeIds = locals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
+  const globalRisks = [];
+  if (activeFreeIds.length > 1) {
+    globalRisks.push({
+      kind: 'parallel_free_pressure',
+      severity: 'warning',
+      message: `${activeFreeIds.length} 个免费模型本地 session 同时占用速率份额`,
+      evidence: activeFreeIds,
+    });
+  }
+  if (cloudSnapshot?.quota?.weekly_percentage >= 80) {
+    globalRisks.push({
+      kind: 'org_weekly_budget',
+      severity: 'critical',
+      message: `组织周额度已到 ${cloudSnapshot.quota.weekly_percentage}%`,
+      evidence: ['Desktop HUD 上报的 app.devin.ai quota'],
+    });
+  }
+  const uncappedAutomations = (cloudSnapshot?.automations ?? []).filter((a: any) => a.enabled && !a.maxAcuLimit).map((a: any) => a.name || a.id);
+  if (uncappedAutomations.length) {
+    globalRisks.push({
+      kind: 'uncapped_enabled_automations',
+      severity: 'warning',
+      message: `${uncappedAutomations.length} 个启用的 cloud automation 没有 ACU 上限`,
+      evidence: uncappedAutomations,
+    });
+  }
+  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures() };
 }
 
 function json(res: ServerResponse, data: any, status = 200) {
@@ -235,7 +274,8 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          cloudSnapshot = { quota: patch.quota ?? null, sessions: Array.isArray(patch.sessions) ? patch.sessions : [], at: patch.at ?? new Date().toISOString() };
+          cloudSnapshot = { quota: patch.quota ?? null, sessions: Array.isArray(patch.sessions) ? patch.sessions : [], automations: Array.isArray(patch.automations) ? patch.automations : [], at: patch.at ?? new Date().toISOString() };
+          publishSse('change', { kind: 'cloud' });
           return json(res, { ok: true });
         }
         return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
@@ -249,6 +289,7 @@ export function serve() {
           const id = String(patch.id ?? '');
           if (!id) return json(res, { error: 'missing id' }, 400);
           middleware.setEnabled(id, patch.enabled !== false);
+          publishSse('change', { kind: 'middleware' });
           return json(res, { ok: true, middleware: middleware.list() });
         }
         await middleware.load();
@@ -265,6 +306,7 @@ export function serve() {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
+          publishSse('change', { kind: 'features' });
           return json(res, { ok: true, features });
         }
         return json(res, loadFeatures());
@@ -283,6 +325,7 @@ export function serve() {
             policy.allowedModels = patch.allowedModels.map((m: string) => m.trim());
           }
           savePolicy(policy);
+          publishSse('change', { kind: 'policy' });
           return json(res, { ok: true, policy });
         }
         return json(res, loadPolicy());
@@ -345,7 +388,8 @@ export function serve() {
           const patch = JSON.parse(body || '{}');
           if (!patch.sessionId) return json(res, { error: 'missing sessionId' }, 400);
           const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')));
-          return json(res, { ok: true, item });
+          publishSse('change', { kind: 'queue' });
+        return json(res, { ok: true, item });
         }
         return json(res, { items: readQueue(queuePath) });
       }
@@ -368,7 +412,24 @@ export function serve() {
         child.on('exit', () => dispatches.delete(id));
         child.unref();
         dispatches.set(id, child);
+        publishSse('change', { kind: 'queue-dispatch' });
         return json(res, { ok: true, pending: true, item });
+      }
+
+      if (url.pathname === '/api/events/stream') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache',
+          connection: 'keep-alive',
+          'access-control-allow-origin': '*',
+        });
+        res.write('event: hello\ndata: {"ok":true}\n\n');
+        sseClients.add(res);
+        const heartbeat = setInterval(() => {
+          try { res.write(': heartbeat\n\n'); } catch { clearInterval(heartbeat); sseClients.delete(res); }
+        }, 15_000);
+        req.on('close', () => { clearInterval(heartbeat); sseClients.delete(res); });
+        return;
       }
 
       if (url.pathname === '/api/events') {
@@ -384,7 +445,7 @@ export function serve() {
         const outPath = join(ledgerDir, `${id}.jsonl`);
         const logPath = join(ledgerDir, `${id}.watch.log`);
         const logFd = openSync(logPath, 'w');
-        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`];
+        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`, '--auto-rescue'];
         if (url.searchParams.get('force') === '1') childArgs.push('--force');
         const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
         closeSync(logFd);
@@ -399,7 +460,10 @@ export function serve() {
         child.unref();
         watchers.set(id, child);
         for (let i = 0; i < 40; i++) {
-          if (existsSync(logPath) && readFileSync(logPath, 'utf8').includes(`watching ${id}`)) return json(res, { ok: true });
+          if (existsSync(logPath) && readFileSync(logPath, 'utf8').includes(`watching ${id}`)) {
+            publishSse('change', { kind: 'watch', sessionId: id });
+            return json(res, { ok: true });
+          }
           if (child.exitCode !== null || child.signalCode !== null) {
             const tail = existsSync(logPath) ? readFileSync(logPath, 'utf8').trim().split('\n').at(-1) : '';
             return json(res, { error: tail || 'watch exited before attaching' }, 500);
@@ -420,6 +484,7 @@ export function serve() {
         watchers.delete(id);
         try { unlinkSync(watchPidPath(id)); } catch {
         }
+        publishSse('change', { kind: 'unwatch', sessionId: id });
         return json(res, { ok: true });
       }
       json(res, { error: 'not found' }, 404);

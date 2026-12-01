@@ -19,6 +19,8 @@ export const HUD_PAYLOAD = `
   if (state && state.features && state.features.hud === false) {
     const off = document.getElementById(ID);
     if (off) off.remove();
+    const offStrip = document.getElementById('devinpp-status-strip');
+    if (offStrip) offStrip.remove();
     return 'devinpp-hud-disabled';
   }
   // ---- cloud data plane -------------------------------------------------
@@ -30,7 +32,9 @@ export const HUD_PAYLOAD = `
   //   GET /api/<org>/billing/quota/usage           -> org daily/weekly quota
   // fetches are fire-and-forget into window.__devinppCloud; the 3s reinjection
   // tick re-renders with whatever is cached, so nothing ever blocks rendering.
-  const cloud = window.__devinppCloud = window.__devinppCloud || { token: null, sessions: {}, quota: null, quotaAt: 0 };
+  const cloud = window.__devinppCloud = window.__devinppCloud || { token: null, sessions: {}, quota: null, quotaAt: 0, automations: [], automationsAt: 0 };
+  if (!Array.isArray(cloud.automations)) cloud.automations = [];
+  if (!Number.isFinite(cloud.automationsAt)) cloud.automationsAt = 0;
   function getToken() {
     if (cloud.token) return cloud.token;
     try {
@@ -101,12 +105,31 @@ export const HUD_PAYLOAD = `
       if (r.uuid === openUuid) cloudFetch('sessions/devin-' + r.uuid, (d) => { cloud.sessions[r.uuid].detail = d; });
     }
   }
-  const orgEntry = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\\/api\\/org-[0-9a-f-]+\\/billing\\/quota/.test(n) || /\\/api\\/organizations\\/org-[0-9a-f-]+/.test(n));
+  const orgEntry = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\\/api\\/org-[0-9a-f-]+\\//.test(n) || /\\/api\\/organizations\\/org-[0-9a-f-]+/.test(n));
   const orgM = orgEntry ? orgEntry.match(/\\/(org-[0-9a-f-]+)\\//) : null;
   const org = orgM ? orgM[1] : null;
   if (org && now - cloud.quotaAt > 120000) {
     cloud.quotaAt = now;
     cloudFetch(org + '/billing/quota/usage', (d) => { cloud.quota = d; });
+  }
+  if (org && now - (cloud.automationsAt || 0) > 120000) {
+    cloud.automationsAt = now;
+    cloudFetch(org + '/automations', (d) => {
+      cloud.automations = (Array.isArray(d) ? d : []).map((a) => ({
+        id: a.automation_id,
+        name: a.name,
+        enabled: a.enabled,
+        kind: a.kind || null,
+        triggerTypes: (a.triggers || []).map((t) => t.event_type).filter(Boolean),
+        maxAcuLimit: a.max_acu_limit ?? null,
+        invocationLimit: a.invocation_limit ?? null,
+        invocationLimitWindowSeconds: a.invocation_limit_window_seconds ?? null,
+        maxConcurrentRuns: a.max_concurrent_runs ?? null,
+        lastInvocationAt: a.last_invocation_at ?? null,
+        lastInvocationSuccess: a.last_invocation_success ?? null,
+        canTurnOff: a.can_turn_off === true,
+      }));
+    });
   }
 
   if (!cloud.reportedAt || now - cloud.reportedAt > 30000) {
@@ -114,6 +137,7 @@ export const HUD_PAYLOAD = `
     const snapshot = {
       at: new Date(now).toISOString(),
       quota: cloud.quota,
+      automations: cloud.automations || [],
       sessions: rows.slice(0, 8).map((r) => {
         const c = cloud.sessions[r.uuid] || {};
         const p = parseRow(r.rowText);
@@ -131,6 +155,21 @@ export const HUD_PAYLOAD = `
     };
     fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', { method: 'POST', body: JSON.stringify(snapshot) }).catch(() => {});
   }
+  // ---- middleware UI contributions --------------------------------------
+  const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
+  if (!mwCache.at || now - mwCache.at > 30000) {
+    mwCache.at = now;
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/middleware')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) mwCache.data = d; })
+      .catch(() => {});
+  }
+  const mwItems = [];
+  for (const m of (((mwCache.data || {}).middleware) || [])) {
+    if (!m.enabled || !m.ui) continue;
+    for (const item of (m.ui.statusItems || [])) mwItems.push(item);
+  }
+
   // ---- mount --------------------------------------------------------------
   function findMount() {
     const sb = [...document.querySelectorAll('div')].find((e) => (e.className || '').toString().includes('group/sidebar'));
@@ -170,6 +209,66 @@ export const HUD_PAYLOAD = `
     if (limit && acu / limit > 0.8) return '#d95c5c';
     return '#d9a13c';
   }
+  // Thin status strip is independent of the sidebar panel: this is the always-visible face.
+  function renderStatusStrip() {
+    const topBar = document.body;
+    const bar = topBar || document.querySelector('.part.banner') || document.querySelector('.part.statusbar .left-items-container') || document.querySelector('.part.statusbar');
+    if (!bar) return;
+    let strip = document.getElementById('devinpp-status-strip');
+    if (!strip) {
+      strip = document.createElement('span');
+      strip.id = 'devinpp-status-strip';
+    }
+    if (strip.parentElement !== bar) bar.appendChild(strip);
+    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:24px;padding:0 8px;gap:8px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(15,15,15,0.96);overflow:hidden;font:11px/24px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.72);white-space:nowrap;';
+    strip.textContent = '';
+    const sidebarEl = [...document.querySelectorAll('div')].find((e) => String(e.className || '').includes('group/sidebar-content'));
+    const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : 0;
+    strip.style.left = Math.max(0, Math.round(sidebarRight)) + 'px';
+    strip.style.width = Math.max(240, Math.round(window.innerWidth - sidebarRight)) + 'px';
+    const localsNow = (state && state.locals) || [];
+    const ledgersNow = (state && state.sessions) || [];
+    const ledgerMap = {};
+    for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
+    const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
+    const brand = document.createElement('span');
+    brand.textContent = 'D++';
+    brand.style.cssText = 'font-weight:600;color:rgba(255,255,255,0.5);';
+    strip.appendChild(brand);
+    if (prime) {
+      const live = ledgerMap[prime.id] || {};
+      const a = prime.assessment || {};
+      const main = document.createElement('span');
+      const ctx = live.ctx && live.ctx.used != null ? ' · ctx ' + fmtStatusNum(live.ctx.used) + '/' + fmtStatusNum(live.ctx.size || prime.contextWindow || 262000) : '';
+      const shortStatus = a.status === 'needs_rescue' ? '救' : a.status === 'possibly_active' ? '跑' : a.status === 'at_risk' ? '险' : '闲';
+      main.textContent = (a.label || '空闲') + ctx + ' · ' + (prime.model || 'model?');
+      main.style.color = a.status === 'needs_rescue' ? '#d9a13c' : a.status === 'at_risk' ? '#d95c5c' : a.status === 'possibly_active' ? '#3fb970' : 'rgba(255,255,255,0.72)';
+      strip.appendChild(main);
+      strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
+    } else {
+      const empty = document.createElement('span');
+      empty.textContent = '本地无 session';
+      strip.appendChild(empty);
+      strip.title = '点击打开 Devin++ 控制台';
+    }
+    if (cloud.quota) {
+      const q = document.createElement('span');
+      q.textContent = '周 ' + cloud.quota.weekly_percentage + '%';
+      q.style.color = cloud.quota.weekly_percentage >= 80 ? '#d95c5c' : cloud.quota.weekly_percentage >= 50 ? '#d9a13c' : 'rgba(255,255,255,0.55)';
+      strip.appendChild(q);
+    }
+    for (const item of mwItems.slice(0, 4)) {
+      const el = document.createElement('span');
+      el.textContent = item.text;
+      el.title = item.title || 'middleware status item';
+      if (item.color) el.style.color = item.color;
+      strip.appendChild(el);
+    }
+    strip.onclick = () => { window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
+  }
+  function fmtStatusNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); }
+  renderStatusStrip();
+
   if (inSidebar) {
     let expanded = true;
     try { expanded = localStorage.getItem('devinpp.hud.expanded') !== '0'; } catch (e) {}
@@ -385,6 +484,48 @@ export const HUD_PAYLOAD = `
           const isFree = /swe-2/i.test(l.model || '');
           kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#3fb970' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
+          if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
+            const steer = document.createElement('div');
+            steer.style.cssText = 'margin-top:6px;display:flex;gap:4px;align-items:center;';
+            const input = document.createElement('input');
+            input.placeholder = '转向/补充指令（排队，不直接打断）';
+            input.style.cssText = 'flex:1;min-width:0;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:4px;color:rgba(255,255,255,0.85);font-size:11px;padding:3px 5px;';
+            const send = document.createElement('button');
+            send.type = 'button';
+            send.textContent = '排队插话';
+            send.title = '写入 Devin++ 队列。当前 ACP 没有无损注入进行中的 turn 的能力；队列派发会经过 cost-guard。';
+            send.style.cssText = 'border:1px solid rgba(255,255,255,0.16);border-radius:4px;background:rgba(63,185,112,0.14);color:#8ee0aa;font-size:10px;padding:2px 5px;cursor:pointer;';
+            send.onclick = (ev) => {
+              ev.stopPropagation();
+              const text = input.value.trim();
+              if (!text) return;
+              send.disabled = true;
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: l.id, text }) })
+                .then(() => { send.textContent = '已排队'; input.value = ''; })
+                .catch(() => { send.textContent = '失败'; send.disabled = false; });
+            };
+            steer.appendChild(input); steer.appendChild(send);
+            det.appendChild(steer);
+          }
+          if (assessment.label === '冷却待救') {
+            const cool = document.createElement('div');
+            cool.style.cssText = 'margin-top:6px;padding:5px 6px;border-radius:5px;background:rgba(217,161,60,0.13);color:#e7bd67;font-size:11px;display:flex;justify-content:space-between;gap:6px;align-items:center;';
+            const txt = document.createElement('span');
+            txt.textContent = '冷却恢复：daemon watcher 已武装自动恢复；也可排队自定义恢复词';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = '排队恢复';
+            btn.style.cssText = 'border:1px solid rgba(255,255,255,0.16);border-radius:4px;background:rgba(217,161,60,0.18);color:#f0cc82;font-size:10px;padding:2px 5px;cursor:pointer;';
+            btn.onclick = (ev) => {
+              ev.stopPropagation();
+              btn.disabled = true;
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: l.id }) })
+                .then(() => { btn.textContent = '已排队'; })
+                .catch(() => { btn.textContent = '失败'; btn.disabled = false; });
+            };
+            cool.appendChild(txt); cool.appendChild(btn);
+            det.appendChild(cool);
+          }
           const srcline = document.createElement('div');
           srcline.style.cssText = 'margin-top:4px;font-size:10px;color:rgba(255,255,255,0.3);';
           srcline.textContent = '数据源: sessions.db 被动读取' + (live ? ' + devinpp 实时流' : '') + ' · 最近活动 ' + new Date((l.last_node_at || l.created_at) * 1000).toLocaleTimeString();
