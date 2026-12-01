@@ -231,8 +231,19 @@ export const HUD_PAYLOAD = `
     for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
     const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
-    brand.textContent = 'D++';
-    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:5px;color:rgba(255,255,255,0.52);font-size:10px;font-weight:500;line-height:1;margin-right:-4px;';
+    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
+    const ns = 'http://www.w3.org/2000/svg';
+    const logoSvg = document.createElementNS(ns, 'svg');
+    logoSvg.setAttribute('viewBox', '0 0 512 512');
+    logoSvg.setAttribute('width', '18');
+    logoSvg.setAttribute('height', '18');
+    logoSvg.setAttribute('aria-hidden', 'true');
+    const logoPath = document.createElementNS(ns, 'path');
+    logoPath.setAttribute('fill', 'currentColor');
+    logoPath.setAttribute('fill-rule', 'evenodd');
+    logoPath.setAttribute('d', 'M256 52L432 154V358L256 460L80 358V154ZM228 144H284V228H368V284H284V368H228V284H144V228H228Z');
+    logoSvg.appendChild(logoPath);
+    brand.appendChild(logoSvg);
     strip.appendChild(brand);
     function stripChip(text, dotColor, title) {
       const el = document.createElement('span');

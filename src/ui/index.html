@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Devin++ — Rescue Plane</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20512%20512%22%3E%3Cpath%20fill%3D%22%23ebebeb%22%20fill-rule%3D%22evenodd%22%20d%3D%22M256%2052L432%20154V358L256%20460L80%20358V154ZM228%20144H284V228H368V284H284V368H228V284H144V228H228Z%22%2F%3E%3C%2Fsvg%3E">
 <style>
   :root {
     --bg: #141414;
@@ -50,10 +51,8 @@
     background: var(--shell); flex-shrink: 0; position: relative; z-index: 5;
   }
   .logo { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; min-width: 142px; }
-  .logo::before {
-    content: '+'; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
-    color: var(--text); background: rgba(255,255,255,.08); font-weight: 500; line-height: 1;
-  }
+  .logo-mark { width: 18px; height: 18px; display: inline-flex; color: rgba(255,255,255,.86); flex-shrink: 0; }
+  .logo-mark svg { width: 100%; height: 100%; display: block; }
 
   .logo em { color: var(--faint); font-weight: 400; font-size: 11px; font-style: normal; margin-left: 2px; letter-spacing: 0; }
   .tabs {
@@ -239,7 +238,7 @@
 </head>
 <body>
   <div class="topbar">
-    <div class="logo">Devin++<em>Rescue Plane</em></div>
+    <div class="logo"><span class="logo-mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" fill-rule="evenodd" d="M256 52L432 154V358L256 460L80 358V154ZM228 144H284V228H368V284H284V368H228V284H144V228H228Z"/></svg></span>Devin++<em>Rescue Plane</em></div>
     <div class="tabs">
       <div class="tab on" data-tab="sessions" onclick="switchTab('sessions')">会话</div><div class="tab" data-tab="usage" onclick="switchTab('usage')">成本</div><div class="tab" data-tab="plugins" onclick="switchTab('plugins')">插件</div><div class="tab" data-tab="settings" onclick="switchTab('settings')">设置</div>
     </div>
