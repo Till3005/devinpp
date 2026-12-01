@@ -10,6 +10,7 @@ import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
 import { assessLocalSession } from './session-state.ts';
+import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -177,40 +178,13 @@ function json(res: ServerResponse, data: any, status = 200) {
 }
 
 function usageReport() {
-  const out: any[] = [];
+  const sessions = [];
   for (const id of ledgerSessions()) {
     const path = join(ledgerDir, `${id}.jsonl`);
     const events = readEvents(path);
-    const usages = events.filter((e) => e.type === 'usage').map(usageFrom);
-    const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
-    const last = usages.at(-1);
-    const cost = costFrom(events);
-    const days: Record<string, { events: number; tokens: number }> = {};
-    for (const e of events) {
-      const day = (e.at ?? '').slice(0, 10);
-      if (!day) continue;
-      days[day] ??= { events: 0, tokens: 0 };
-      days[day].events += 1;
-    }
-    if (last) {
-      const day = (events.at(-1)?.at ?? '').slice(0, 10);
-      if (day && days[day]) days[day].tokens = last.used ?? 0;
-    }
-    out.push({
-      id,
-      model: stops.at(-1)?.modelLabel ?? null,
-      input: last?.inputTokens ?? 0,
-      output: last?.outputTokens ?? 0,
-      cache: last?.cachedReadTokens ?? stops.at(-1)?.cachedInputTokens ?? 0,
-      ctxUsed: last?.used ?? 0,
-      turns: stops.length,
-      cost,
-      days,
-      ttftMs: stops.at(-1)?.ttftMs ?? null,
-      tps: stops.at(-1)?.tokensPerSec ?? null,
-    });
+    sessions.push({ id, ...aggregateUsageEvents(events) });
   }
-  return { sessions: out, generatedAt: new Date().toISOString() };
+  return { sessions, days: mergeDailyUsage(sessions), generatedAt: new Date().toISOString() };
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);

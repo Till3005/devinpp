@@ -70,6 +70,8 @@
 .usage-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
 .usage-head h2 { font-size: 14px; }
 .usage-head span { font-size: 11px; color: var(--faint); font-family: var(--mono); }
+.daybar { height: 7px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 120px; }
+.daybar i { display:block;height:100%;background:var(--blue);border-radius:4px; }
 .settings-box { padding: 20px; }
 .settings-box h3 { font-size: 13px; margin-bottom: 10px; }
 .mode-row { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
@@ -372,19 +374,34 @@ async function renderUsage() {
       <td>${fmt(s.output)}</td>
       <td>${fmt(s.cache)}</td>
       <td>${s.turns}</td>
+      <td>${s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整流'}</td>
       <td>${s.ttftMs ? (s.ttftMs/1000).toFixed(1)+'s' : '–'}</td>
       <td>${s.tps ? fmt(Math.round(s.tps)) : '–'}</td>
-      <td class="${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</td>
+      <td class="${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '未知'}</td>
+    </tr>`).join('');
+  const dayEntries = Object.entries(d.days || {});
+  const maxInput = Math.max(1, ...dayEntries.map(([, row]) => row.input || 0));
+  const dayRows = dayEntries.map(([day, row]) => `
+    <tr>
+      <td>${esc(day)}</td><td>${row.turns}</td><td>${fmt(row.input)}</td><td>${fmt(row.output)}</td><td>${fmt(row.cache)}</td>
+      <td><div class="daybar"><i style="width:${Math.max(2, Math.round((row.input / maxInput) * 100))}%"></i></div></td>
     </tr>`).join('');
   const totalAcu = (d.sessions || []).reduce((n, s) => n + (s.cost?.acu || 0), 0);
+  const incomplete = (d.sessions || []).filter((s) => s.incompleteCoverage).length;
   $('#content').innerHTML = `
     <div class="usage-wrap">
-      <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 合计 ${totalAcu} ACU</span></div>
+      <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 观测最新 ACU 合计 ${totalAcu}</span></div>
+      ${incomplete ? `<div class="banner">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；input/output 不按完整消耗合计。</div>` : ''}
       <table class="utable">
-        <tr><th>Session</th><th>模型</th><th>Input</th><th>Output</th><th>Cache</th><th>轮次</th><th>TTFT</th><th>TPS</th><th>费用</th></tr>
-        ${rows || '<tr><td colspan="9" style="color:var(--faint)">暂无数据</td></tr>'}
+        <tr><th>Session</th><th>模型</th><th>观测 Input</th><th>观测 Output</th><th>Cache read</th><th>完成轮次</th><th>覆盖</th><th>TTFT</th><th>TPS</th><th>最新费用</th></tr>
+        ${rows || '<tr><td colspan="10" style="color:var(--faint)">暂无数据</td></tr>'}
       </table>
-      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">数据源：本地 append-only ledger（真实 ACP 事件）。额度趋势与日历在官方开放余额 API 后补上。</div>
+      <div class="usage-head" style="margin-top:18px"><h2>按天趋势</h2><span>只统计唯一 agent_stopped 事件</span></div>
+      <table class="utable">
+        <tr><th>日期</th><th>完成轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>相对量</th></tr>
+        ${dayRows || '<tr><td colspan="6" style="color:var(--faint)">暂无已完成回合数据</td></tr>'}
+      </table>
+      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">数据源：本地 append-only ledger。input/output/cache 是唯一 requestId 的已完成回合合计；同一事件重复 hydration 会按 requestId/统计指纹去重。没有 agent_stopped 的 session 不做消耗推断；最新 ACU 是事件原值，不按天分摊。</div>
     </div>`;
 }
 

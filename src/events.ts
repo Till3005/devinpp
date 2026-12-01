@@ -55,6 +55,7 @@ export function stoppedStats(event: NormalizedEvent) {
     filesChanged: s.filesChanged,
     commandsRun: s.commandsRun,
     modelLabel: s.modelLabel,
+    requestId: s.requestId,
     cause: event.data?.cause,
   };
 }

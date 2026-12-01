@@ -7,6 +7,7 @@ import { HUD_PAYLOAD } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
+import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -142,4 +143,34 @@ test('cost guard warn detects but does not mutate unsafe config', async () => {
   assert.equal(result.model, 'paid-model');
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /paid-model/);
+});
+
+
+test('usage aggregation sums only unique observed stopped turns', () => {
+  const stop = (at: string) => ({
+    type: 'agent_stopped' as const,
+    at,
+    sessionId: 's',
+    method: '_cognition.ai/agent_stopped',
+    data: { cause: 'complete', stats: { requestId: 'r1', inputTokens: 100, outputTokens: 10, ttftMs: 1000, tokensPerSec: 10, totalTimeMs: 2000, modelLabel: 'SWE-2 High', responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 80 } }] } },
+  });
+  const usage = aggregateUsageEvents([
+    stop('2026-12-01T01:00:00Z'),
+    stop('2026-12-01T01:00:01Z'),
+    { type: 'usage', at: '2026-12-01T01:00:02Z', sessionId: 's', method: 'session/update', data: { used: 110, size: 262000, _meta: { 'cognition.ai/inputTokens': 100, 'cognition.ai/outputTokens': 10, 'cognition.ai/totalAcuCost': 0, 'cognition.ai/totalCreditCost': 0 } } },
+  ]);
+  assert.equal(usage.turns, 1);
+  assert.equal(usage.duplicateStopsIgnored, 1);
+  assert.equal(usage.input, 100);
+  assert.equal(usage.output, 10);
+  assert.equal(usage.cache, 80);
+  assert.equal(usage.days['2026-12-01'].turns, 1);
+  assert.deepEqual(usage.cost, { acu: 0, credit: 0 });
+});
+
+test('usage aggregation marks event logs without stopped turns as incomplete coverage', () => {
+  const usage = aggregateUsageEvents([{ type: 'usage', at: '2026-12-01T01:00:02Z', sessionId: 's', method: 'session/update', data: { used: 110, size: 262000, _meta: {} } }]);
+  assert.equal(usage.turns, 0);
+  assert.equal(usage.incompleteCoverage, true);
+  assert.deepEqual(mergeDailyUsage([{ days: usage.days }]), {});
 });
