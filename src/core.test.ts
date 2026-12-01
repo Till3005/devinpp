@@ -5,6 +5,7 @@ import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
 import { HUD_PAYLOAD } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
+import { assessLocalSession } from './session-state.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -63,4 +64,31 @@ test('forced close uses the protocol force metadata without inventing load param
     { method: 'session/close', params: { sessionId: 'session-x', _meta: { 'cognition.ai/force': true } } },
     { method: 'session/load', params: { sessionId: 'session-x', cwd: '/tmp/repo', mcpServers: [] } },
   ]);
+});
+
+
+test('local session state model separates active uncertainty from rescue need', () => {
+  const active = assessLocalSession({ lastRole: 'user', lastNodeAt: 970, nowSec: 1000, watching: false, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
+  assert.equal(active.status, 'possibly_active');
+  assert.equal(active.confidence, 'inferred');
+
+  const rescue = assessLocalSession({ lastRole: 'user', lastNodeAt: 100, nowSec: 1000, watching: true, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
+  assert.equal(rescue.status, 'needs_rescue');
+  assert.equal(rescue.label, '未完成回合');
+
+  const idle = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000 });
+  assert.equal(idle.status, 'idle');
+});
+
+test('local session state model treats alerts as observed rescue evidence and cost risks separately', () => {
+  const cooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(990_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', tokens: 1000 });
+  assert.equal(cooldown.status, 'needs_rescue');
+  assert.equal(cooldown.confidence, 'observed');
+
+  const staleCooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(100_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', tokens: 1000 });
+  assert.equal(staleCooldown.status, 'idle');
+
+  const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'paid-model', tokens: 220000, contextWindow: 262000 });
+  assert.equal(risk.status, 'at_risk');
+  assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
 });

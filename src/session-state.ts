@@ -1,0 +1,61 @@
+export type SessionStatus = 'needs_rescue' | 'possibly_active' | 'at_risk' | 'idle' | 'unknown';
+
+export interface SessionFacts {
+  lastRole?: string | null;
+  lastNodeAt?: number | null;
+  nowSec: number;
+  watching: boolean;
+  lockAlive: boolean;
+  alerts?: { kind?: string; at?: string; resetSeconds?: number }[];
+  model?: string | null;
+  tokens?: number | null;
+  contextWindow?: number | null;
+}
+
+export interface SessionAssessment {
+  status: SessionStatus;
+  label: string;
+  confidence: 'observed' | 'inferred';
+  evidence: string[];
+  risks: string[];
+}
+
+export function assessLocalSession(facts: SessionFacts): SessionAssessment {
+  const evidence: string[] = [];
+  const risks: string[] = [];
+  const ageSec = facts.lastNodeAt ? Math.max(0, facts.nowSec - facts.lastNodeAt) : null;
+  const unfinished = facts.lastRole === 'user';
+
+  if (facts.model && !/swe-2/i.test(facts.model)) risks.push('非免费模型');
+  if (facts.tokens && facts.contextWindow && facts.tokens / facts.contextWindow >= 0.8) risks.push('上下文超过 80%');
+
+  const cooldown = (facts.alerts ?? []).find((a) => {
+    if (a.kind !== 'cooldown' || !a.at || !Number.isFinite(a.resetSeconds)) return false;
+    const ageSec = facts.nowSec - Date.parse(a.at) / 1000;
+    return ageSec > -60 && ageSec < Number(a.resetSeconds);
+  });
+  if (cooldown) {
+    const ageSec = Math.max(0, Math.floor(facts.nowSec - Date.parse(cooldown.at!) / 1000));
+    evidence.push(`cooldown 告警 ${ageSec}s 前发生，reset ${cooldown.resetSeconds}s`);
+    return { status: 'needs_rescue', label: '冷却待救', confidence: 'observed', evidence, risks };
+  }
+
+  if (unfinished) {
+    evidence.push('最后一条有效消息是 user');
+    if (ageSec !== null) evidence.push(`最后节点 ${Math.floor(ageSec)}s 前`);
+    if (facts.lockAlive) evidence.push('外部 ACP lock 进程存活');
+    if (facts.watching) evidence.push('devinpp watcher 存活');
+    if (ageSec !== null && ageSec < 120 && (facts.lockAlive || facts.watching)) {
+      return { status: 'possibly_active', label: '可能在跑', confidence: 'inferred', evidence, risks };
+    }
+    return { status: 'needs_rescue', label: '未完成回合', confidence: 'inferred', evidence, risks };
+  }
+
+  if (facts.lastRole === 'assistant') {
+    evidence.push('最后一条有效消息是 assistant');
+    if (risks.length) return { status: 'at_risk', label: '有风险', confidence: 'observed', evidence, risks };
+    return { status: 'idle', label: '空闲', confidence: 'observed', evidence, risks };
+  }
+
+  return { status: 'unknown', label: '状态未知', confidence: 'inferred', evidence: ['sessions.db 中没有可判断的 user/assistant 消息'], risks };
+}

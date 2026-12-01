@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, existsSync, readdirSync, openSync, closeSync } from 'node:fs';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync } from 'node:fs';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectAuthed } from './actions.ts';
@@ -9,6 +9,7 @@ import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
+import { assessLocalSession } from './session-state.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -18,9 +19,49 @@ const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+
+function liveAcpLock(id: string): { pid: number; ppid: number } | null {
+  const path = join(process.env.HOME ?? '', '.local/share/devin/cli/session_locks', `${id}.lock`);
+  if (!existsSync(path)) return null;
+  const pid = Number(readFileSync(path, 'utf8').trim());
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    process.kill(pid, 0);
+    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    if (!command.includes('devin') || !command.includes('acp')) return null;
+    const ppid = Number(execFileSync('ps', ['-p', String(pid), '-o', 'ppid='], { encoding: 'utf8' }).trim());
+    return Number.isInteger(ppid) ? { pid, ppid } : null;
+  } catch {
+    return null;
+  }
+}
+
+function watchPidPath(id: string) {
+  return join(ledgerDir, `${id}.watch.pid`);
+}
+
+function liveWatcherPid(id: string): number | null {
+  const child = watchers.get(id);
+  if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
+  const path = watchPidPath(id);
+  if (!existsSync(path)) return null;
+  const pid = Number(readFileSync(path, 'utf8').trim());
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    process.kill(pid, 0);
+    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    if (command.includes('cli.ts') && command.includes('watch') && command.includes(id)) return pid;
+  } catch {
+  }
+  try { unlinkSync(path); } catch {
+  }
+  return null;
+}
+
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
 
-function summarizeData(events: NormalizedEvent[], watchingLive = false) {
+function summarizeData(events: NormalizedEvent[]) {
   const usages = events.filter((e) => e.type === 'usage').map(usageFrom);
   const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
   const lastUsage = usages.at(-1);
@@ -29,7 +70,7 @@ function summarizeData(events: NormalizedEvent[], watchingLive = false) {
     events: events.length,
     ctx: lastUsage ? { used: lastUsage.used, size: lastUsage.size, input: lastUsage.inputTokens, output: lastUsage.outputTokens, cache: lastUsage.cachedReadTokens ?? lastStop?.cachedInputTokens ?? 0 } : null,
     turn: lastStop ? { model: lastStop.modelLabel, ttftMs: lastStop.ttftMs, tps: lastStop.tokensPerSec, cause: lastStop.cause } : null,
-    alerts: detectAlerts(events).filter((a) => a.kind !== 'stall' || watchingLive).map((a) => ({ severity: a.severity, kind: a.kind, message: a.message })),
+    alerts: detectAlerts(events).map((a) => ({ severity: a.severity, kind: a.kind, message: a.message, at: a.at, resetSeconds: a.evidence?.resetSeconds })),
     cost: costFrom(events),
     lastAt: events.at(-1)?.at ?? null,
   };
@@ -55,14 +96,15 @@ function localSessions(): any[] {
               (SELECT MAX(CAST(json_extract(m.metadata, '$.num_tokens_preceding') AS INTEGER)) FROM message_nodes m WHERE m.session_id = s.id) AS tokens,
               (SELECT COUNT(DISTINCT json_extract(m2.chat_message, '$.message_id')) FROM message_nodes m2 WHERE m2.session_id = s.id AND json_extract(m2.metadata, '$.is_system_prefix') IS NOT 1) AS turns,
               (SELECT MIN(m3.created_at) FROM message_nodes m3 WHERE m3.session_id = s.id) AS first_at,
-              (SELECT MAX(m4.created_at) FROM message_nodes m4 WHERE m4.session_id = s.id) AS last_node_at
+              (SELECT MAX(m4.created_at) FROM message_nodes m4 WHERE m4.session_id = s.id) AS last_node_at,
+              (SELECT json_extract(m5.chat_message, '$.role') FROM message_nodes m5 WHERE m5.session_id = s.id AND json_extract(m5.chat_message, '$.role') IN ('user', 'assistant') ORDER BY m5.created_at DESC, m5.node_id DESC LIMIT 1) AS last_role
        FROM sessions s WHERE s.hidden = 0 ORDER BY s.last_activity_at DESC LIMIT 20`
     ).all() as any[];
     db.close();
     return rows.map((r) => {
       const spanSec = Math.max(1, (r.last_node_at ?? r.created_at) - (r.first_at ?? r.created_at));
       const tokensPerMin = r.tokens && spanSec > 30 ? Math.round((r.tokens / spanSec) * 60) : null;
-      return { ...r, kind: 'local', tokensPerMin, durationSec: spanSec };
+      return { ...r, kind: 'local', tokensPerMin, durationSec: spanSec, unfinished: r.last_role === 'user' };
     });
   } catch {
     return [];
@@ -100,12 +142,33 @@ async function state() {
     const events = existsSync(path) ? readEvents(path) : [];
     return {
       id,
-      watching: watchers.has(id),
+      watching: liveWatcherPid(id) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
-      ...summarizeData(events, watchers.has(id)),
+      ...summarizeData(events),
     };
   });
-  return { sessions, locals: localSessions(), liveError: live.error, port: PORT, policy: loadPolicy() };
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const locals = localSessions().map((l) => {
+    const ledger = sessionById.get(l.id);
+    const watcherPid = liveWatcherPid(l.id);
+    const watching = ledger?.watching ?? watcherPid !== null;
+    const lock = liveAcpLock(l.id);
+    const lockOwner = lock ? (lock.ppid === watcherPid ? 'devinpp' : 'external') : null;
+    const assessment = assessLocalSession({
+      lastRole: l.last_role,
+      lastNodeAt: l.last_node_at,
+      nowSec,
+      watching,
+      lockAlive: lockOwner === 'external',
+      alerts: ledger?.alerts ?? [],
+      model: l.model,
+      tokens: l.tokens,
+      contextWindow: ledger?.ctx?.size ?? (/swe-2/i.test(l.model ?? '') ? 262000 : null),
+    });
+    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, assessment };
+  });
+  return { sessions, locals, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy() };
 }
 
 function json(res: ServerResponse, data: any, status = 200) {
@@ -185,7 +248,7 @@ export function serve() {
       if (url.pathname === '/api/watch' && req.method === 'POST') {
         const id = url.searchParams.get('session') ?? '';
         if (!id) return json(res, { error: 'missing session' }, 400);
-        if (watchers.has(id)) return json(res, { ok: true, already: true });
+        if (liveWatcherPid(id) !== null) return json(res, { ok: true, already: true });
         const outPath = join(ledgerDir, `${id}.jsonl`);
         const logPath = join(ledgerDir, `${id}.watch.log`);
         const logFd = openSync(logPath, 'w');
@@ -193,7 +256,14 @@ export function serve() {
         if (url.searchParams.get('force') === '1') childArgs.push('--force');
         const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
         closeSync(logFd);
-        child.on('exit', () => watchers.delete(id));
+        if (child.pid) writeFileSync(watchPidPath(id), String(child.pid));
+        child.on('exit', () => {
+          watchers.delete(id);
+          try {
+            if (Number(readFileSync(watchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(watchPidPath(id));
+          } catch {
+          }
+        });
         child.unref();
         watchers.set(id, child);
         for (let i = 0; i < 40; i++) {
@@ -208,8 +278,16 @@ export function serve() {
       }
       if (url.pathname === '/api/unwatch' && req.method === 'POST') {
         const id = url.searchParams.get('session') ?? '';
-        watchers.get(id)?.kill();
+        const child = watchers.get(id);
+        child?.kill();
+        const pid = liveWatcherPid(id);
+        if (pid && pid !== child?.pid) {
+          try { process.kill(pid); } catch {
+          }
+        }
         watchers.delete(id);
+        try { unlinkSync(watchPidPath(id)); } catch {
+        }
         return json(res, { ok: true });
       }
       json(res, { error: 'not found' }, 404);

@@ -1,11 +1,12 @@
 import type { NormalizedEvent } from './events.ts';
 
 export interface Alert {
-  kind: 'cooldown' | 'stall' | 'repeated_error';
+  kind: 'cooldown' | 'repeated_error';
   severity: 'info' | 'warning' | 'critical';
   message: string;
   sessionId?: string;
   evidence: Record<string, any>;
+  at?: string;
 }
 
 function cooldownResetSeconds(data: Record<string, any>) {
@@ -28,6 +29,7 @@ export function detectCooldown(events: NormalizedEvent[]): Alert[] {
         kind: 'cooldown',
         severity: 'warning',
         sessionId: e.sessionId,
+        at: e.at,
         message: resetSeconds !== undefined ? `model cooldown or rate limit detected; reset in about ${Math.ceil(resetSeconds / 60)}m` : 'model cooldown or rate limit detected',
         evidence: { ...e.data, resetSeconds },
       });
@@ -46,14 +48,6 @@ export function detectRepeatedErrors(events: NormalizedEvent[], threshold = 2): 
   return [...counts.entries()].filter(([, n]) => n >= threshold).map(([key, n]) => ({ kind: 'repeated_error', severity: 'critical', message: `same error repeated ${n} times`, evidence: { key, count: n } }));
 }
 
-export function detectStall(events: NormalizedEvent[], nowMs = Date.now(), stallMs = 4 * 60_000): Alert[] {
-  const last = events.at(-1);
-  if (!last) return [];
-  const age = nowMs - Date.parse(last.at);
-  if (age < stallMs) return [];
-  return [{ kind: 'stall', severity: 'warning', sessionId: last.sessionId, message: `no meaningful session event for ${Math.round(age / 60000)}m`, evidence: { lastType: last.type, lastAt: last.at, ageMs: age } }];
-}
-
-export function detectAlerts(events: NormalizedEvent[], nowMs = Date.now()): Alert[] {
-  return [...detectCooldown(events), ...detectRepeatedErrors(events), ...detectStall(events, nowMs)];
+export function detectAlerts(events: NormalizedEvent[]): Alert[] {
+  return [...detectCooldown(events), ...detectRepeatedErrors(events)];
 }

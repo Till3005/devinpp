@@ -5,7 +5,7 @@ import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
 import { addQueueItem, connectAuthed, readQueue, recoveryPrompt, withTimeout, writeQueue } from './actions.ts';
-import { detectAlerts, detectCooldown, detectStall } from './detectors.ts';
+import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
 import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
@@ -272,14 +272,11 @@ async function main() {
     const sessionId = args[1];
     if (!sessionId) throw new Error('usage: watch <sessionId> [--out=.devinpp/ledger.jsonl]');
     const out = flag('out') ?? '.devinpp/ledger.jsonl';
-    const events: NormalizedEvent[] = [];
     const queuePath = flag('queue') ?? '.devinpp/queue.json';
-    let lastAlertAt = 0;
     let cooldownHandled = false;
     const record = (message: any) => {
       const event = normalizeRpcLine(JSON.stringify(message));
       if (!event) return;
-      events.push(event);
       appendEvent(out, event);
       if (event.type === 'usage') {
         const u = usageFrom(event);
@@ -308,16 +305,6 @@ async function main() {
       onMessage: record,
     });
     await loadSession(client, sessionId, flag('cwd') ?? cwd);
-    const stallMs = Number(flag('stall-ms') ?? 240_000);
-    const timer = setInterval(() => {
-      for (const alert of detectStall(events, Date.now(), stallMs)) {
-        if (Date.now() - lastAlertAt > stallMs) {
-          lastAlertAt = Date.now();
-          console.log(`${alert.severity}\t${alert.kind}\t${alert.message}`);
-        }
-      }
-    }, 30_000);
-    timer.unref();
     console.log(`watching ${sessionId}; logging to ${out}; Ctrl+C to stop`);
     return;
   }

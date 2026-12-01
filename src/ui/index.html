@@ -12,56 +12,56 @@
   }
   * { margin: 0; box-sizing: border-box; }
   body { background: var(--bg); color: var(--text); font: 13px/1.5 -apple-system, "PingFang SC", sans-serif; height: 100vh; display: flex; flex-direction: column; }
-  .topbar { height: 44px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px; gap: 16px; background: var(--panel); flex-shrink: 0; }
-  .logo { font-weight: 600; font-size: 14px; }
-  .logo span { color: var(--blue); }
-  .quota { margin-left: auto; display: flex; gap: 18px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
-  .quota b { color: var(--text); font-weight: 500; }
-  .main { flex: 1; display: flex; min-height: 0; }
-  .sidebar { width: 260px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow: auto; flex-shrink: 0; }
-  .side-head { padding: 10px 14px; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; display: flex; justify-content: space-between; position: sticky; top: 0; background: var(--panel); }
-  .sess { padding: 9px 14px; border-left: 2px solid transparent; cursor: pointer; }
-  .sess:hover { background: rgba(255,255,255,.02); }
-  .sess.active { background: var(--panel2); border-left-color: var(--blue); }
-  .sess .name { font-weight: 500; display: flex; align-items: center; gap: 7px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .dot.run { background: var(--green); box-shadow: 0 0 6px rgba(63,185,112,.5); }
-  .dot.cool { background: var(--amber); }
-  .dot.stall { background: var(--red); }
-  .dot.idle { background: var(--faint); }
-  .sess .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 3px; display: flex; justify-content: space-between; }
-  .ctxbar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 5px; overflow: hidden; }
-  .ctxbar i { display: block; height: 100%; border-radius: 2px; }
-  .content { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
-  .detail-head { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
-  .detail-head h2 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; font-family: var(--mono); }
-  .badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 500; font-family: -apple-system, "PingFang SC", sans-serif; }
-  .badge.cool { background: rgba(217,161,60,.15); color: var(--amber); border: 1px solid rgba(217,161,60,.35); }
-  .badge.ok { background: rgba(63,185,112,.12); color: var(--green); border: 1px solid rgba(63,185,112,.3); }
-  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .btn { font: 12px -apple-system, "PingFang SC", sans-serif; padding: 5px 13px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
-  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-  .btn.danger { color: var(--red); border-color: rgba(217,92,92,.4); }
-  .btn:hover { filter: brightness(1.15); }
-  .stats { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--line); }
-  .stat { padding: 12px 16px; border-right: 1px solid var(--line); }
-  .stat:last-child { border-right: none; }
-  .stat .k { font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
-  .stat .v { font-family: var(--mono); font-size: 16px; margin-top: 3px; }
-  .stat .v small { font-size: 11px; color: var(--dim); }
-  .stat .v.zero { color: var(--green); }
-  .banner { margin: 12px 20px 0; padding: 8px 12px; border-radius: 6px; font-size: 12px; background: rgba(217,161,60,.1); border: 1px solid rgba(217,161,60,.3); color: var(--amber); display: flex; align-items: center; gap: 8px; }
-  .panels { flex: 1; display: flex; min-height: 0; }
-  .timeline { flex: 1; padding: 14px 20px; overflow: auto; }
-  .timeline h3, .queue h3 { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 10px; }
-  .ev { display: flex; gap: 10px; padding: 5px 0; font-family: var(--mono); font-size: 11.5px; align-items: baseline; }
-  .ev .t { color: var(--faint); flex-shrink: 0; }
-  .ev .tag { flex-shrink: 0; width: 86px; }
-  .tag.usage { color: var(--blue); } .tag.agent_stopped { color: var(--green); } .tag.error { color: var(--red); } .tag.info { color: var(--dim); } .tag.notification,.tag.response { color: var(--dim); }
-  .ev .msg { color: var(--text); word-break: break-all; }
-  .queue { width: 250px; border-left: 1px solid var(--line); padding: 14px; background: var(--panel); flex-shrink: 0; }
-  .empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--faint); flex-direction: column; gap: 8px; }
-  .utable { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+.topbar { height: 44px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px; gap: 16px; background: var(--panel); flex-shrink: 0; }
+.logo { font-weight: 600; font-size: 14px; }
+.logo span { color: var(--blue); }
+.quota { margin-left: auto; display: flex; gap: 18px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.quota b { color: var(--text); font-weight: 500; }
+.main { flex: 1; display: flex; min-height: 0; }
+.sidebar { width: 260px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow: auto; flex-shrink: 0; }
+.side-head { padding: 10px 14px; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; display: flex; justify-content: space-between; position: sticky; top: 0; background: var(--panel); }
+.sess { padding: 9px 14px; border-left: 2px solid transparent; cursor: pointer; }
+.sess:hover { background: rgba(255,255,255,.02); }
+.sess.active { background: var(--panel2); border-left-color: var(--blue); }
+.sess .name { font-weight: 500; display: flex; align-items: center; gap: 7px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dot.run { background: var(--green); box-shadow: 0 0 6px rgba(63,185,112,.5); }
+.dot.cool { background: var(--amber); }
+.dot.stall { background: var(--red); }
+.dot.idle { background: var(--faint); }
+.sess .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 3px; display: flex; justify-content: space-between; }
+.ctxbar { height: 3px; background: var(--line); border-radius: 2px; margin-top: 5px; overflow: hidden; }
+.ctxbar i { display: block; height: 100%; border-radius: 2px; }
+.content { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+.detail-head { padding: 14px 20px 10px; border-bottom: 1px solid var(--line); }
+.detail-head h2 { font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 10px; font-family: var(--mono); }
+.badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 500; font-family: -apple-system, "PingFang SC", sans-serif; }
+.badge.cool { background: rgba(217,161,60,.15); color: var(--amber); border: 1px solid rgba(217,161,60,.35); }
+.badge.ok { background: rgba(63,185,112,.12); color: var(--green); border: 1px solid rgba(63,185,112,.3); }
+.actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btn { font: 12px -apple-system, "PingFang SC", sans-serif; padding: 5px 13px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.danger { color: var(--red); border-color: rgba(217,92,92,.4); }
+.btn:hover { filter: brightness(1.15); }
+.stats { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--line); }
+.stat { padding: 12px 16px; border-right: 1px solid var(--line); }
+.stat:last-child { border-right: none; }
+.stat .k { font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+.stat .v { font-family: var(--mono); font-size: 16px; margin-top: 3px; }
+.stat .v small { font-size: 11px; color: var(--dim); }
+.stat .v.zero { color: var(--green); }
+.banner { margin: 12px 20px 0; padding: 8px 12px; border-radius: 6px; font-size: 12px; background: rgba(217,161,60,.1); border: 1px solid rgba(217,161,60,.3); color: var(--amber); display: flex; align-items: center; gap: 8px; }
+.panels { flex: 1; display: flex; min-height: 0; }
+.timeline { flex: 1; padding: 14px 20px; overflow: auto; }
+.timeline h3, .queue h3 { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 10px; }
+.ev { display: flex; gap: 10px; padding: 5px 0; font-family: var(--mono); font-size: 11.5px; align-items: baseline; }
+.ev .t { color: var(--faint); flex-shrink: 0; }
+.ev .tag { flex-shrink: 0; width: 86px; }
+.tag.usage { color: var(--blue); } .tag.agent_stopped { color: var(--green); } .tag.error { color: var(--red); } .tag.info { color: var(--dim); } .tag.notification,.tag.response { color: var(--dim); }
+.ev .msg { color: var(--text); word-break: break-all; }
+.queue { width: 250px; border-left: 1px solid var(--line); padding: 14px; background: var(--panel); flex-shrink: 0; }
+.empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--faint); flex-direction: column; gap: 8px; }
+.utable { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
 .utable th { text-align: left; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; padding: 8px 14px; border-bottom: 1px solid var(--line); font-weight: 500; }
 .utable td { padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--text); }
 .utable tr:hover td { background: rgba(255,255,255,.02); }
@@ -76,9 +76,35 @@
 .mode-btn { font: 12px -apple-system, "PingFang SC", sans-serif; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--dim); cursor: pointer; }
 .mode-btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
 .policy-note { font-size: 11px; color: var(--faint); margin-top: 8px; max-width: 480px; line-height: 1.6; }
+
+.board-wrap { flex: 1; overflow: auto; padding: 14px 16px 20px; }
+.board-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.board-head h2 { font-size: 14px; }
+.board-head span { color: var(--faint); font-size: 11px; }
+.board-grid { display: grid; grid-template-columns: repeat(4, minmax(215px, 1fr)); gap: 10px; min-width: 920px; align-items: start; }
+.lane { background: rgba(255,255,255,.018); border: 1px solid var(--line); border-radius: 8px; min-height: 180px; }
+.lane-head { display: flex; align-items: center; gap: 7px; padding: 9px 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; }
+.lane-count { margin-left: auto; color: var(--faint); font-family: var(--mono); font-weight: 400; }
+.lane-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.session-card { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 9px; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.session-card:hover { border-color: rgba(255,255,255,.18); }
+.session-card.attention { border-color: rgba(217,161,60,.45); }
+.session-top { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 10px; font-family: var(--mono); }
+.session-title { font-size: 13px; font-weight: 550; line-height: 1.35; margin: 5px 0 7px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.session-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.pill { font-family: var(--mono); font-size: 10px; color: var(--dim); border: 1px solid var(--line); border-radius: 10px; padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill.warn { color: var(--amber); border-color: rgba(217,161,60,.4); }
+.pill.good { color: var(--green); border-color: rgba(63,185,112,.35); }
+.session-foot { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 10px; font-family: var(--mono); }
+.session-actions { margin-left: auto; display: flex; gap: 5px; }
+.mini-btn { font: 10px -apple-system, "PingFang SC", sans-serif; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255,255,255,.025); color: var(--text); cursor: pointer; }
+.mini-btn.primary { color: #fff; background: var(--blue); border-color: var(--blue); }
+.mini-btn.danger { color: var(--red); border-color: rgba(217,92,92,.4); }
+.lane-empty { color: var(--faint); font-size: 11px; padding: 12px 6px; text-align: center; }
+.evidence { color: var(--faint); font-size: 10px; line-height: 1.45; margin: -3px 0 7px; }
 .tabs { display: flex; gap: 2px; margin-left: 12px; }
-  .tab { padding: 4px 12px; font-size: 12px; color: var(--dim); border-radius: 6px 6px 0 0; cursor: pointer; }
-  .tab.on { color: var(--text); background: var(--panel2); }
+.tab { padding: 4px 12px; font-size: 12px; color: var(--dim); border-radius: 6px 6px 0 0; cursor: pointer; }
+.tab.on { color: var(--text); background: var(--panel2); }
 </style>
 </head>
 <body>
@@ -114,6 +140,7 @@ async function load() {
     $('#conn').innerHTML = 'daemon <b style="color:var(--green)">已连接</b>';
     renderSidebar();
     if (selected) renderDetail();
+    else if (currentTab === 'sessions') renderBoard();
   } catch (e) {
     $('#conn').innerHTML = 'daemon <b style="color:var(--red)">断开</b>';
   }
@@ -144,19 +171,33 @@ function renderSidebar() {
 window.select = async (id) => { selected = id; renderSidebar(); renderDetail(); };
 
 async function renderDetail() {
-  const s = (state.sessions || []).find(x => x.id === selected);
-  if (!s) return;
+  const live = (state.sessions || []).find(x => x.id === selected);
+  const local = (state.locals || []).find(x => x.id === selected);
+  if (!live && !local) return;
+  const s = live ? { ...live, local } : {
+    id: local.id,
+    watching: local.watching || false,
+    events: 0,
+    ctx: local.tokens ? { used: local.tokens, size: null, input: null, output: null, cache: null } : null,
+    turn: null,
+    cost: null,
+    alerts: [],
+    local,
+  };
   const evr = await fetch('/api/events?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({events: []}));
   const [cls, label] = statusOf(s);
+  const unfinished = local?.unfinished;
+  const rescueCmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${selected} --yes` : `devinpp rescue ${selected} --yes`;
   const cool = s.alerts?.find(a => a.kind === 'cooldown');
   $('#content').innerHTML = `
     <div class="detail-head">
       <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
       <div class="actions">
+        <button class="btn" onclick="backToBoard()">返回控制板</button>
         ${s.watching
           ? `<button class="btn danger" onclick="unwatch()">停止 watch</button>`
           : `<button class="btn primary" onclick="watch(false)">开始 watch</button>
-             <button class="btn" onclick="watch(true)">接管 --force</button>`}
+             <button class="btn danger" onclick="watch(true)">接管 --force</button>`}
       </div>
     </div>
     <div class="stats">
@@ -167,6 +208,7 @@ async function renderDetail() {
       <div class="stat"><div class="k">TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
       <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
     </div>
+    ${unfinished ? `<div class="banner">最后一条有效消息是用户输入，回合没有 assistant 完成记录。可先接管 watch 止损；恢复会消耗模型调用，命令在右侧可复制。</div>` : ''}
     ${cool ? `<div class="banner">检测到模型冷却 — CLI 已支持 --auto-queue 自动恢复；Web 一键恢复在下一迭代</div>` : ''}
     <div class="panels">
       <div class="timeline">
@@ -176,8 +218,10 @@ async function renderDetail() {
         `).join('') || '<div style="color:var(--faint);font-size:12px">暂无事件</div>'}
       </div>
       <div class="queue">
-        <h3>转向队列 Steering</h3>
-        <div style="color:var(--faint);font-size:12px">CLI: devinpp queue add ${esc(s.id)} …<br>Web 队列编辑在下一迭代</div>
+        <h3>救援 Recovery</h3>
+        <div style="color:var(--faint);font-size:12px;line-height:1.7">救援会发送恢复 prompt，可能消耗模型调用；默认策略下应先用 enforce 锁定免费模型。</div>
+        <button class="btn" style="margin-top:8px" onclick="copyRescue()">复制救援命令</button>
+        <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
       </div>
     </div>`;
 }
@@ -196,14 +240,26 @@ function summarizeEv(e) {
   return (e.method || '') + ' ' + JSON.stringify(d).slice(0, 110);
 }
 
-window.watch = async (force) => {
-  await fetch('/api/watch?session=' + encodeURIComponent(selected) + (force ? '&force=1' : ''), { method: 'POST' });
-  setTimeout(load, 800);
-};
-window.unwatch = async () => {
-  await fetch('/api/unwatch?session=' + encodeURIComponent(selected), { method: 'POST' });
+window.watchSession = async (id, force) => {
+  if (force && !confirm('强制接管会关闭当前 ACP/Desktop 句柄；如果 session 正在生成，当前回合会被取消。确认继续？')) return;
+  const r = await fetch('/api/watch?session=' + encodeURIComponent(id) + (force ? '&force=1' : ''), { method: 'POST' });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('watch 失败：' + (body.error || r.status));
+  else if (body.pending) alert('watch 启动中，尚未确认 attach');
   setTimeout(load, 500);
 };
+window.unwatchSession = async (id) => {
+  await fetch('/api/unwatch?session=' + encodeURIComponent(id), { method: 'POST' });
+  setTimeout(load, 500);
+};
+window.watch = (force) => watchSession(selected, force);
+window.unwatch = () => unwatchSession(selected);
+window.backToBoard = () => { selected = null; renderSidebar(); renderBoard(); };
+window.copyRescueCommand = (id) => {
+  const cmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${id} --yes` : `devinpp rescue ${id} --yes`;
+  navigator.clipboard?.writeText(cmd);
+};
+window.copyRescue = () => copyRescueCommand(selected);
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 let currentTab = 'sessions';
@@ -217,9 +273,92 @@ window.switchTab = (tab) => {
   if (tab === 'sessions') renderSessionsHome();
 };
 
+function boardItems() {
+  const ledger = new Map((state?.sessions || []).map((s) => [s.id, s]));
+  return (state?.locals || []).map((l) => ({ ...l, live: ledger.get(l.id) || null }));
+}
+
+function laneOf(item) {
+  const status = item.assessment?.status;
+  if (status === 'needs_rescue') return 'rescue';
+  if (status === 'possibly_active') return 'active';
+  if (status === 'at_risk') return 'risk';
+  return 'idle';
+}
+
+function relTime(ts) {
+  if (!ts) return '–';
+  const sec = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (sec < 60) return sec + 's 前';
+  if (sec < 3600) return Math.floor(sec / 60) + 'm 前';
+  if (sec < 86400) return Math.floor(sec / 3600) + 'h 前';
+  return Math.floor(sec / 86400) + 'd 前';
+}
+
+function renderBoard() {
+  const lanes = [
+    ['rescue', '要救', 'var(--amber)'],
+    ['active', '可能在跑', 'var(--blue)'],
+    ['risk', '风险', 'var(--red)'],
+    ['idle', '空闲', 'var(--faint)'],
+  ];
+  const items = boardItems();
+  const grouped = Object.fromEntries(lanes.map(([id]) => [id, []]));
+  for (const item of items) grouped[laneOf(item)].push(item);
+  grouped.rescue.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
+  grouped.active.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
+  for (const lane of ['risk', 'idle']) grouped[lane].sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
+  $('#content').innerHTML = `
+    <div class="board-wrap">
+      <div class="board-head"><h2>本地成本/救援控制面</h2><span>${items.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</span></div>
+      <div class="board-grid">
+        ${lanes.map(([lane, title, color]) => `
+          <section class="lane">
+            <div class="lane-head"><i class="dot" style="background:${color}"></i>${title}<span class="lane-count">${grouped[lane].length}</span></div>
+            <div class="lane-body">
+              ${grouped[lane].map((item) => renderSessionCard(item)).join('') || '<div class="lane-empty">空</div>'}
+            </div>
+          </section>`).join('')}
+      </div>
+    </div>`;
+}
+
+function renderSessionCard(item) {
+  const live = item.live;
+  const lane = laneOf(item);
+  const alert = live?.alerts?.[0];
+  const assessment = item.assessment;
+  const qid = JSON.stringify(item.id);
+  const reason = assessment?.label || (alert ? alert.kind : '状态未知');
+  return `<article class="session-card ${lane === 'rescue' ? 'attention' : ''}" onclick="select(${esc(qid)})">
+    <div class="session-top"><span>${esc(item.id)}</span><span style="margin-left:auto">${relTime(item.last_node_at)}</span></div>
+    <div class="session-title">${esc(item.title || item.id)}</div>
+    <div class="session-pills">
+      <span class="pill ${lane === 'rescue' ? 'warn' : item.watching ? 'good' : ''}">${esc(reason)}</span>
+      ${assessment?.confidence ? `<span class="pill">${assessment.confidence === 'observed' ? '观测' : '推断'}</span>` : ''}
+      ${item.watching ? '<span class="pill good">watching</span>' : ''}
+      ${(assessment?.risks || []).map((r) => `<span class="pill warn">${esc(r)}</span>`).join('')}
+      <span class="pill">${esc(item.model || '未知模型')}</span>
+      <span class="pill">${item.tokens ? fmt(item.tokens) + ' 峰值前文' : 'token 未知'}</span>
+      ${item.turns ? `<span class="pill">${item.turns} 轮</span>` : ''}
+    </div>
+    ${(assessment?.evidence || []).length ? `<div class="evidence">${esc((assessment.evidence || []).slice(0, 3).join(' · '))}</div>` : ''}
+    <div class="session-foot">
+      <span>${live?.events ? live.events + ' events' : '未 watch'}</span>
+      <span class="session-actions">
+        ${item.watching
+          ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
+          : `<button class="mini-btn primary" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">watch</button>`}
+        ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
+        ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">复制救援</button>` : ''}
+      </span>
+    </div>
+  </article>`;
+}
+
 function renderSessionsHome() {
-  $('#content').innerHTML = selected ? $('#content').innerHTML : '<div class="empty"><div>选择一个 session 查看详情</div><div style="font-size:11px">本地 ledger + 实时 ACP watch</div></div>';
   if (selected) renderDetail();
+  else renderBoard();
 }
 
 async function renderUsage() {
