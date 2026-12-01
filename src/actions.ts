@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { AcpClient } from './acp-client.ts';
 
 export interface QueueItem {
@@ -46,12 +47,22 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message: string)
 type ConfigOption = { id?: string; currentValue?: string };
 type SessionConfig = { configOptions?: ConfigOption[] };
 
+function localApiKey(): string | null {
+  try {
+    const text = readFileSync(join(homedir(), '.local/share/devin/credentials.toml'), 'utf8');
+    return text.match(/^windsurf_api_key\s*=\s*["']?([^"'\n]+)/m)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent?: (method: string, params: any) => void; onMessage?: (message: any) => void }) {
   const client = new AcpClient({
     bin: opts.bin,
     onNotification: opts.onEvent,
     onMessage: opts.onMessage,
   }).connect(opts.bin);
+  const apiKey = localApiKey();
   try {
     await withTimeout(
       client.initialize({ name: 'devinpp', version: '0.0.1' }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
@@ -59,7 +70,7 @@ export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent
       'ACP initialize timed out; check the bundled devin binary',
     );
     await withTimeout(
-      client.authenticate(opts.auth ?? 'devin-browser'),
+      client.authenticate(opts.auth ?? 'devin-browser', apiKey ? { api_key: apiKey } : undefined),
       10_000,
       'ACP authenticate timed out; run devin auth login first or finish browser login',
     );

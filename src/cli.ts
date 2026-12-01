@@ -333,7 +333,7 @@ async function main() {
       sessionId = session.sessionId as string;
       const model = await applyPolicy(client, sessionId, session, loadPolicy());
       await client.setConfigOption(sessionId, 'mode', 'ask');
-      const out = flag('out') ?? `.devinpp/smoke-${sessionId}.jsonl`;
+      const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
       const logEvent = makeEventLogger(out);
       client.tap((method, params) => logEvent({ jsonrpc: '2.0', method, params }));
       const res = await client.prompt(sessionId, 'Reply with exactly: OK');
