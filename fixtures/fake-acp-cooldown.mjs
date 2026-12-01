@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
+const promptFile = process.env.DEVINPP_FAKE_PROMPT_FILE;
+const config = { model: 'swe-2-high', speed: 'standard' };
+let buffer = '';
+
+function send(message) {
+  process.stdout.write(JSON.stringify(message) + '\n');
+}
+function configOptions() {
+  return Object.entries(config).map(([id, currentValue]) => ({ id, currentValue }));
+}
+function reply(message, result) {
+  send({ jsonrpc: '2.0', id: message.id, result });
+}
+
+process.stdin.on('data', (chunk) => {
+  buffer += chunk.toString();
+  let index;
+  while ((index = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, index).trim();
+    buffer = buffer.slice(index + 1);
+    if (!line) continue;
+    const message = JSON.parse(line);
+    if (!message.method) continue;
+    if (message.method === 'initialize') reply(message, { protocolVersion: 1 });
+    else if (message.method === 'authenticate') reply(message, {});
+    else if (message.method === 'session/load') {
+      reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
+      setTimeout(() => send({
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: {
+          sessionId: message.params.sessionId,
+          update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
+        },
+      }), 20);
+    } else if (message.method === 'session/set_config_option') {
+      config[message.params.configId] = message.params.value;
+      reply(message, { configOptions: configOptions() });
+    } else if (message.method === 'session/prompt') {
+      const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
+      if (promptFile) writeFileSync(promptFile, text);
+      reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
+    } else if (message.id !== undefined) reply(message, {});
+  }
+});

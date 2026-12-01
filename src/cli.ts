@@ -380,22 +380,26 @@ async function main() {
           cooldownHandled = true;
           if (args.includes('--auto-rescue')) {
             const resetSeconds = Number(alert.evidence?.resetSeconds ?? 0);
-            const delayMs = Math.max(5_000, Math.min(resetSeconds * 1000, 2 * 60 * 60 * 1000));
-            const promptText = recoveryPrompt(alert.message);
-            console.log(`auto-rescue armed in ${Math.ceil(delayMs / 60000)}m using this watcher-owned ACP session`);
-            setTimeout(() => {
-              void (async () => {
-                try {
-                  await applyPolicy(client, sessionId, {}, loadPolicy());
-                  const promptInput = await middleware.beforePrompt({ sessionId, text: promptText, reason: alert.message }, 'auto-rescue');
-                  const res = await client.prompt(sessionId, promptInput.text);
-                  middleware.emitResponse(res, sessionId, 'auto-rescue');
-                  console.log(`auto-rescue sent: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
-                } catch (e) {
-                  console.log(`auto-rescue failed: ${e instanceof Error ? e.message : String(e)}`);
-                }
-              })();
-            }, delayMs);
+            if (!Number.isFinite(resetSeconds) || resetSeconds <= 0) {
+              console.log('auto-rescue unavailable: cooldown reset time unknown; use --auto-queue or dispatch manually');
+            } else {
+              const delayMs = Math.max(5_000, Math.min(resetSeconds * 1000, 2_147_000_000));
+              const promptText = recoveryPrompt(alert.message);
+              console.log(`auto-rescue armed in ${Math.ceil(delayMs / 60000)}m using this watcher-owned ACP session`);
+              setTimeout(() => {
+                void (async () => {
+                  try {
+                    await applyPolicy(client, sessionId, {}, loadPolicy());
+                    const promptInput = await middleware.beforePrompt({ sessionId, text: promptText, reason: alert.message }, 'auto-rescue');
+                    const res = await client.prompt(sessionId, promptInput.text);
+                    middleware.emitResponse(res, sessionId, 'auto-rescue');
+                    console.log(`auto-rescue sent: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+                  } catch (e) {
+                    console.log(`auto-rescue failed: ${e instanceof Error ? e.message : String(e)}`);
+                  }
+                })();
+              }, delayMs);
+            }
           } else if (args.includes('--auto-queue')) {
             const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message));
             console.log(`queued recovery ${item.id} in ${queuePath}; dispatch manually after the reset`);

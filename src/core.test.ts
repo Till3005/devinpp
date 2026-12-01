@@ -9,9 +9,10 @@ import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -212,6 +213,33 @@ test('middleware can be disabled persistently without deleting the module', asyn
   assert.equal(result.text, 'original');
 });
 
+
+test('auto-rescue observes cooldown over ACP and sends recovery after reset', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-rescue-'));
+  const promptFile = join(dir, 'prompt.txt');
+  const out = join(dir, 'ledger.jsonl');
+  const child = spawn(process.execPath, [
+    join(process.cwd(), 'src/cli.ts'),
+    'watch',
+    'fake-session',
+    `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`,
+    `--out=${out}`,
+    '--auto-rescue',
+  ], { env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 9000;
+    while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(existsSync(promptFile), true, output);
+    assert.match(output, /auto-rescue armed/);
+    assert.match(output, /auto-rescue sent: stop=end_turn/);
+    assert.match(readFileSync(promptFile, 'utf8'), /Continue the previous task/);
+  } finally {
+    child.kill();
+  }
+});
 
 test('local session state flags repeated low-cache turns as cost risk with traceable ratio', () => {
   const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 1000 });
