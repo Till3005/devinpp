@@ -9,6 +9,7 @@ import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
+import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { DatabaseSync } from 'node:sqlite';
@@ -216,6 +217,27 @@ export function serve() {
           return json(res, { ok: true, policy });
         }
         return json(res, loadPolicy());
+      }
+
+      if (url.pathname === '/api/plugins') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          const plugin = pluginCatalog.find((p) => p.id === patch.id);
+          if (!plugin) return json(res, { error: 'unknown curated plugin' }, 404);
+          const args = patch.action === 'remove'
+            ? ['remove', plugin.id, '--local', '--yes']
+            : ['install', plugin.source, '--local', '--yes'];
+          const result = runDevinPlugins(args);
+          return json(res, { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr }, result.status === 0 ? 200 : 500);
+        }
+        try {
+          const installed = installedPluginIds();
+          return json(res, { plugins: pluginCatalog.map((p) => ({ ...p, installed: installed.has(p.id) })) });
+        } catch (e) {
+          return json(res, { error: e instanceof Error ? e.message : String(e), plugins: pluginCatalog.map((p) => ({ ...p, installed: null })) }, 500);
+        }
       }
 
       if (url.pathname === '/api/queue') {
