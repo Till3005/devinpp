@@ -1357,7 +1357,7 @@ function renderSessionCard(item) {
       <div class="session-chip-row">
         ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
         ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
-        ${metricChip('watch', live?.events ? live.events + ' events' : '', item.watching ? 'good' : '')}
+        ${item.watching ? `<span class="session-chip good" title="watcher pid ${item.watcherPid || '未知'}"><small>watch</small>${item.watcherSince ? relTime(item.watcherSince) : '运行中'}</span>` : metricChip('watch', live?.events ? live.events + ' events' : '')}
         ${confidence ? `<span class="session-chip subtle"><small>证据</small>${confidence}</span>` : ''}
         <span class="session-chip subtle" title="0 表示不自动续跑；100 最高优先级"><small>优先级</small>${item.priority ?? 50}</span>
       </div>

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync, statSync } from 'node:fs';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -398,7 +398,12 @@ async function state() {
       inputTokens: ledger?.usage?.input ?? null,
       cacheReadTokens: ledger?.usage?.cache ?? null,
     });
-    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
+    let watcherSince = null;
+    if (watcherPid) {
+      try { watcherSince = Math.floor(statSync(watchPidPath(l.id)).mtimeMs / 1000); } catch {
+      }
+    }
+    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
   });
   const visibleLocals = locals.filter((l) => l.id !== readProbeState(ledgerDir).sessionId);
   const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);

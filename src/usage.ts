@@ -53,6 +53,7 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
   for (const event of events) {
     if (event.type !== 'agent_stopped') continue;
     const stop = stoppedStats(event);
+    if (stop.cause === 'shutdown') continue;
     const key = stop.requestId ?? JSON.stringify([stop.inputTokens, stop.outputTokens, stop.ttftMs, stop.totalTimeMs, stop.modelLabel, stop.cause]);
     if (seenStops.has(key)) {
       duplicateStopsIgnored += 1;
