@@ -51,8 +51,8 @@ export function buildProofs(input: {
     id: 'usage-attribution',
     title: '本地 usage/TPS 归因',
     status: withTps.length && !incomplete ? 'pass' : withTps.length ? 'warn' : 'unknown',
-    evidence: `${withTps.length}/${input.usageSessions.length} 个 session 有真实完成回合吞吐；${incomplete} 个仍缺完成回合证据`,
-    boundary: '优先 ACP agent_stopped；未 watch 时回退 sessions.db assistant metrics；没有证据必须显示空值。',
+    evidence: `${withTps.length}/${input.usageSessions.length} 个 session 有完成回合吞吐；${incomplete} 个仍缺完成回合数据`,
+    boundary: '优先 ACP agent_stopped；未 watch 时回退 sessions.db assistant metrics；没有数据来源必须显示空值。',
   });
 
   const sent = input.queue.filter((q) => q.state === 'sent');
@@ -62,13 +62,13 @@ export function buildProofs(input: {
     title: '持久队列/救援派发',
     status: provenSent.length ? 'pass' : sent.length ? 'warn' : input.queue.some((q) => q.state === 'failed') ? 'fail' : 'unknown',
     evidence: provenSent.length
-      ? `${provenSent.length}/${sent.length} 条队列项有 end_turn/output 证据；最近 ${provenSent.at(-1)?.id} 输出 ${provenSent.at(-1)?.proof?.outputTokens} tokens`
+      ? `${provenSent.length}/${sent.length} 条队列项有 end_turn/output 记录；最近 ${provenSent.at(-1)?.id} 输出 ${provenSent.at(-1)?.proof?.outputTokens} tokens`
       : sent.length
-        ? `${sent.length} 条队列项标记 sent，但缺少 end_turn/output 证据`
+        ? `${sent.length} 条队列项标记 sent，但缺少 end_turn/output 记录`
         : input.queue.length
           ? '队列存在但尚无成功派发'
           : '暂无队列项',
-    boundary: '通过标准：到期后真实 prompt 完成 end_turn、有 output tokens，并把证明写回队列项；不是只标记已发送。',
+    boundary: '通过标准：到期后 prompt 完成 end_turn、产生 output tokens，并把结果写回队列项；不是只标记已发送。',
   });
 
   const probeState = input.probe?.state;
@@ -93,7 +93,7 @@ export function buildProofs(input: {
     title: '成本控制 enforce',
     status: policyOn && probePolicyVerified ? 'pass' : policyOn ? 'warn' : input.policy?.mode === 'warn' ? 'warn' : 'fail',
     evidence: policyOn
-      ? `enforce · 允许模型 ${Array.isArray(input.policy?.allowedModels) ? input.policy.allowedModels.join(',') : '?'}${probePolicyVerified ? ` · probe 实测 ${probeModel}/${probeSpeed ?? 'unknown'}` : ' · 等待 probe 回读模型/速度证据'}`
+      ? `enforce · 允许模型 ${Array.isArray(input.policy?.allowedModels) ? input.policy.allowedModels.join(',') : '?'}${probePolicyVerified ? ` · probe 实测 ${probeModel}/${probeSpeed ?? 'unknown'}` : ' · 等待 probe 回读模型/速度'}`
       : `当前 mode=${input.policy?.mode ?? 'unknown'}`,
     boundary: '行为证明要求 probe 精确输出 OK，且 probe 状态记录 applyPolicy 回读到的允许模型和 standard speed；手动 Desktop 修改仍只能警告。',
   });
@@ -121,14 +121,14 @@ export function buildProofs(input: {
     title: 'daemon/launchd',
     status: input.service?.running ? 'pass' : input.service?.installed ? 'warn' : 'fail',
     evidence: input.service?.installed ? `installed · running=${Boolean(input.service.running)}` : 'launchd 未安装',
-    boundary: 'pass 只证明控制面进程存活；各功能仍看自己的行为证据。',
+    boundary: 'pass 只表示控制面进程存活；各功能仍看自己的运行信号。',
   });
 
   items.push({
     id: 'notifications',
     title: '成本/救援系统通知',
     status: (input.notificationKeys ?? 0) > 0 ? 'pass' : 'unknown',
-    evidence: (input.notificationKeys ?? 0) > 0 ? `已真实发送并记录 ${input.notificationKeys} 类通知` : '尚无真实通知记录',
+    evidence: (input.notificationKeys ?? 0) > 0 ? `已发送并记录 ${input.notificationKeys} 类通知` : '尚无通知记录',
     boundary: '只有 macOS notification 成功返回后才写入记录；UI 里能看到不算主动通知证明。',
   });
 
@@ -147,7 +147,7 @@ export function buildProofs(input: {
     title: '备份/恢复清单',
     status: validExports.length ? 'pass' : (input.exports ?? []).length ? 'fail' : 'unknown',
     evidence: validExports.length ? `${validExports.length} 个有效备份可检索；最新 ${validExports[0].sessionId ?? validExports[0].file}` : (input.exports ?? []).length ? '发现备份但都不可解析/不完整' : '尚无备份',
-    boundary: '清单只承诺可检索、可导出、可审计；官方无 import/fork API 时不宣称一键恢复。',
+    boundary: '清单只承诺可检索、可导出；官方无 import/fork API 时不提供一键恢复。',
   });
 
   if (input.ruleLoaded != null) {
@@ -156,7 +156,7 @@ export function buildProofs(input: {
       title: '官方 context-pressure rule',
       status: input.ruleLoaded ? 'pass' : 'fail',
       evidence: input.ruleLoaded ? '官方 devin rules loader 可读' : '官方 rule loader 不可读',
-      boundary: 'loader 可读证明规则会被注入；preserve_on_compaction 的真实保留仍以压缩后继续行为为准。',
+      boundary: 'loader 可读表示规则会被注入；preserve_on_compaction 的保留效果仍以压缩后继续行为为准。',
     });
   }
   return items;

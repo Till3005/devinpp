@@ -769,7 +769,7 @@
     <div class="logo"><span class="logo-mark" aria-hidden="true"><img src="/design/devinpp-mark-white.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>Devin++<em>Rescue Plane</em></div>
     <div class="rail">
       <div class="tabs">
-        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="验证" aria-label="验证" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>验证</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
+        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="状态" aria-label="状态" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>状态</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
       </div>
     </div>
     <div class="quota">
@@ -1003,7 +1003,7 @@ async function renderDetail() {
         </div>
         <h3 style="margin-top:14px">备份恢复清单</h3>
         <div class="side-note">
-          <div><b>用途</b><span>删除前/手动备份，可审计、导出和人工重建。</span></div>
+          <div><b>用途</b><span>删除前/手动备份，可检索、导出和人工重建。</span></div>
           <div><b>边界</b><span>官方暂无 import/fork API，不伪装一键恢复。</span></div>
         </div>
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn" onclick="backupSession()">立即备份</button></div>
@@ -1313,7 +1313,7 @@ function renderBoard() {
   const probeStale = p.freshness === 'stale';
   const probeText = p.state === 'limited'
     ? probeStale
-      ? '限流证据已到 reset · 等待重新探测'
+      ? '限流已到 reset · 等待重新探测'
       : `限流中 · ${p.resetAt ? '预计 ' + new Date(p.resetAt).toLocaleTimeString() + ' 重置' : '重置时间未知'}`
     : p.state === 'available'
       ? probeStale
@@ -1339,7 +1339,7 @@ function renderBoard() {
         ${kpi('要救', laneCount('rescue'), '需要立即处理', laneCount('rescue') ? 'danger' : '')}
         ${kpi('风险', laneCount('risk'), 'cache/成本/上下文风险', laneCount('risk') ? 'warn' : '')}
         ${kpi('观察中', watchingCount, 'devin++ watcher 已接管')}
-        ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '真实完成回合吞吐')}
+        ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '完成回合吞吐')}
       </div>
       <div class="probe-strip ${probeClass}">
         <span class="probe-dot"></span><span>${esc(probeText)}</span>
@@ -1383,7 +1383,7 @@ function renderSessionCard(item) {
         ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
         ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
         ${item.watching ? `<span class="session-chip good" title="watcher pid ${item.watcherPid || '未知'}"><small>watch</small>${item.watcherSince ? relTime(item.watcherSince) : '运行中'}</span>` : metricChip('ledger', live?.events ? live.events + ' events' : '')}
-        ${confidence ? `<span class="session-chip subtle"><small>证据</small>${confidence}</span>` : ''}
+        ${confidence ? `<span class="session-chip subtle"><small>来源</small>${confidence}</span>` : ''}
         <span class="session-chip subtle" title="0 表示不自动续跑；100 最高优先级"><small>优先级</small>${item.priority ?? 50}</span>
       </div>
       ${ctxPct != null ? `<div class="session-context"><i style="width:${ctxPct}%"></i><span>${ctxPct}% 上下文</span></div>` : ''}
@@ -1509,7 +1509,7 @@ async function renderUsage() {
       <div class="context-card-head"><b>${esc(s.id)}</b><span class="${cls}">${verdict}</span></div>
       <div class="context-meter-row"><small>压缩前</small><div class="context-meter"><i style="width:${pre ? Math.max(2, Math.round((pre / max) * 100)) : 0}%"></i></div><span>${pre ? fmt(pre) : '–'}</span></div>
       <div class="context-meter-row post"><small>压缩后</small><div class="context-meter"><i style="width:${post ? Math.max(2, Math.round((post / max) * 100)) : 0}%"></i></div><span>${post ? fmt(post) : '–'}</span></div>
-      <div class="context-card-foot"><span>回收 ${ctx.reclaimedTokens == null ? '–' : fmt(ctx.reclaimedTokens)}</span><span>后续 ${ctx.postCompactionCompleteTurns ?? 0} 轮 · ${ctx.postCompactionOutputTokens ? fmt(ctx.postCompactionOutputTokens) + ' out' : '无产出证据'}</span></div>
+      <div class="context-card-foot"><span>回收 ${ctx.reclaimedTokens == null ? '–' : fmt(ctx.reclaimedTokens)}</span><span>后续 ${ctx.postCompactionCompleteTurns ?? 0} 轮 · ${ctx.postCompactionOutputTokens ? fmt(ctx.postCompactionOutputTokens) + ' out' : '暂无产出'}</span></div>
     </div>`;
   }).join('');
   const quotaTone = quota?.weekly_percentage >= 80 ? 'var(--red)' : quota?.weekly_percentage >= 60 ? 'var(--amber)' : 'var(--green)';
@@ -1631,19 +1631,19 @@ async function renderProofs() {
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const items = d.items || [];
   const count = (status) => items.filter((item) => item.status === status).length;
-  const statusText = { pass: '已验证', warn: '部分验证', fail: '失败', unknown: '待证据' };
+  const statusText = { pass: '正常', warn: '降级', fail: '失败', unknown: '待观测' };
   const score = items.length ? Math.round((count('pass') / items.length) * 100) : 0;
   const scoreTone = count('fail') ? 'rgba(245,59,58,.72)' : count('warn') ? 'rgba(217,161,60,.72)' : 'rgba(0,236,126,.62)';
   $('#content').innerHTML = `<div class="usage-wrap">
-    <div class="usage-hero"><h2>行为验证</h2><p>每个能力都必须用真实行为证明，不用“配置存在”或“请求发出”冒充成功。绿色是已验证，黄色是部分验证，灰色是还没有真实证据。</p></div>
+    <div class="usage-hero"><h2>运行状态</h2><p>关键能力按实时运行信号展示。绿色表示最近检查正常，黄色表示降级或等待恢复，灰色表示暂无足够运行数据。</p></div>
     <div class="metric-grid">
-      ${metricCardHtml({ label: '已验证', value: count('pass'), sub: '行为证据成立', tone: count('pass') ? 'var(--green)' : null })}
-      ${metricCardHtml({ label: '部分验证', value: count('warn'), sub: '存在但边界未闭环', tone: count('warn') ? 'var(--amber)' : null })}
+      ${metricCardHtml({ label: '正常', value: count('pass'), sub: '最近检查通过', tone: count('pass') ? 'var(--green)' : null })}
+      ${metricCardHtml({ label: '降级', value: count('warn'), sub: '需要关注', tone: count('warn') ? 'var(--amber)' : null })}
       ${metricCardHtml({ label: '失败', value: count('fail'), sub: '需要立即处理', tone: count('fail') ? 'var(--red)' : null })}
-      ${metricCardHtml({ label: '待证据', value: count('unknown'), sub: '不伪造成功' })}
+      ${metricCardHtml({ label: '待观测', value: count('unknown'), sub: '暂无运行数据' })}
     </div>
-    <div class="proof-overview"><div class="proof-score" style="--pct:${score}%;--tone:${scoreTone}"><b>${score}%</b><span>验收完成度</span></div><div class="proof-overview-main"><div class="proof-overview-copy"><b>${count('fail') ? '有失败项需要处理' : count('warn') ? '主体可用，仍有边界未闭环' : '当前证据全部通过'}</b><span>${items.length} 项能力 · 每次 daemon 状态变化会重新评估</span></div><div class="proof-spectrum" aria-label="验证状态分布">${items.map((item) => `<i class="${esc(item.status)}" title="${esc(item.title)}"></i>`).join('')}</div></div></div>
-    <section class="usage-section"><header><h3>验收矩阵</h3><span>更新于 ${esc((d.generatedAt || '').slice(11, 19) || '–')}</span></header><div class="section-body"><div class="proof-grid">
+    <div class="proof-overview"><div class="proof-score" style="--pct:${score}%;--tone:${scoreTone}"><b>${score}%</b><span>健康度</span></div><div class="proof-overview-main"><div class="proof-overview-copy"><b>${count('fail') ? '有失败项需要处理' : count('warn') ? '主体可用，部分能力降级' : '当前运行信号正常'}</b><span>${items.length} 项能力 · 每次 daemon 状态变化会重新评估</span></div><div class="proof-spectrum" aria-label="运行状态分布">${items.map((item) => `<i class="${esc(item.status)}" title="${esc(item.title)}"></i>`).join('')}</div></div></div>
+    <section class="usage-section"><header><h3>能力状态</h3><span>更新于 ${esc((d.generatedAt || '').slice(11, 19) || '–')}</span></header><div class="section-body"><div class="proof-grid">
       ${items.map((item) => `<div class="proof-card"><div class="proof-top"><div class="proof-title">${esc(item.title)}</div><div class="proof-status ${esc(item.status)}">${esc(statusText[item.status] || item.status)}</div></div><div class="proof-evidence">${esc(item.evidence)}</div><div class="proof-boundary">${esc(item.boundary)}</div></div>`).join('')}
     </div></div></section>
   </div>`;

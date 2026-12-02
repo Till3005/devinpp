@@ -523,7 +523,7 @@ function listExports() {
         ledger,
         valid: Boolean(raw.sessionId) && (messages > 0 || ledger > 0),
         restorable: false,
-        restoreBoundary: '官方 ACP 暂无 session import/fork API；备份用于审计、导出和人工重建，不伪装一键恢复。',
+        restoreBoundary: '官方 ACP 暂无 session import/fork API；备份用于检索、导出和人工重建，不提供一键恢复。',
       };
     } catch {
       return { file, path, valid: false, restorable: false, restoreBoundary: '备份文件不可解析' };
