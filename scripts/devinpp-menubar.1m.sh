@@ -33,8 +33,11 @@ if (Number.isFinite(quotaPct)) console.log(`本周额度 ${quotaPct}% | color=${
 if (pendingQueue.length || dispatching.size) console.log(`续跑队列 ${pendingQueue.length} 待跑 · ${dispatching.size} 续跑中 | color=${pendingQueue.length ? '#d9a13c' : '#5b8dd9'}`);
 else console.log('续跑队列 空');
 if (state.probe?.state) {
-  const label = state.probe.state === 'limited' ? '限流中' : state.probe.state === 'available' ? '可用' : '异常';
-  console.log(`限流探针 ${label}${state.probe.resetAt ? ' · reset ' + state.probe.resetAt.slice(11, 19) : ''} | color=${state.probe.state === 'available' ? '#3fb970' : '#d9a13c'}`);
+  const stale = state.probe.freshness === 'stale';
+  const baseLabel = state.probe.state === 'limited' ? '限流中' : state.probe.state === 'available' ? '可用' : '异常';
+  const label = stale ? (state.probe.state === 'limited' ? '限流待重测' : '需重测') : baseLabel;
+  const ok = !stale && state.probe.state === 'available';
+  console.log(`限流探针 ${label}${state.probe.resetAt ? ' · reset ' + state.probe.resetAt.slice(11, 19) : ''} | color=${ok ? '#3fb970' : '#d9a13c'}`);
 } else console.log('限流探针 未运行');
 console.log(`探测限流（一次最小调用） | bash=${action} param1=probe terminal=false refresh=true`);
 console.log('打开 Devin++ 控制面 | href=http://127.0.0.1:3426/');

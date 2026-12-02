@@ -11,18 +11,19 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages } from './passive-metrics.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
-import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
+import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
-import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
+import { probeBackoffAt, probeFreshness, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
+import { compactionFailed, compactionTerminal } from './context-guard.ts';
 
 function killPidFile(path: string) {
   try {
@@ -62,7 +63,6 @@ test('agent stopped dimensions expose cached input tokens', () => {
   assert.equal(stop.cachedInputTokens, 123);
 });
 
-
 test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /接管/);
   assert.match(HUD_PAYLOAD, /确认中断/);
@@ -91,7 +91,6 @@ test('forced close uses the protocol force metadata without inventing load param
   ]);
 });
 
-
 test('local session state model separates active uncertainty from rescue need', () => {
   const active = assessLocalSession({ lastRole: 'user', lastNodeAt: 970, nowSec: 1000, watching: false, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
   assert.equal(active.status, 'possibly_active');
@@ -117,7 +116,6 @@ test('local session state model treats alerts as observed rescue evidence and co
   assert.equal(risk.status, 'at_risk');
   assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
 });
-
 
 test('cost guard enforce rewrites unsafe or missing model config before prompting', async () => {
   const writes: Array<[string, string, string]> = [];
@@ -167,7 +165,6 @@ test('cost guard warn detects but does not mutate unsafe config', async () => {
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /paid-model/);
 });
-
 
 test('usage aggregation sums only unique observed stopped turns', () => {
   const stop = (at: string) => ({
@@ -260,7 +257,6 @@ test('hud payload stays syntactically valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
 });
 
-
 test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
   const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { message: 'Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).' } }]);
   assert.equal(alerts[0].evidence.resetSeconds, 274);
@@ -325,7 +321,6 @@ test('middleware can be disabled persistently without deleting the module', asyn
   assert.equal(result.text, 'original');
 });
 
-
 test('bookmarks are durable and removable without touching sessions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-bookmarks-'));
   const path = join(dir, 'bookmarks.json');
@@ -384,8 +379,8 @@ test('probe records binary startup failure instead of throwing away state', asyn
 test('proof matrix requires behavior evidence rather than configuration presence', () => {
   const proofs = buildProofs({
     usageSessions: [{ id: 's', avgTps: 10, incompleteCoverage: false, context: { compactionCompleted: 1, postCompactionCompleteTurns: 1, postCompactionOutputTokens: 120 } }],
-    queue: [{ id: 'q1', state: 'sent' }],
-    probe: { state: 'available', proof: 'exact-output-ok', at: new Date().toISOString() },
+    queue: [{ id: 'q1', state: 'sent', proof: { stopReason: 'end_turn', outputTokens: 42, model: 'swe-2-high', speed: 'standard' } }],
+    probe: { state: 'available', proof: 'exact-output-ok', at: new Date().toISOString(), policy: { model: 'swe-2-high', speed: 'standard' } },
     policy: { masterSwitch: true, mode: 'enforce', allowedModels: ['swe-2-high'] },
     injectorState: 'live',
     cloud: { at: new Date().toISOString(), quota: { weekly_percentage: 10 }, sessions: [{}] },
@@ -403,11 +398,169 @@ test('proof matrix requires behavior evidence rather than configuration presence
   assert.equal(weak.find((p) => p.id === 'desktop-injection')?.status, 'unknown');
 });
 
+test('probe freshness is point-in-time evidence rather than a permanent availability claim', () => {
+  const now = Date.parse('2026-01-01T00:10:00.000Z');
+  assert.equal(probeFreshness({ state: 'available', at: '2026-01-01T00:09:30.000Z' }, now), 'fresh');
+  assert.equal(probeFreshness({ state: 'available', at: '2026-01-01T00:08:59.000Z' }, now), 'stale');
+  assert.equal(probeFreshness({ state: 'limited', at: '2026-01-01T00:09:00.000Z', nextProbeAt: '2026-01-01T00:10:30.000Z' }, now), 'fresh');
+  assert.equal(probeFreshness({ state: 'limited', at: '2026-01-01T00:08:00.000Z', nextProbeAt: '2026-01-01T00:09:30.000Z' }, now), 'stale');
+  assert.equal(probeFreshness({}, now), 'unknown');
+});
+
+test('compaction completion requires an explicit terminal result', () => {
+  assert.equal(compactionTerminal({ status: 'started' }), false);
+  assert.equal(compactionTerminal({ status: 'in_progress' }), false);
+  assert.equal(compactionTerminal({ status: 'mystery' }), false);
+  assert.equal(compactionTerminal({ status: 'completed' }), true);
+  assert.equal(compactionTerminal({ success: true }), true);
+  assert.equal(compactionFailed({ status: 'failed' }), true);
+  assert.equal(compactionFailed({ status: 'completed' }), false);
+});
+
 test('probe only reports available after exact OK output', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-exact-'));
   const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
   assert.equal(probe.state, 'available');
   assert.equal(probe.proof, 'exact-output-ok');
+  assert.equal(probe.policy?.model, 'swe-2-high');
+  assert.equal(probe.policy?.speed, 'standard');
+  assert.equal(probe.probesInSession, 1);
+});
+
+
+test('probe does not count a cancelled or empty prompt as available', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-cancelled-'));
+  const priorStop = process.env.DEVINPP_FAKE_STOP_REASON;
+  process.env.DEVINPP_FAKE_STOP_REASON = 'cancelled';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'error');
+    assert.match(probe.error ?? '', /did not complete cleanly/);
+  } finally {
+    if (priorStop == null) delete process.env.DEVINPP_FAKE_STOP_REASON;
+    else process.env.DEVINPP_FAKE_STOP_REASON = priorStop;
+  }
+});
+
+
+
+
+test('lifecycle notification candidates cover active rate-limit waits and only fresh queue outcomes', () => {
+  const now = Date.parse('2026-12-02T22:00:00Z');
+  const candidates = lifecycleNotificationCandidates([
+    { id: 'pending-1', sessionId: 's1', state: 'pending', createdAt: '2026-12-02T21:59:00Z' },
+    { id: 'sent-1', sessionId: 's1', state: 'sent', sentAt: '2026-12-02T21:59:30Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
+    { id: 'old-sent', sessionId: 's2', state: 'sent', sentAt: '2026-12-02T20:00:00Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
+    { id: 'failed-after-wait', sessionId: 's3', state: 'failed', createdAt: '2026-12-02T20:00:00Z', failedAt: '2026-12-02T21:59:40Z', error: 'dispatch failed' },
+  ], { state: 'limited', resetAt: '2026-12-02T22:05:00Z' }, now);
+  assert.equal(candidates.filter((c) => c.key.startsWith('probe-limited:')).length, 1);
+  assert.equal(candidates.filter((c) => c.key.startsWith('queue-sent:sent-1:')).length, 1);
+  assert.equal(candidates.some((c) => c.key.includes('old-sent')), false);
+  assert.equal(candidates.filter((c) => c.key.startsWith('queue-failed:failed-after-wait:')).length, 1);
+});
+
+
+
+
+test('cooldown detection does not treat arbitrary numeric request ids as rate-limit evidence', () => {
+  const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { id: 429, message: 'ordinary request finished' } }]);
+  assert.equal(alerts.length, 0);
+  const real = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { error: { code: 429, message: 'model_cooldown free model rate limit' } } }]);
+  assert.equal(real.length, 1);
+});
+
+test('probe prompt deadline bounds a hung probe and releases its lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-hung-'));
+  const priorHang = process.env.DEVINPP_FAKE_HANG_PROMPT;
+  const priorTimeout = process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS;
+  process.env.DEVINPP_FAKE_HANG_PROMPT = '1';
+  process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS = '100';
+  try {
+    const probe = await runRateLimitProbeExclusive({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'error');
+    assert.match(probe.error ?? '', /probe prompt timed out/);
+    assert.equal(existsSync(join(dir, 'rate-limit-probe.lock')), false);
+  } finally {
+    if (priorHang == null) delete process.env.DEVINPP_FAKE_HANG_PROMPT;
+    else process.env.DEVINPP_FAKE_HANG_PROMPT = priorHang;
+    if (priorTimeout == null) delete process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS;
+    else process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS = priorTimeout;
+  }
+});
+
+test('probe preserves async cooldown evidence when the prompt does not complete cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-cooldown-cancelled-'));
+  const priorLimited = process.env.DEVINPP_FAKE_LIMITED;
+  const priorStop = process.env.DEVINPP_FAKE_STOP_REASON;
+  process.env.DEVINPP_FAKE_LIMITED = 'notify';
+  process.env.DEVINPP_FAKE_STOP_REASON = 'cancelled';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'limited');
+    assert.equal(Boolean(Date.parse(probe.resetAt ?? '')), true);
+  } finally {
+    if (priorLimited == null) delete process.env.DEVINPP_FAKE_LIMITED;
+    else process.env.DEVINPP_FAKE_LIMITED = priorLimited;
+    if (priorStop == null) delete process.env.DEVINPP_FAKE_STOP_REASON;
+    else process.env.DEVINPP_FAKE_STOP_REASON = priorStop;
+  }
+});
+
+test('probe retires an unloadable internal session before replacing it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-retire-load-'));
+  writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 1 });
+  const priorFail = process.env.DEVINPP_FAKE_FAIL_LOAD_IDS;
+  const priorNew = process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+  process.env.DEVINPP_FAKE_FAIL_LOAD_IDS = 'old-probe';
+  process.env.DEVINPP_FAKE_NEW_SESSION_ID = 'replacement-probe';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.sessionId, 'replacement-probe');
+    assert.deepEqual(probe.retiredSessionIds, ['old-probe']);
+  } finally {
+    if (priorFail == null) delete process.env.DEVINPP_FAKE_FAIL_LOAD_IDS;
+    else process.env.DEVINPP_FAKE_FAIL_LOAD_IDS = priorFail;
+    if (priorNew == null) delete process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+    else process.env.DEVINPP_FAKE_NEW_SESSION_ID = priorNew;
+  }
+});
+
+test('probe rotates its internal session after twenty probes to bound context growth', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-rotate-'));
+  writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 20 });
+  const prior = process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+  process.env.DEVINPP_FAKE_NEW_SESSION_ID = 'new-probe';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.sessionId, 'new-probe');
+    assert.equal(probe.probesInSession, 1);
+    assert.deepEqual(probe.retiredSessionIds, ['old-probe']);
+  } finally {
+    if (prior == null) delete process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+    else process.env.DEVINPP_FAKE_NEW_SESSION_ID = prior;
+  }
+});
+
+test('concurrent CLI probes share a cross-process lock instead of burning duplicate prompts', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-lock-'));
+  const countFile = join(dir, 'prompt-count');
+  const env = {
+    ...process.env,
+    HOME: dir,
+    DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+    DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    DEVINPP_FAKE_PROMPT_COUNT_FILE: countFile,
+  };
+  const runProbe = () => new Promise<{ code: number | null; output: string }>((resolve) => {
+    const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'probe', '--yes'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+    child.on('close', (code) => resolve({ code, output }));
+  });
+  const results = await Promise.all([runProbe(), runProbe()]);
+  assert.deepEqual(results.map((r) => r.code), [0, 0], results.map((r) => r.output).join('\n'));
+  assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').filter(Boolean).length, 1);
 });
 
 test('probe treats wrong output as an error instead of availability', async () => {
@@ -509,7 +662,12 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   try {
     const deadline = Date.now() + 7000;
     while (!readQueue(queuePath).some((q) => q.id === 'q-due-test' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1, output);
+    const sent = readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent');
+    assert.equal(sent.length, 1, output);
+    assert.equal(sent[0].proof?.stopReason, 'end_turn');
+    assert.equal((sent[0].proof?.outputTokens ?? 0) > 0, true);
+    assert.equal(sent[0].proof?.model, 'swe-2-high');
+    assert.equal(sent[0].proof?.speed, 'standard');
     assert.equal(existsSync(promptFile), true, output);
   } finally {
     child.kill();

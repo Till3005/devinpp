@@ -11,11 +11,19 @@ export interface QueueItem {
   state: 'pending' | 'sent' | 'failed';
   createdAt: string;
   sentAt?: string;
+  failedAt?: string;
   error?: string;
   dueAt?: string;
   priority?: number;
   reason?: string;
   attempts?: number;
+  proof?: {
+    stopReason?: string;
+    outputTokens?: number;
+    totalTokens?: number;
+    model?: string;
+    speed?: string;
+  };
 }
 
 export function readQueue(path: string): QueueItem[] {

@@ -12,6 +12,16 @@ export interface CompactState {
   lastError?: string;
 }
 
+export function compactionTerminal(params: any) {
+  if (params?.success === true || params?.success === false) return true;
+  const status = String(params?.status ?? '').toLowerCase();
+  return ['completed', 'complete', 'succeeded', 'success', 'failed', 'cancelled', 'canceled', 'error'].includes(status);
+}
+
+export function compactionFailed(params: any) {
+  return params?.success === false || ['failed', 'cancelled', 'canceled', 'error'].includes(String(params?.status ?? '').toLowerCase());
+}
+
 export function compactStatePath(outPath: string) {
   return outPath.replace(/\.jsonl$/, '') + '.compact.json';
 }

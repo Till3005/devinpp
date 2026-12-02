@@ -475,8 +475,10 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
-      let probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '限流已解除' : '探针异常';
-      if (probe.state === 'limited') {
+      const probeStale = probe.freshness === 'stale';
+      let probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '探测可用' : '探针异常';
+      if (probeStale) probeText = probe.state === 'limited' ? '限流待重测' : probe.state === 'available' ? '探测需重测' : '探针需重测';
+      if (!probeStale && probe.state === 'limited') {
         const resetMs = Date.parse(probe.resetAt || probe.nextProbeAt || '');
         if (Number.isFinite(resetMs) && resetMs > now) {
           const totalSec = Math.max(0, Math.round((resetMs - now) / 1000));
@@ -485,8 +487,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           probeText += ' · ' + mm + ':' + ss;
         }
       }
-      const probeColor = probe.state === 'limited' ? '#d9a13c' : probe.state === 'error' ? '#d9a13c' : null;
-      strip.appendChild(stripChip(probeText, probeColor, probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')));
+      const probeColor = probeStale || probe.state === 'limited' || probe.state === 'error' ? '#d9a13c' : null;
+      const probeTitle = (probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')) + (probe.policy && probe.policy.model ? '\\nprobe 配置回读: ' + probe.policy.model + '/' + (probe.policy.speed || 'unknown') : '') + (probe.probesInSession ? '\\nprobe session 已探测 ' + probe.probesInSession + ' 次' : '');
+      strip.appendChild(stripChip(probeText, probeColor, probeTitle));
     }
     for (const item of mwItems.slice(0, 4)) {
       const el = stripChip(item.text, null, item.title || 'middleware status item');

@@ -22,10 +22,27 @@ function cooldownResetSeconds(data: Record<string, any>, at?: string) {
   return Math.max(1, Math.ceil((Date.parse(resetAt) - nowMs) / 1000));
 }
 
+function cooldownSignalText(value: any): string {
+  const parts: string[] = [];
+  const visit = (node: any) => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    for (const [key, child] of Object.entries(node)) {
+      if ((key === 'message' || key === 'code') && ['string', 'number'].includes(typeof child)) parts.push(String(child));
+      else visit(child);
+    }
+  };
+  visit(value);
+  return parts.join(' ').toLowerCase();
+}
+
 export function detectCooldown(events: NormalizedEvent[]): Alert[] {
   const alerts: Alert[] = [];
   for (const e of events) {
-    const text = JSON.stringify(e.data).toLowerCase();
+    const text = cooldownSignalText(e.data);
     if (text.includes('model_cooldown') || text.includes('free model rate limit') || text.includes('429')) {
       const resetSeconds = cooldownResetSeconds(e.data, e.at);
       alerts.push({

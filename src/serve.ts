@@ -17,8 +17,8 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
-import { notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
-import { probeBackoffAt, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
+import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
+import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
@@ -267,9 +267,9 @@ async function scanAutoContinuity() {
   const now = Date.now();
   const queuePath = join(ledgerDir, 'queue.json');
   const queueItems = readQueue(queuePath);
-  const probeSessionId = readProbeState(ledgerDir).sessionId;
+  const probeIds = probeSessionIds(readProbeState(ledgerDir));
   const candidates = current.locals
-    .filter((l: any) => l.id !== probeSessionId && /swe-2/i.test(l.model ?? '') && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
+    .filter((l: any) => !probeIds.has(l.id) && /swe-2/i.test(l.model ?? '') && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
     .sort((a: any, b: any) => (b.priority - a.priority) || ((b.last_activity_at ?? 0) - (a.last_activity_at ?? 0)));
   if (features.autoWatch) {
     const maxWatchers = Math.max(1, Number(process.env.DEVINPP_MAX_AUTO_WATCHERS ?? 3));
@@ -289,7 +289,7 @@ async function scanAutoContinuity() {
   if (!features.autoResume) return;
   const nowSec = Math.floor(now / 1000);
   for (const local of current.locals) {
-    if (local.id === probeSessionId || !/swe-2/i.test(local.model ?? '') || local.priority <= 0 || local.assessment?.status !== 'needs_rescue') continue;
+    if (probeIds.has(local.id) || !/swe-2/i.test(local.model ?? '') || local.priority <= 0 || local.assessment?.status !== 'needs_rescue') continue;
     const ageSec = local.last_node_at ? nowSec - local.last_node_at : 9999;
     if (ageSec < 120) continue;
     const existing = queueItems.filter((q) => q.sessionId === local.id).at(-1);
@@ -415,7 +415,7 @@ async function state() {
     }
     return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
   });
-  const visibleLocals = locals.filter((l) => l.id !== readProbeState(ledgerDir).sessionId);
+  const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
   if (activeFreeIds.length > 1) {
@@ -446,7 +446,7 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
 }
 
 
@@ -462,6 +462,10 @@ async function scanNotifications() {
       6 * 60 * 60 * 1000,
     );
   }
+  for (const candidate of lifecycleNotificationCandidates(current.queue ?? [], current.probe)) {
+    await notifyOnce(candidate.key, candidate.title, candidate.body, candidate.repeatMs, notificationStatePath());
+  }
+
   for (const risk of current.globalRisks) {
     const critical = risk.severity === 'critical';
     await notifyOnce(
@@ -519,7 +523,7 @@ function listExports() {
         ledger,
         valid: Boolean(raw.sessionId) && (messages > 0 || ledger > 0),
         restorable: false,
-        restoreBoundary: '官方 ACP 暂无 session import/fork API；备份用于审计、导出和人工重建，不伪装一键恢复。',
+        restoreBoundary: '官方 ACP 暂无 session import/fork API；备份用于检索、导出和人工重建，不提供一键恢复。',
       };
     } catch {
       return { file, path, valid: false, restorable: false, restoreBoundary: '备份文件不可解析' };
@@ -614,7 +618,7 @@ async function proofsReport() {
     items: buildProofs({
       usageSessions: usageReport().sessions,
       queue: readQueue(join(ledgerDir, 'queue.json')),
-      probe: readProbeState(ledgerDir),
+      probe: current.probe,
       policy: loadPolicy(),
       injectorState: current.injectorState,
       cloud: cloudSnapshot,
@@ -643,11 +647,11 @@ function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
   const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
-  const probeSessionId = readProbeState(ledgerDir).sessionId;
+  const probeIds = probeSessionIds(readProbeState(ledgerDir));
   for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
     const events = existsSync(path) ? readEvents(path) : [];
-    const internal = id === probeSessionId;
+    const internal = probeIds.has(id);
     sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
   }
   return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
@@ -1029,7 +1033,7 @@ export function serve() {
           publishSse('change', { kind: 'probe' });
           return json(res, { ok: true, probe });
         }
-        return json(res, { probe: readProbeState(ledgerDir) });
+        return json(res, { probe: decorateProbeState(readProbeState(ledgerDir)) });
       }
 
       if (url.pathname === '/api/events/stream') {

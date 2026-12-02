@@ -15,8 +15,8 @@ import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts
 import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { installService, restartService, serviceStatus, uninstallService } from './service.ts';
-import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
-import { readProbeState, runRateLimitProbe } from './probe.ts';
+import { compactStatePath, compactionFailed, compactionTerminal, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
+import { readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
@@ -171,15 +171,6 @@ async function loadSession(client: AcpClient, sessionId: string, sessionCwd: str
     }
     throw e;
   }
-}
-
-function compactionTerminal(params: any) {
-  const status = String(params?.status ?? '').toLowerCase();
-  return status !== 'started' && status !== 'in_progress' && status !== 'running';
-}
-
-function compactionFailed(params: any) {
-  return params?.success === false || String(params?.status ?? '').toLowerCase() === 'failed';
 }
 
 async function waitForCompaction(client: AcpClient, sessionId: string, timeoutMs = 60_000) {
@@ -450,11 +441,21 @@ async function main() {
       const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
-        await applyPolicy(client, sessionId, loaded, loadPolicy());
+        const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy());
         const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
         const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'queue dispatch');
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
-        updateQueueItem(queuePath, item.id, { state: 'sent', sentAt: new Date().toISOString() });
+        updateQueueItem(queuePath, item.id, {
+          state: 'sent',
+          sentAt: new Date().toISOString(),
+          proof: {
+            stopReason: String(res.stopReason ?? ''),
+            outputTokens: Number(res.usage?.outputTokens ?? 0),
+            totalTokens: Number(res.usage?.totalTokens ?? 0),
+            ...(appliedPolicy.model ? { model: appliedPolicy.model } : {}),
+            ...(appliedPolicy.speed ? { speed: appliedPolicy.speed } : {}),
+          },
+        });
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
@@ -462,7 +463,7 @@ async function main() {
           const resetAt = parseResetAtFromText(message);
           updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
         } else {
-          updateQueueItem(queuePath, item.id, { state: 'failed', error: message });
+          updateQueueItem(queuePath, item.id, { state: 'failed', failedAt: new Date().toISOString(), error: message });
         }
         throw e;
       } finally {
@@ -498,7 +499,7 @@ async function main() {
       if (prior.state) console.log(`last probe: ${prior.state} at ${prior.at ?? 'unknown'}${prior.resetAt ? ` resetAt=${prior.resetAt}` : ''}`);
       return;
     }
-    const probe = await runRateLimitProbe({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
+    const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
     console.log(`probe ${probe.state}: session=${probe.sessionId ?? 'unknown'}${probe.resetAt ? ` resetAt=${probe.resetAt}` : ''}${probe.error ? ` error=${probe.error}` : ''}`);
     return;
   }

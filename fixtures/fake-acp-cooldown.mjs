@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 const promptFile = process.env.DEVINPP_FAKE_PROMPT_FILE;
 const config = { model: 'swe-2-high', speed: 'standard' };
 let buffer = '';
@@ -28,8 +28,13 @@ process.stdin.on('data', (chunk) => {
     if (message.method === 'initialize') reply(message, { protocolVersion: 1 });
     else if (message.method === 'authenticate') reply(message, {});
     else if (message.method === 'session/new') {
-      reply(message, { sessionId: 'fake-probe', configOptions: configOptions() });
+      reply(message, { sessionId: process.env.DEVINPP_FAKE_NEW_SESSION_ID ?? 'fake-probe', configOptions: configOptions() });
     } else if (message.method === 'session/load') {
+      const failedLoads = (process.env.DEVINPP_FAKE_FAIL_LOAD_IDS ?? '').split(',').filter(Boolean);
+      if (failedLoads.includes(message.params.sessionId)) {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'session load failed' } });
+        continue;
+      }
       reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
       if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
         jsonrpc: '2.0',
@@ -45,7 +50,10 @@ process.stdin.on('data', (chunk) => {
     } else if (message.method === 'session/prompt') {
       const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
       if (promptFile) writeFileSync(promptFile, text);
-      if (process.env.DEVINPP_FAKE_LIMITED === '1') {
+      if (process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE) appendFileSync(process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE, 'x\n');
+      if (process.env.DEVINPP_FAKE_HANG_PROMPT === '1') {
+        // Leave the request unanswered to exercise probe deadlines.
+      } else if (process.env.DEVINPP_FAKE_LIMITED === '1') {
         send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
       } else {
         if (process.env.DEVINPP_FAKE_LIMITED === 'notify') setTimeout(() => send({
@@ -64,7 +72,7 @@ process.stdin.on('data', (chunk) => {
             update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.DEVINPP_FAKE_OUTPUT ?? 'OK' } },
           },
         });
-        reply(message, { stopReason: 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: 1 } });
+        reply(message, { stopReason: process.env.DEVINPP_FAKE_STOP_REASON ?? 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: Number(process.env.DEVINPP_FAKE_OUTPUT_TOKENS ?? 1) } });
       }
     } else if (message.id !== undefined) reply(message, {});
   }

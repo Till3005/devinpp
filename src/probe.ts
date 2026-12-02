@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
-import { connectAuthed } from './actions.ts';
+import { assertPromptCompleted, connectAuthed, withTimeout } from './actions.ts';
 import { applyPolicy, loadPolicy } from './policy.ts';
 import { detectCooldown } from './detectors.ts';
 import { parseResetAtFromText } from './reset-time.ts';
@@ -14,6 +15,37 @@ export interface ProbeState {
   error?: string;
   nextProbeAt?: string;
   proof?: string;
+  policy?: { model?: string; speed?: string };
+  probesInSession?: number;
+  retiredSessionIds?: string[];
+}
+
+export function probeAgeSeconds(state: ProbeState, nowMs = Date.now()) {
+  const atMs = Date.parse(state.at ?? '');
+  if (!Number.isFinite(atMs)) return null;
+  return Math.max(0, Math.floor((nowMs - atMs) / 1000));
+}
+
+export function probeFreshness(state: ProbeState, nowMs = Date.now()): 'fresh' | 'stale' | 'unknown' {
+  const atMs = Date.parse(state.at ?? '');
+  if (!state.state || !Number.isFinite(atMs)) return 'unknown';
+  if (state.state === 'available') return nowMs - atMs <= 60_000 ? 'fresh' : 'stale';
+  const horizonMs = Date.parse(state.nextProbeAt ?? state.resetAt ?? '');
+  if (Number.isFinite(horizonMs)) return nowMs <= horizonMs ? 'fresh' : 'stale';
+  return nowMs - atMs <= 60_000 ? 'fresh' : 'stale';
+}
+
+export function decorateProbeState(state: ProbeState, nowMs = Date.now()): ProbeState & { freshness: ReturnType<typeof probeFreshness>; ageSeconds: number | null } {
+  return { ...state, freshness: probeFreshness(state, nowMs), ageSeconds: probeAgeSeconds(state, nowMs) };
+}
+
+
+const PROBE_SESSION_MAX_TURNS = 20;
+const PROBE_CONTROL_TIMEOUT_MS = 15_000;
+function probePromptTimeoutMs() { return Number(process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS ?? 60_000); }
+
+export function probeSessionIds(state: ProbeState) {
+  return new Set([state.sessionId, ...(Array.isArray(state.retiredSessionIds) ? state.retiredSessionIds : [])].filter(Boolean) as string[]);
 }
 
 export function probeStatePath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.json'); }
@@ -47,7 +79,6 @@ function cooldownEvidence(payload: unknown) {
   return { resetSeconds: Number(alerts[0].evidence?.resetSeconds) || undefined };
 }
 
-
 export function recordDesktopRateLimit(ledgerDir: string, opts: { resetAt: string; evidence?: string }) {
   const prior = readProbeState(ledgerDir);
   const resetMs = Date.parse(opts.resetAt);
@@ -72,24 +103,42 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
   let prompting = false;
   let client: Awaited<ReturnType<typeof connectAuthed>> | null = null;
   let sessionId = prior.sessionId;
+  let probesBefore = Number(prior.probesInSession ?? 0);
+  const retiredSessionIds = Array.isArray(prior.retiredSessionIds) ? [...prior.retiredSessionIds] : [];
+  const persist = (state: ProbeState) => {
+    const fullState = { ...state, ...(retiredSessionIds.length ? { retiredSessionIds } : {}) };
+    writeProbeState(opts.ledgerDir, fullState);
+    return fullState;
+  };
   try {
     client = await connectAuthed({
       bin: opts.bin,
       onEvent: (_method, params) => { if (prompting) observed.push(params); },
     });
+    if (sessionId && probesBefore >= PROBE_SESSION_MAX_TURNS) {
+      retiredSessionIds.push(sessionId);
+      try { await withTimeout(client.closeSession(sessionId), PROBE_CONTROL_TIMEOUT_MS, 'probe session close timed out'); } catch {
+      }
+      sessionId = undefined;
+      probesBefore = 0;
+    }
     let loaded: any = null;
     if (sessionId) {
-      try { loaded = await client.sessionLoad(sessionId, opts.cwd); } catch { loaded = null; }
+      try { loaded = await withTimeout(client.sessionLoad(sessionId, opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session load timed out'); } catch { loaded = null; }
     }
     if (!loaded) {
-      loaded = await client.sessionNew(opts.cwd);
+      if (sessionId && !retiredSessionIds.includes(sessionId)) retiredSessionIds.push(sessionId);
+      loaded = await withTimeout(client.sessionNew(opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session creation timed out');
       sessionId = String((loaded as any).sessionId ?? (loaded as any).id);
     }
     if (!sessionId) throw new Error('probe session id missing');
-    await applyPolicy(client, sessionId, loaded, loadPolicy(), () => {});
+    const appliedPolicy = await withTimeout(applyPolicy(client, sessionId, loaded, loadPolicy(), () => {}), PROBE_CONTROL_TIMEOUT_MS, 'probe policy application timed out');
+    const policyEvidence = { ...(appliedPolicy.model ? { model: appliedPolicy.model } : {}), ...(appliedPolicy.speed ? { speed: appliedPolicy.speed } : {}) };
+    const probesInSession = probesBefore + 1;
     try {
       prompting = true;
-      await client.prompt(sessionId, 'Reply with exactly: OK');
+      const res = await withTimeout(client.prompt(sessionId, 'Reply with exactly: OK'), probePromptTimeoutMs(), 'probe prompt timed out');
+      assertPromptCompleted(res, 'rate-limit probe');
       await new Promise((resolve) => setTimeout(resolve, 500));
       const cooldown = observed.map(cooldownEvidence).find(Boolean);
       const output = observed.map((params: any) => {
@@ -97,31 +146,72 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
         return update.sessionUpdate === 'agent_message_chunk' ? String(update.content?.text ?? '') : '';
       }).join('').trim();
       const state: ProbeState = cooldown
-        ? withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'limited', error: 'model cooldown or rate limit observed during probe', ...(cooldown.resetSeconds ? { resetAt: new Date(Date.now() + cooldown.resetSeconds * 1000).toISOString() } : {}) })
+        ? withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'limited', error: 'model cooldown or rate limit observed during probe', policy: policyEvidence, probesInSession, ...(cooldown.resetSeconds ? { resetAt: new Date(Date.now() + cooldown.resetSeconds * 1000).toISOString() } : {}) })
         : output === 'OK'
-          ? { sessionId, at: new Date().toISOString(), state: 'available', proof: 'exact-output-ok' }
-          : withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: `probe output mismatch: expected exact OK, got ${JSON.stringify(output || '(no output)')}` }, 5 * 60_000);
-      writeProbeState(opts.ledgerDir, state);
-      return state;
+          ? { sessionId, at: new Date().toISOString(), state: 'available', proof: 'exact-output-ok', policy: policyEvidence, probesInSession }
+          : withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: `probe output mismatch: expected exact OK, got ${JSON.stringify(output || '(no output)')}`, policy: policyEvidence, probesInSession }, 5 * 60_000);
+      return persist(state);
     } catch (e) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
       const error = e instanceof Error ? e.message : String(e);
-      const limited = /cooldown|rate limit|429|model_cooldown/i.test(error);
-      const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: limited ? 'limited' : 'error', error, ...(limited ? { resetAt: cooldownResetAt(error) } : {}) }, limited ? 10 * 60_000 : 5 * 60_000);
-      writeProbeState(opts.ledgerDir, state);
-      return state;
+      const cooldown = observed.map(cooldownEvidence).find(Boolean);
+      const limited = Boolean(cooldown) || /cooldown|rate limit|429|model_cooldown/i.test(error);
+      const resetAt = cooldown?.resetSeconds ? new Date(Date.now() + cooldown.resetSeconds * 1000).toISOString() : limited ? cooldownResetAt(error) : undefined;
+      const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: limited ? 'limited' : 'error', error, policy: policyEvidence, probesInSession, ...(resetAt ? { resetAt } : {}) }, limited ? 10 * 60_000 : 5 * 60_000);
+      return persist(state);
     }
   } catch (e) {
     const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: e instanceof Error ? e.message : String(e) }, 5 * 60_000);
-    writeProbeState(opts.ledgerDir, state);
-    return state;
+    return persist(state);
   } finally {
     client?.dispose();
+  }
+}
+
+
+async function acquireProbeLock(ledgerDir: string) {
+  mkdirSync(ledgerDir, { recursive: true });
+  const db = new DatabaseSync(join(ledgerDir, 'rate-limit-probe-lock.sqlite'));
+  let acquired = false;
+  try {
+    for (let attempt = 0; attempt < 1200; attempt += 1) {
+      try {
+        db.exec('BEGIN IMMEDIATE');
+        acquired = true;
+        break;
+      } catch (e) {
+        if (!/database is locked/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    if (!acquired) throw new Error('timed out waiting for rate-limit probe lock');
+    return () => {
+      try {
+        db.exec('ROLLBACK');
+      } finally {
+        db.close();
+      }
+    };
+  } catch (e) {
+    try { db.close(); } catch {
+    }
+    throw e;
   }
 }
 
 let probeInFlight: Promise<ProbeState> | null = null;
 export function runRateLimitProbeExclusive(opts: { ledgerDir: string; cwd: string; bin?: string }): Promise<ProbeState> {
   if (probeInFlight) return probeInFlight;
-  probeInFlight = runRateLimitProbe(opts).finally(() => { probeInFlight = null; });
+  probeInFlight = (async () => {
+    const waitStartedAt = Date.now();
+    const release = await acquireProbeLock(opts.ledgerDir);
+    try {
+      const current = readProbeState(opts.ledgerDir);
+      if (current.at && Date.parse(current.at) >= waitStartedAt) return current;
+      return await runRateLimitProbe(opts);
+    } finally {
+      release();
+    }
+  })().finally(() => { probeInFlight = null; });
   return probeInFlight;
 }
