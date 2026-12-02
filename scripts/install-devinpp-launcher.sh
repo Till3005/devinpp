@@ -25,11 +25,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-cat > "$APP/Contents/MacOS/Devin++" <<'LAUNCHER'
-#!/bin/sh
-PORT="${DEVINPP_CDP_PORT:-9222}"
-exec /Applications/Devin.app/Contents/MacOS/Devin "--remote-debugging-port=$PORT" "$@"
-LAUNCHER
+clang -O2 -Wall -Wextra -o "$APP/Contents/MacOS/Devin++" "$ROOT/scripts/devinpp-launcher.c"
 chmod +x "$APP/Contents/MacOS/Devin++"
+codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
 printf '%s\n' "$APP"

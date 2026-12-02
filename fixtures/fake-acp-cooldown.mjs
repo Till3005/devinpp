@@ -14,6 +14,8 @@ function reply(message, result) {
   send({ jsonrpc: '2.0', id: message.id, result });
 }
 
+process.stdin.on('end', () => process.exit(0));
+
 process.stdin.on('data', (chunk) => {
   buffer += chunk.toString();
   let index;

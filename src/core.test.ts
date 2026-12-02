@@ -24,6 +24,14 @@ import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
+function killPidFile(path: string) {
+  try {
+    const pid = Number(readFileSync(path, 'utf8').trim());
+    if (Number.isInteger(pid) && pid > 0) process.kill(pid, 'SIGTERM');
+  } catch {
+  }
+}
+
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
   const usage = events.filter((e) => e.type === 'usage').map(usageFrom).at(-1);
@@ -662,6 +670,7 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
     assert.equal(existsSync(join(ledgerDir, 'auto-session.watch.pid')) || output.includes('auto-watch armed for auto-session'), true, output);
   } finally {
     child.kill();
+    killPidFile(join(ledgerDir, 'auto-session.watch.pid'));
   }
 });
 
