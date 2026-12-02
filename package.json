@@ -2,6 +2,14 @@
   "name": "devinpp",
   "version": "0.1.0",
   "private": true,
+  "description": "Local cost control, observability, and continuity for Devin Desktop and Devin CLI",
+  "keywords": [
+    "devin",
+    "agent",
+    "cost-control",
+    "observability",
+    "macos"
+  ],
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -32,6 +40,7 @@
     "design/devinpp-logo.svg",
     "design/devinpp-mark-white.png",
     "README.md",
+    "README.zh-CN.md",
     "install.sh",
     "uninstall.sh",
     "package-lock.json",
@@ -39,5 +48,11 @@
     "docs",
     "examples"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Till3005/devinpp.git"
+  },
+  "bugs": "https://github.com/Till3005/devinpp/issues",
+  "homepage": "https://github.com/Till3005/devinpp#readme"
 }
