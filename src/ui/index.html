@@ -300,8 +300,6 @@
   .mini-btn.danger { color: var(--red); border-color: var(--line); background: transparent; }
   .lane-empty { color: var(--faint); font-size: 12px; padding: 18px 6px; text-align: center; }
 
-
-
   .toast {
     position:fixed;right:18px;bottom:18px;z-index:30;max-width:360px;padding:9px 12px;border-radius:8px;
     background:rgba(37,37,37,.96);border:1px solid var(--line-strong);box-shadow:var(--shadow-overlay);
@@ -356,7 +354,6 @@
   input:hover { border-color: var(--line-strong) !important; }
   input:focus { border-color: rgba(122,167,201,.45) !important; background: rgba(255,255,255,.04) !important; }
   input::placeholder { color: var(--faint); }
-
 
   .side-search { padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
   .side-search input {
@@ -617,6 +614,7 @@
   .probe-strip.available .probe-dot { background:var(--green); }
   .probe-strip.limited .probe-dot { background:var(--amber); }
   .probe-strip.error .probe-dot { background:var(--red); }
+  .probe-strip.stale .probe-dot { background:rgba(255,255,255,.34); }
   .risk-banner { margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.022);border:1px solid rgba(245,59,58,.12);color:rgba(255,255,255,.78);font-size:12px;line-height:18px; }
   .empty-state { min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px dashed rgba(255,255,255,.09);border-radius:14px;color:var(--dim); }
   .empty-state b { font-size:14px; }
@@ -949,7 +947,7 @@ async function renderDetail() {
       <div class="stat"><div class="k">压缩后完成轮</div><div class="v">${s.usage?.context?.postCompactionCompleteTurns ?? '–'}</div></div>
     </div>
     ${unfinished ? `<div class="banner">最后一条有效消息是用户输入，回合没有 assistant 完成记录。可先接管 watch 止损；恢复会消耗模型调用，命令在右侧可复制。</div>` : ''}
-    ${cool ? `<div class="banner">检测到模型冷却 — CLI 已支持 --auto-queue 自动恢复；Web 一键恢复在下一迭代</div>` : ''}
+    ${cool ? `<div class="banner">检测到模型冷却 — 可排队恢复；daemon 会先探针，再按优先级续跑</div>` : ''}
     <div class="panels">
       <div class="timeline">
         <h3>事件时间线 (append-only ledger)</h3>
@@ -991,7 +989,7 @@ async function renderDetail() {
           <button class="btn" onclick="steerSession()">转向/发送</button>
         </div>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
-          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
+          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}" title="${esc(q.error || q.text || '')}">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${queueItemDetails(q) ? ' · ' + esc(queueItemDetails(q)) : ''}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
         <h3 style="margin-top:14px">书签</h3>
@@ -1272,6 +1270,26 @@ function relTime(ts) {
   return Math.floor(sec / 86400) + 'd 前';
 }
 
+function futureTime(iso) {
+  const ms = Date.parse(iso || '');
+  if (!Number.isFinite(ms)) return null;
+  const sec = Math.ceil((ms - Date.now()) / 1000);
+  if (sec <= 0) return '已到期';
+  if (sec < 60) return `等待 ${sec}s`;
+  if (sec < 3600) return `等待 ${Math.ceil(sec / 60)}m`;
+  return `等待 ${Math.floor(sec / 3600)}h${Math.ceil((sec % 3600) / 60)}m`;
+}
+
+function queueItemDetails(q) {
+  const bits = [];
+  if (q.state === 'pending' && q.dueAt) bits.push(futureTime(q.dueAt));
+  if (q.attempts) bits.push(`尝试 ${q.attempts}`);
+  if (q.proof?.stopReason) bits.push(q.proof.stopReason);
+  if (q.proof?.outputTokens) bits.push(`out ${fmt(q.proof.outputTokens)}`);
+  if (q.proof?.model) bits.push(`${q.proof.model}/${q.proof.speed || 'unknown'}`);
+  return bits.filter(Boolean).join(' · ');
+}
+
 function renderBoard() {
   const lanes = [
     ['rescue', '要救', 'var(--amber)'],
@@ -1292,13 +1310,19 @@ function renderBoard() {
   const avgTps = tpsWeight ? Math.round(allItems.reduce((n, item) => n + ((item.live?.usage?.avgTps || 0) * (item.live?.usage?.output || 0)), 0) / tpsWeight) : null;
   const kpi = (label, value, sub, tone = '') => `<div class="board-kpi ${tone}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
   const p = state.probe || {};
+  const probeStale = p.freshness === 'stale';
   const probeText = p.state === 'limited'
-    ? `限流中 · ${p.resetAt ? '预计 ' + new Date(p.resetAt).toLocaleTimeString() + ' 重置' : '重置时间未知'}`
+    ? probeStale
+      ? '限流证据已到 reset · 等待重新探测'
+      : `限流中 · ${p.resetAt ? '预计 ' + new Date(p.resetAt).toLocaleTimeString() + ' 重置' : '重置时间未知'}`
     : p.state === 'available'
-      ? `可用 · ${p.at ? new Date(p.at).toLocaleTimeString() + ' 验证' : '刚刚验证'}`
+      ? probeStale
+        ? `上次可用 ${p.at ? new Date(p.at).toLocaleTimeString() : '未知时间'} · 需重测`
+        : `可用 · ${p.at ? new Date(p.at).toLocaleTimeString() + ' 验证' : '刚刚验证'}`
       : p.state === 'error'
-        ? `探针异常 · ${p.error || '未知错误'}`
+        ? `探针异常 · ${p.error || '未知错误'}${probeStale ? ' · 需重测' : ''}`
         : '尚未探测 · 到期救援会自动探测';
+  const probeClass = probeStale ? 'stale' : (p.state || 'idle');
   $('#content').innerHTML = `
     <div class="board-wrap">
       <header class="board-hero">
@@ -1317,7 +1341,7 @@ function renderBoard() {
         ${kpi('观察中', watchingCount, 'devin++ watcher 已接管')}
         ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '真实完成回合吞吐')}
       </div>
-      <div class="probe-strip ${p.state || 'idle'}">
+      <div class="probe-strip ${probeClass}">
         <span class="probe-dot"></span><span>${esc(probeText)}</span>
       </div>
       ${(state.globalRisks || []).map((r) => `<div class="risk-banner" title="${esc((r.evidence || []).join('\n'))}">${esc(r.message)}</div>`).join('')}
@@ -1386,7 +1410,6 @@ function renderSessionsHome() {
   if (selected) renderDetail();
   else renderBoard();
 }
-
 
 function renderUsageChart(dayEntries) {
   if (!dayEntries.length) return '';
@@ -1833,7 +1856,6 @@ async function renderPlugins() {
       <div class="plugin-note">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
     </div>`;
 }
-
 
 window.showToast = (text) => {
   let el = $('.toast');

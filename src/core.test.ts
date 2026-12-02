@@ -20,9 +20,10 @@ import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
-import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
+import { probeBackoffAt, probeFreshness, runRateLimitProbe } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
+import { compactionFailed, compactionTerminal } from './context-guard.ts';
 
 function killPidFile(path: string) {
   try {
@@ -62,7 +63,6 @@ test('agent stopped dimensions expose cached input tokens', () => {
   assert.equal(stop.cachedInputTokens, 123);
 });
 
-
 test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /接管/);
   assert.match(HUD_PAYLOAD, /确认中断/);
@@ -91,7 +91,6 @@ test('forced close uses the protocol force metadata without inventing load param
   ]);
 });
 
-
 test('local session state model separates active uncertainty from rescue need', () => {
   const active = assessLocalSession({ lastRole: 'user', lastNodeAt: 970, nowSec: 1000, watching: false, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
   assert.equal(active.status, 'possibly_active');
@@ -117,7 +116,6 @@ test('local session state model treats alerts as observed rescue evidence and co
   assert.equal(risk.status, 'at_risk');
   assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
 });
-
 
 test('cost guard enforce rewrites unsafe or missing model config before prompting', async () => {
   const writes: Array<[string, string, string]> = [];
@@ -167,7 +165,6 @@ test('cost guard warn detects but does not mutate unsafe config', async () => {
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /paid-model/);
 });
-
 
 test('usage aggregation sums only unique observed stopped turns', () => {
   const stop = (at: string) => ({
@@ -260,7 +257,6 @@ test('hud payload stays syntactically valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
 });
 
-
 test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
   const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { message: 'Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).' } }]);
   assert.equal(alerts[0].evidence.resetSeconds, 274);
@@ -325,7 +321,6 @@ test('middleware can be disabled persistently without deleting the module', asyn
   assert.equal(result.text, 'original');
 });
 
-
 test('bookmarks are durable and removable without touching sessions', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-bookmarks-'));
   const path = join(dir, 'bookmarks.json');
@@ -384,8 +379,8 @@ test('probe records binary startup failure instead of throwing away state', asyn
 test('proof matrix requires behavior evidence rather than configuration presence', () => {
   const proofs = buildProofs({
     usageSessions: [{ id: 's', avgTps: 10, incompleteCoverage: false, context: { compactionCompleted: 1, postCompactionCompleteTurns: 1, postCompactionOutputTokens: 120 } }],
-    queue: [{ id: 'q1', state: 'sent' }],
-    probe: { state: 'available', proof: 'exact-output-ok', at: new Date().toISOString() },
+    queue: [{ id: 'q1', state: 'sent', proof: { stopReason: 'end_turn', outputTokens: 42, model: 'swe-2-high', speed: 'standard' } }],
+    probe: { state: 'available', proof: 'exact-output-ok', at: new Date().toISOString(), policy: { model: 'swe-2-high', speed: 'standard' } },
     policy: { masterSwitch: true, mode: 'enforce', allowedModels: ['swe-2-high'] },
     injectorState: 'live',
     cloud: { at: new Date().toISOString(), quota: { weekly_percentage: 10 }, sessions: [{}] },
@@ -403,11 +398,33 @@ test('proof matrix requires behavior evidence rather than configuration presence
   assert.equal(weak.find((p) => p.id === 'desktop-injection')?.status, 'unknown');
 });
 
+test('probe freshness is point-in-time evidence rather than a permanent availability claim', () => {
+  const now = Date.parse('2026-01-01T00:10:00.000Z');
+  assert.equal(probeFreshness({ state: 'available', at: '2026-01-01T00:09:30.000Z' }, now), 'fresh');
+  assert.equal(probeFreshness({ state: 'available', at: '2026-01-01T00:08:59.000Z' }, now), 'stale');
+  assert.equal(probeFreshness({ state: 'limited', at: '2026-01-01T00:09:00.000Z', nextProbeAt: '2026-01-01T00:10:30.000Z' }, now), 'fresh');
+  assert.equal(probeFreshness({ state: 'limited', at: '2026-01-01T00:08:00.000Z', nextProbeAt: '2026-01-01T00:09:30.000Z' }, now), 'stale');
+  assert.equal(probeFreshness({}, now), 'unknown');
+});
+
+test('compaction completion requires an explicit terminal result', () => {
+  assert.equal(compactionTerminal({ status: 'started' }), false);
+  assert.equal(compactionTerminal({ status: 'in_progress' }), false);
+  assert.equal(compactionTerminal({ status: 'mystery' }), false);
+  assert.equal(compactionTerminal({ status: 'completed' }), true);
+  assert.equal(compactionTerminal({ success: true }), true);
+  assert.equal(compactionFailed({ status: 'failed' }), true);
+  assert.equal(compactionFailed({ status: 'completed' }), false);
+});
+
 test('probe only reports available after exact OK output', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-exact-'));
   const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
   assert.equal(probe.state, 'available');
   assert.equal(probe.proof, 'exact-output-ok');
+  assert.equal(probe.policy?.model, 'swe-2-high');
+  assert.equal(probe.policy?.speed, 'standard');
+  assert.equal(probe.probesInSession, 1);
 });
 
 test('probe treats wrong output as an error instead of availability', async () => {
@@ -509,7 +526,12 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   try {
     const deadline = Date.now() + 7000;
     while (!readQueue(queuePath).some((q) => q.id === 'q-due-test' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1, output);
+    const sent = readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent');
+    assert.equal(sent.length, 1, output);
+    assert.equal(sent[0].proof?.stopReason, 'end_turn');
+    assert.equal((sent[0].proof?.outputTokens ?? 0) > 0, true);
+    assert.equal(sent[0].proof?.model, 'swe-2-high');
+    assert.equal(sent[0].proof?.speed, 'standard');
     assert.equal(existsSync(promptFile), true, output);
   } finally {
     child.kill();

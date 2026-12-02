@@ -16,6 +16,13 @@ export interface QueueItem {
   priority?: number;
   reason?: string;
   attempts?: number;
+  proof?: {
+    stopReason?: string;
+    outputTokens?: number;
+    totalTokens?: number;
+    model?: string;
+    speed?: string;
+  };
 }
 
 export function readQueue(path: string): QueueItem[] {

@@ -56,12 +56,19 @@ export function buildProofs(input: {
   });
 
   const sent = input.queue.filter((q) => q.state === 'sent');
+  const provenSent = sent.filter((q) => q.proof?.stopReason === 'end_turn' && Number(q.proof?.outputTokens) > 0);
   items.push({
     id: 'queue-dispatch',
     title: '持久队列/救援派发',
-    status: sent.length ? 'pass' : input.queue.some((q) => q.state === 'failed') ? 'fail' : 'unknown',
-    evidence: sent.length ? `已有 ${sent.length} 条队列项真实派发完成；最近 ${sent.at(-1)?.id}` : input.queue.length ? '队列存在但尚无成功派发' : '暂无队列项',
-    boundary: '通过标准：到期后真实 prompt 完成 end_turn 且有 output tokens；不是只标记已发送。',
+    status: provenSent.length ? 'pass' : sent.length ? 'warn' : input.queue.some((q) => q.state === 'failed') ? 'fail' : 'unknown',
+    evidence: provenSent.length
+      ? `${provenSent.length}/${sent.length} 条队列项有 end_turn/output 证据；最近 ${provenSent.at(-1)?.id} 输出 ${provenSent.at(-1)?.proof?.outputTokens} tokens`
+      : sent.length
+        ? `${sent.length} 条队列项标记 sent，但缺少 end_turn/output 证据`
+        : input.queue.length
+          ? '队列存在但尚无成功派发'
+          : '暂无队列项',
+    boundary: '通过标准：到期后真实 prompt 完成 end_turn、有 output tokens，并把证明写回队列项；不是只标记已发送。',
   });
 
   const probeState = input.probe?.state;
@@ -76,14 +83,19 @@ export function buildProofs(input: {
   });
 
   const policyOn = input.policy?.masterSwitch && input.policy?.mode === 'enforce';
+  const probeModel = input.probe?.policy?.model;
+  const probeSpeed = input.probe?.policy?.speed;
+  const probePolicyVerified = input.probe?.proof === 'exact-output-ok'
+    && Boolean(probeModel && Array.isArray(input.policy?.allowedModels) && input.policy.allowedModels.includes(probeModel))
+    && (!input.policy?.requireStandardSpeed || probeSpeed === 'standard');
   items.push({
     id: 'cost-guard',
     title: '成本控制 enforce',
-    status: policyOn && input.probe?.proof === 'exact-output-ok' ? 'pass' : policyOn ? 'warn' : input.policy?.mode === 'warn' ? 'warn' : 'fail',
+    status: policyOn && probePolicyVerified ? 'pass' : policyOn ? 'warn' : input.policy?.mode === 'warn' ? 'warn' : 'fail',
     evidence: policyOn
-      ? `enforce · 允许模型 ${Array.isArray(input.policy?.allowedModels) ? input.policy.allowedModels.join(',') : '?'}${input.probe?.proof === 'exact-output-ok' ? ' · probe 链路已行为验证' : ' · 等待 probe 链路行为验证'}`
+      ? `enforce · 允许模型 ${Array.isArray(input.policy?.allowedModels) ? input.policy.allowedModels.join(',') : '?'}${probePolicyVerified ? ` · probe 实测 ${probeModel}/${probeSpeed ?? 'unknown'}` : ' · 等待 probe 回读模型/速度证据'}`
       : `当前 mode=${input.policy?.mode ?? 'unknown'}`,
-    boundary: '行为证明来自 probe/queue 发送前 applyPolicy 并回读配置；手动 Desktop 修改仍只能警告。',
+    boundary: '行为证明要求 probe 精确输出 OK，且 probe 状态记录 applyPolicy 回读到的允许模型和 standard speed；手动 Desktop 修改仍只能警告。',
   });
 
   items.push({

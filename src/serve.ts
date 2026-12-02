@@ -18,7 +18,7 @@ import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
-import { probeBackoffAt, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
+import { decorateProbeState, probeBackoffAt, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
@@ -446,7 +446,7 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
 }
 
 
@@ -614,7 +614,7 @@ async function proofsReport() {
     items: buildProofs({
       usageSessions: usageReport().sessions,
       queue: readQueue(join(ledgerDir, 'queue.json')),
-      probe: readProbeState(ledgerDir),
+      probe: current.probe,
       policy: loadPolicy(),
       injectorState: current.injectorState,
       cloud: cloudSnapshot,
@@ -1029,7 +1029,7 @@ export function serve() {
           publishSse('change', { kind: 'probe' });
           return json(res, { ok: true, probe });
         }
-        return json(res, { probe: readProbeState(ledgerDir) });
+        return json(res, { probe: decorateProbeState(readProbeState(ledgerDir)) });
       }
 
       if (url.pathname === '/api/events/stream') {
