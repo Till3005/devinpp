@@ -13,6 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { addQueueItem, readQueue, writeQueue } from './actions.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -214,28 +215,82 @@ test('middleware can be disabled persistently without deleting the module', asyn
 });
 
 
-test('auto-rescue observes cooldown over ACP and sends recovery after reset', { timeout: 10_000 }, async () => {
+test('rescue queue is idempotent for the same pending session prompt', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-'));
+  const path = join(dir, 'queue.json');
+  const first = addQueueItem(path, 's1', 'continue');
+  const second = addQueueItem(path, 's1', 'continue');
+  assert.equal(second.id, first.id);
+  assert.equal(readQueue(path).length, 1);
+});
+
+test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-rescue-'));
   const promptFile = join(dir, 'prompt.txt');
   const out = join(dir, 'ledger.jsonl');
+  const queuePath = join(dir, 'queue.json');
   const child = spawn(process.execPath, [
     join(process.cwd(), 'src/cli.ts'),
     'watch',
     'fake-session',
     `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`,
     `--out=${out}`,
+    `--queue=${queuePath}`,
     '--auto-rescue',
   ], { env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 9000;
+    const deadline = Date.now() + 4000;
+    while (!existsSync(queuePath) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(existsSync(queuePath), true, output);
+    assert.match(output, /auto-rescue queued durably/);
+    const queue = readQueue(queuePath);
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].state, 'pending');
+    assert.ok(queue[0].dueAt);
+    assert.equal(existsSync(promptFile), false);
+  } finally {
+    child.kill();
+  }
+});
+
+test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-daemon-rescue-'));
+  const ledgerDir = join(dir, 'ledger');
+  const promptFile = join(dir, 'prompt.txt');
+  const queuePath = join(ledgerDir, 'queue.json');
+  writeQueue(queuePath, [{
+    id: 'q-due-test',
+    sessionId: 'fake-session',
+    text: 'Continue the previous task',
+    state: 'pending' as const,
+    createdAt: new Date().toISOString(),
+    dueAt: new Date(Date.now() + 100).toISOString(),
+  }]);
+  const port = String(4300 + Math.floor(Math.random() * 400));
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '200',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 7000;
     while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(existsSync(promptFile), true, output);
-    assert.match(output, /auto-rescue armed/);
-    assert.match(output, /auto-rescue sent: stop=end_turn/);
-    assert.match(readFileSync(promptFile, 'utf8'), /Continue the previous task/);
+    assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1);
   } finally {
     child.kill();
   }

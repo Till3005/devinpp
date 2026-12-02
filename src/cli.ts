@@ -5,13 +5,14 @@ import { existsSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
-import { addQueueItem, connectAuthed, readQueue, recoveryPrompt, withTimeout, writeQueue } from './actions.ts';
+import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
 import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
 import { MiddlewareHost } from './middleware.ts';
+import { installService, serviceStatus, uninstallService } from './service.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -42,6 +43,7 @@ usage:
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
   devinpp serve
+  devinpp service install|uninstall|status
   devinpp tui [--once] [--port=3426]
   devinpp desktop
   devinpp install-launcher
@@ -113,6 +115,26 @@ async function main() {
   await middleware.load();
 
   if (cmd === 'serve') return serve();
+
+  if (cmd === 'service') {
+    const sub = args[1];
+    if (sub === 'install') {
+      const installed = installService();
+      console.log(`installed ${installed.label}: ${installed.path}`);
+      return;
+    }
+    if (sub === 'uninstall') {
+      const removed = uninstallService();
+      console.log(`uninstalled ${removed.label}: ${removed.path}`);
+      return;
+    }
+    if (sub === 'status') {
+      const status = serviceStatus();
+      console.log(`${status.label}: installed=${status.installed} running=${status.running} path=${status.path}`);
+      return;
+    }
+    throw new Error('usage: service install|uninstall|status');
+  }
 
   if (cmd === 'desktop') {
     const inst = await launchDesktop(Number(flag('port') ?? 9222));
@@ -252,10 +274,13 @@ async function main() {
     if (sub === 'dispatch') {
       const sessionId = args[2];
       if (!sessionId) throw new Error('usage: queue dispatch <sessionId> [--yes]');
-      const items = readQueue(queuePath);
-      const item = items.find((q) => q.sessionId === sessionId && q.state === 'pending');
+      const item = readQueue(queuePath).find((q) => q.sessionId === sessionId && q.state === 'pending');
       if (!item) {
         console.log('no pending queue item');
+        return;
+      }
+      if (!queueItemDue(item)) {
+        console.log(`queue item ${item.id} is not due until ${item.dueAt}; refusing to spend a rescue prompt before the cooldown reset`);
         return;
       }
       if (!args.includes('--yes')) {
@@ -271,14 +296,10 @@ async function main() {
         const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
         const res = await client.prompt(sessionId, promptInput.text);
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
-        item.state = 'sent';
-        item.sentAt = new Date().toISOString();
-        writeQueue(queuePath, items);
+        updateQueueItem(queuePath, item.id, { state: 'sent', sentAt: new Date().toISOString() });
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
       } catch (e) {
-        item.state = 'failed';
-        item.error = e instanceof Error ? e.message : String(e);
-        writeQueue(queuePath, items);
+        updateQueueItem(queuePath, item.id, { state: 'failed', error: e instanceof Error ? e.message : String(e) });
         throw e;
       } finally {
         client.dispose();
@@ -383,22 +404,9 @@ async function main() {
             if (!Number.isFinite(resetSeconds) || resetSeconds <= 0) {
               console.log('auto-rescue unavailable: cooldown reset time unknown; use --auto-queue or dispatch manually');
             } else {
-              const delayMs = Math.max(5_000, Math.min(resetSeconds * 1000, 2_147_000_000));
-              const promptText = recoveryPrompt(alert.message);
-              console.log(`auto-rescue armed in ${Math.ceil(delayMs / 60000)}m using this watcher-owned ACP session`);
-              setTimeout(() => {
-                void (async () => {
-                  try {
-                    await applyPolicy(client, sessionId, {}, loadPolicy());
-                    const promptInput = await middleware.beforePrompt({ sessionId, text: promptText, reason: alert.message }, 'auto-rescue');
-                    const res = await client.prompt(sessionId, promptInput.text);
-                    middleware.emitResponse(res, sessionId, 'auto-rescue');
-                    console.log(`auto-rescue sent: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
-                  } catch (e) {
-                    console.log(`auto-rescue failed: ${e instanceof Error ? e.message : String(e)}`);
-                  }
-                })();
-              }, delayMs);
+              const dueAt = new Date(Date.now() + resetSeconds * 1000).toISOString();
+              const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message), dueAt);
+              console.log(`auto-rescue queued durably as ${item.id}; daemon dispatches after reset at ${dueAt}`);
             }
           } else if (args.includes('--auto-queue')) {
             const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message));

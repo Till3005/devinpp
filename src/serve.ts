@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openS
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, connectAuthed, readQueue, recoveryPrompt } from './actions.ts';
+import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt } from './actions.ts';
 import { readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -18,7 +18,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
-const ledgerDir = join(repoRoot, '.devinpp');
+const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? join(repoRoot, '.devinpp');
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
@@ -117,6 +117,52 @@ function liveWatcherPid(id: string): number | null {
   try { unlinkSync(path); } catch {
   }
   return null;
+}
+
+function dispatchPidPath(id: string) {
+  return join(ledgerDir, `${id}.dispatch.pid`);
+}
+
+function liveDispatchPid(id: string): number | null {
+  const child = dispatches.get(id);
+  if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
+  const path = dispatchPidPath(id);
+  if (!existsSync(path)) return null;
+  const pid = Number(readFileSync(path, 'utf8').trim());
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    process.kill(pid, 0);
+    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    if (command.includes('cli.ts') && command.includes('queue') && command.includes('dispatch') && command.includes(id)) return pid;
+  } catch {
+  }
+  try { unlinkSync(path); } catch {
+  }
+  return null;
+}
+
+function startQueueDispatch(id: string, queuePath: string) {
+  const item = readQueue(queuePath).find((q) => q.sessionId === id && q.state === 'pending');
+  if (!item) throw new Error('no pending queue item');
+  if (!queueItemDue(item)) throw new Error(`queue item is not due until ${item.dueAt}`);
+  const running = liveDispatchPid(id);
+  if (running) return { already: true, item, pid: running };
+  const logPath = join(ledgerDir, `${id}.dispatch.log`);
+  const logFd = openSync(logPath, 'w');
+  const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
+  closeSync(logFd);
+  if (child.pid) writeFileSync(dispatchPidPath(id), String(child.pid));
+  child.on('exit', () => {
+    dispatches.delete(id);
+    try {
+      if (Number(readFileSync(dispatchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(dispatchPidPath(id));
+    } catch {
+    }
+  });
+  child.unref();
+  dispatches.set(id, child);
+  publishSse('change', { kind: 'queue-dispatch' });
+  return { already: false, item, pid: child.pid };
 }
 
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
@@ -491,8 +537,8 @@ export function serve() {
           const patch = JSON.parse(body || '{}');
           if (!patch.sessionId) return json(res, { error: 'missing sessionId' }, 400);
           const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')));
-          publishSse('change', { kind: 'queue' });
-        return json(res, { ok: true, item });
+            publishSse('change', { kind: 'queue' });
+          return json(res, { ok: true, item });
         }
         return json(res, { items: readQueue(queuePath) });
       }
@@ -504,19 +550,13 @@ export function serve() {
         const id = String(patch.sessionId ?? '');
         if (!id) return json(res, { error: 'missing sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
-        const item = readQueue(queuePath).find((q) => q.sessionId === id && q.state === 'pending');
-        if (!item) return json(res, { error: 'no pending queue item' }, 404);
-        const running = dispatches.get(id);
-        if (running && running.exitCode === null && running.signalCode === null) return json(res, { ok: true, already: true, item });
-        const logPath = join(ledgerDir, `${id}.dispatch.log`);
-        const logFd = openSync(logPath, 'w');
-        const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
-        closeSync(logFd);
-        child.on('exit', () => dispatches.delete(id));
-        child.unref();
-        dispatches.set(id, child);
-        publishSse('change', { kind: 'queue-dispatch' });
-        return json(res, { ok: true, pending: true, item });
+        try {
+          const started = startQueueDispatch(id, queuePath);
+          return json(res, { ok: true, already: started.already, pending: !started.already, item: started.item });
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          return json(res, { error: message }, message === 'no pending queue item' ? 404 : 409);
+        }
       }
 
       if (url.pathname === '/api/events/stream') {
@@ -548,7 +588,7 @@ export function serve() {
         const outPath = join(ledgerDir, `${id}.jsonl`);
         const logPath = join(ledgerDir, `${id}.watch.log`);
         const logFd = openSync(logPath, 'w');
-        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`, '--auto-rescue'];
+        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`, `--queue=${join(ledgerDir, 'queue.json')}`, '--auto-rescue'];
         if (url.searchParams.get('force') === '1') childArgs.push('--force');
         const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
         closeSync(logFd);
@@ -597,5 +637,14 @@ export function serve() {
   });
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), () => state());
   injector.start();
+  const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
+  const rescueScheduler = setInterval(() => {
+    const queuePath = join(ledgerDir, 'queue.json');
+    for (const item of readQueue(queuePath)) {
+      if (item.state !== 'pending' || !item.dueAt || !queueItemDue(item)) continue;
+      try { startQueueDispatch(item.sessionId, queuePath); } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
+    }
+  }, rescueScanMs);
+  rescueScheduler.unref();
   server.listen(PORT, '127.0.0.1', () => console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`));
 }

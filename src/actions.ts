@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { AcpClient } from './acp-client.ts';
@@ -11,23 +11,85 @@ export interface QueueItem {
   createdAt: string;
   sentAt?: string;
   error?: string;
+  dueAt?: string;
 }
 
 export function readQueue(path: string): QueueItem[] {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return []; }
 }
 
-export function writeQueue(path: string, items: QueueItem[]) {
+function writeQueueUnlocked(path: string, items: QueueItem[]) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(items, null, 2) + '\n');
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(items, null, 2) + '\n');
+  renameSync(tmp, path);
 }
 
-export function addQueueItem(path: string, sessionId: string, text: string): QueueItem {
-  const items = readQueue(path);
-  const item: QueueItem = { id: `q-${Date.now()}-${items.length + 1}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString() };
-  items.push(item);
-  writeQueue(path, items);
-  return item;
+function acquireQueueLock(path: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  const lockPath = `${path}.lock`;
+  const token = `${process.pid}-${Date.now()}-${Math.random()}`;
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    try {
+      const fd = openSync(lockPath, 'wx');
+      writeSync(fd, token);
+      closeSync(fd);
+      return () => {
+        try {
+          if (readFileSync(lockPath, 'utf8') === token) unlinkSync(lockPath);
+        } catch {
+        }
+      };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(lockPath).mtimeMs > 10_000) unlinkSync(lockPath);
+      } catch {
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  throw new Error(`timed out waiting for queue lock: ${lockPath}`);
+}
+
+function withQueueLock<T>(path: string, fn: () => T): T {
+  const release = acquireQueueLock(path);
+  try {
+    return fn();
+  } finally {
+    release();
+  }
+}
+
+export function writeQueue(path: string, items: QueueItem[]) {
+  withQueueLock(path, () => writeQueueUnlocked(path, items));
+}
+
+export function updateQueueItem(path: string, id: string, patch: Partial<QueueItem>) {
+  return withQueueLock(path, () => {
+    const items = readQueue(path);
+    const item = items.find((q) => q.id === id);
+    if (!item) return undefined;
+    Object.assign(item, patch);
+    writeQueueUnlocked(path, items);
+    return item;
+  });
+}
+
+export function addQueueItem(path: string, sessionId: string, text: string, dueAt?: string): QueueItem {
+  return withQueueLock(path, () => {
+    const items = readQueue(path);
+    const existing = items.find((q) => q.sessionId === sessionId && q.text === text && q.state === 'pending');
+    if (existing) return existing;
+    const item: QueueItem = { id: `q-${Date.now()}-${items.length + 1}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString(), ...(dueAt ? { dueAt } : {}) };
+    items.push(item);
+    writeQueueUnlocked(path, items);
+    return item;
+  });
+}
+
+export function queueItemDue(item: QueueItem, nowMs = Date.now()) {
+  return !item.dueAt || Date.parse(item.dueAt) <= nowMs;
 }
 
 export function recoveryPrompt(reason: string) {
