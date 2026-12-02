@@ -6,7 +6,7 @@ export default {
         { id: 'example-signal', text: 'example', title: 'Example middleware loaded; safe to remove', color: 'rgba(255,255,255,0.52)' },
       ],
       panels: [
-        { id: 'example-panel', title: 'Example middleware', lines: ['This panel proves middleware UI contributions are live.', 'Remove ~/.config/devinpp/middleware/session-signal.js to disable it.'] },
+        { id: 'example-panel', title: 'Example middleware', lines: ['Middleware UI contributions are live.', 'Remove ~/.config/devinpp/middleware/session-signal.js to disable it.'] },
       ],
       sessionActions: [
         { id: 'inspect', label: '信号', title: '打开当前 session 详情；示例动作不消耗模型', action: { type: 'open' } },
