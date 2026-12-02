@@ -1,6 +1,6 @@
 # Devin++ extension API
 
-Devin++ has two extension surfaces. They are deliberately smaller than Codex++ because Devin sessions can consume real quota.
+Devin++ has two extension surfaces. The API is deliberately narrow because Devin sessions can consume real quota.
 
 ## 1. Middleware modules
 
@@ -77,7 +77,7 @@ await devinPlus.registerSessionAction({ id: 'demo-open', label: 'Open', action: 
 await devinPlus.unregisterPanel('demo-panel');
 ```
 
-Registered items are persisted in `~/.config/devinpp/ui-registry.json`; DOM nodes are transient and rebuilt. This mirrors the Codex++ registry model, but with a smaller text-only contract.
+Registered items are persisted in `~/.config/devinpp/ui-registry.json`; DOM nodes are transient and rebuilt from the registry.
 
 ## Example
 
