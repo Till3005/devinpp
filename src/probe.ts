@@ -11,6 +11,7 @@ export interface ProbeState {
   resetAt?: string;
   error?: string;
   nextProbeAt?: string;
+  proof?: string;
 }
 
 export function probeStatePath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.json'); }
@@ -71,12 +72,18 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
     await applyPolicy(client, sessionId, loaded, loadPolicy(), () => {});
     try {
       prompting = true;
-      await client.prompt(sessionId, 'OK');
+      await client.prompt(sessionId, 'Reply with exactly: OK');
       await new Promise((resolve) => setTimeout(resolve, 500));
       const cooldown = observed.map(cooldownEvidence).find(Boolean);
+      const output = observed.map((params: any) => {
+        const update = params?.update ?? {};
+        return update.sessionUpdate === 'agent_message_chunk' ? String(update.content?.text ?? '') : '';
+      }).join('').trim();
       const state: ProbeState = cooldown
         ? withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'limited', error: 'model cooldown or rate limit observed during probe', ...(cooldown.resetSeconds ? { resetAt: new Date(Date.now() + cooldown.resetSeconds * 1000).toISOString() } : {}) })
-        : { sessionId, at: new Date().toISOString(), state: 'available' };
+        : output === 'OK'
+          ? { sessionId, at: new Date().toISOString(), state: 'available', proof: 'exact-output-ok' }
+          : withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: `probe output mismatch: expected exact OK, got ${JSON.stringify(output || '(no output)')}` }, 5 * 60_000);
       writeProbeState(opts.ledgerDir, state);
       return state;
     } catch (e) {

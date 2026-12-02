@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
-import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout } from './actions.ts';
+import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -32,6 +32,7 @@ function printUsage() {
 
 usage:
   devinpp doctor
+  devinpp proofs
   devinpp setup [--no-launcher]
   devinpp replay <transcript.jsonl> [--stats] [--alerts]
   devinpp stats <ledger.jsonl>
@@ -279,6 +280,14 @@ async function main() {
     return;
   }
 
+  if (cmd === 'proofs') {
+    const res = await fetch(`http://127.0.0.1:${process.env.DEVINPP_PORT ?? 3426}/api/proofs`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`proofs API failed: ${res.status}`);
+    const data: any = await res.json();
+    for (const item of data.items ?? []) console.log(`${String(item.status).padEnd(7)} ${item.title.padEnd(24)} ${item.evidence}`);
+    return;
+  }
+
   if (cmd === 'doctor') {
     const bin = firstDevinBin();
     const service = serviceStatus();
@@ -387,7 +396,7 @@ async function main() {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
         await applyPolicy(client, sessionId, loaded, loadPolicy());
         const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
-        const res = await client.prompt(sessionId, promptInput.text);
+        const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'queue dispatch');
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
         updateQueueItem(queuePath, item.id, { state: 'sent', sentAt: new Date().toISOString() });
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
@@ -459,7 +468,7 @@ async function main() {
       const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
       await applyPolicy(client, sessionId, loaded, loadPolicy());
       const promptInput = await middleware.beforePrompt({ sessionId, text: prompt, reason }, 'rescue');
-      const res = await client.prompt(sessionId, promptInput.text);
+      const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'rescue');
       middleware.emitResponse(res, sessionId, 'rescue');
       console.log(`rescued ${sessionId}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
     } finally {
@@ -616,8 +625,8 @@ async function main() {
       const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
       const logEvent = makeEventLogger(out, middleware, sessionId);
       client.tap((method, params) => logEvent({ jsonrpc: '2.0', method, params }));
-      const res = await client.prompt(sessionId, 'Reply with exactly: OK');
-      console.log(`smoke session: ${sessionId} · model=${model.model} · speed=${model.speed} · stop=${res.stopReason} · tokens=${res.usage?.totalTokens ?? '?'}`);
+      const res = assertPromptCompleted(await client.prompt(sessionId, 'Reply with exactly: OK'), 'smoke');
+      console.log(`smoke session: ${sessionId} · model=${model.model} · speed=${model.speed} · stop=${res.stopReason} · tokens=${res.usage?.totalTokens ?? '?'} · output=${res.usage?.outputTokens ?? '?'}`);
       summarize(readEvents(out));
       console.log(`ledger: ${out}`);
     } finally {

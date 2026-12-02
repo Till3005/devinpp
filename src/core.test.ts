@@ -9,6 +9,7 @@ import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages } from './passive-metrics.ts';
+import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -291,6 +292,48 @@ test('probe records binary startup failure instead of throwing away state', asyn
   assert.equal(Boolean(probe.error), true);
   assert.equal(Boolean(probe.nextProbeAt), true);
   assert.equal(JSON.parse(readFileSync(join(dir, 'rate-limit-probe.json'), 'utf8')).state, 'error');
+});
+
+test('proof matrix requires behavior evidence rather than configuration presence', () => {
+  const proofs = buildProofs({
+    usageSessions: [{ id: 's', avgTps: 10, incompleteCoverage: false, context: { compactionCompleted: 1, postCompactionCompleteTurns: 1, postCompactionOutputTokens: 120 } }],
+    queue: [{ id: 'q1', state: 'sent' }],
+    probe: { state: 'available', proof: 'exact-output-ok', at: new Date().toISOString() },
+    policy: { masterSwitch: true, mode: 'enforce', allowedModels: ['swe-2-high'] },
+    injectorState: 'live',
+    cloud: { at: new Date().toISOString(), quota: { weekly_percentage: 10 }, sessions: [{}] },
+    service: { installed: true, running: true },
+    notificationKeys: 1,
+    cloudActions: [{ status: 'done' }],
+    ruleLoaded: true,
+  });
+  assert.equal(proofs.every((p) => p.status === 'pass'), true, JSON.stringify(proofs, null, 2));
+  const weak = buildProofs({
+    usageSessions: [], queue: [], probe: { state: 'available' }, policy: { masterSwitch: true, mode: 'enforce', allowedModels: [] }, injectorState: 'detached', cloud: null, service: { installed: false, running: false }, notificationKeys: 0, cloudActions: [], ruleLoaded: false,
+  });
+  assert.equal(weak.find((p) => p.id === 'cost-guard')?.status, 'warn');
+  assert.equal(weak.find((p) => p.id === 'desktop-injection')?.status, 'unknown');
+});
+
+test('probe only reports available after exact OK output', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-exact-'));
+  const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+  assert.equal(probe.state, 'available');
+  assert.equal(probe.proof, 'exact-output-ok');
+});
+
+test('probe treats wrong output as an error instead of availability', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-wrong-'));
+  const prior = process.env.DEVINPP_FAKE_OUTPUT;
+  process.env.DEVINPP_FAKE_OUTPUT = 'not ok';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'error');
+    assert.match(probe.error ?? '', /output mismatch/);
+  } finally {
+    if (prior == null) delete process.env.DEVINPP_FAKE_OUTPUT;
+    else process.env.DEVINPP_FAKE_OUTPUT = prior;
+  }
 });
 
 test('probe backoff never hot-loops on an already-past reset', () => {

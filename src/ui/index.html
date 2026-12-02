@@ -189,6 +189,16 @@
   .daybar { height: 4px; background: rgba(255,255,255,.06); border-radius: 999px; overflow: hidden; min-width: 120px; }
   .daybar i { display:block;height:100%;background:rgba(255,255,255,.45);border-radius:inherit; }
 
+  .proof-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px; }
+  .proof-card { border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.014);padding:12px 13px;min-width:0; }
+  .proof-top { display:flex;align-items:center;justify-content:space-between;gap:10px; }
+  .proof-title { font-size:13px;line-height:19px;font-weight:540; }
+  .proof-status { flex-shrink:0;font:10px var(--mono);padding:2px 6px;border-radius:999px;border:1px solid var(--line);color:var(--dim); }
+  .proof-status.pass { color:var(--green);border-color:rgba(52,199,89,.22); }
+  .proof-status.warn { color:var(--amber);border-color:rgba(255,159,10,.24); }
+  .proof-status.fail { color:var(--red);border-color:rgba(255,69,58,.25); }
+  .proof-evidence { margin-top:7px;font-size:12px;line-height:18px;color:var(--text);word-break:break-word; }
+  .proof-boundary { margin-top:5px;font-size:11px;line-height:17px;color:var(--faint); }
   .settings-box { padding: 20px 24px 32px; max-width: 980px; }
   .settings-hero { max-width: 760px; margin-bottom: 18px; }
   .settings-hero h2 { font-size: 20px; line-height: 28px; font-weight: 560; letter-spacing: -.02em; }
@@ -453,7 +463,7 @@
   <div class="main">
     <div class="rail">
       <div class="tabs">
-        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
+        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="验证" aria-label="验证" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>验证</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
       </div>
     </div>
     <div class="sidebar">
@@ -800,6 +810,7 @@ window.switchTab = (tab) => {
   try { history.replaceState(null, '', '#' + tab); } catch (e) {}
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   if (tab === 'usage') renderUsage();
+  else if (tab === 'proofs') renderProofs();
   else if (tab === 'settings') renderSettings();
   else if (tab === 'plugins') renderPlugins();
   else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
@@ -1124,6 +1135,26 @@ async function renderUsage() {
     </div>`;
 }
 
+async function renderProofs() {
+  const d = await fetch('/api/proofs').then((r) => r.json()).catch(() => null);
+  if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
+  const items = d.items || [];
+  const count = (status) => items.filter((item) => item.status === status).length;
+  const statusText = { pass: '已验证', warn: '部分验证', fail: '失败', unknown: '待证据' };
+  $('#content').innerHTML = `<div class="usage-wrap">
+    <div class="usage-hero"><h2>行为验证</h2><p>每个能力都必须用真实行为证明，不用“配置存在”或“请求发出”冒充成功。绿色是已验证，黄色是部分验证，灰色是还没有真实证据。</p></div>
+    <div class="metric-grid">
+      <div class="metric-card"><div class="metric-label">已验证</div><div class="metric-value" style="color:var(--green)">${count('pass')}</div><div class="metric-sub">行为证据成立</div></div>
+      <div class="metric-card"><div class="metric-label">部分验证</div><div class="metric-value" style="color:var(--amber)">${count('warn')}</div><div class="metric-sub">存在但边界未闭环</div></div>
+      <div class="metric-card"><div class="metric-label">失败</div><div class="metric-value" style="color:var(--red)">${count('fail')}</div><div class="metric-sub">需要立即处理</div></div>
+      <div class="metric-card"><div class="metric-label">待证据</div><div class="metric-value">${count('unknown')}</div><div class="metric-sub">不伪造成功</div></div>
+    </div>
+    <section class="usage-section"><header><h3>验收矩阵</h3><span>更新于 ${esc((d.generatedAt || '').slice(11, 19) || '–')}</span></header><div class="section-body"><div class="proof-grid">
+      ${items.map((item) => `<div class="proof-card"><div class="proof-top"><div class="proof-title">${esc(item.title)}</div><div class="proof-status ${esc(item.status)}">${esc(statusText[item.status] || item.status)}</div></div><div class="proof-evidence">${esc(item.evidence)}</div><div class="proof-boundary">${esc(item.boundary)}</div></div>`).join('')}
+    </div></div></section>
+  </div>`;
+}
+
 async function renderSettings() {
   const p = await fetch('/api/policy').then((r) => r.json()).catch(() => null);
   const mw = await fetch('/api/middleware').then((r) => r.json()).catch(() => null);
@@ -1314,11 +1345,16 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+window.addEventListener('hashchange', () => {
+  const tab = location.hash.slice(1);
+  if (['sessions', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
+});
+
 const initialTab = location.hash.slice(1);
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   load().then(() => select(sessionId));
-} else if (['usage', 'plugins', 'settings'].includes(initialTab)) {
+} else if (['usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
   load();
   switchTab(initialTab);
 } else if (initialTab === 'sessions') {

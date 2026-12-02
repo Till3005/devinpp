@@ -1,0 +1,141 @@
+export type ProofStatus = 'pass' | 'warn' | 'fail' | 'unknown';
+
+export interface ProofItem {
+  id: string;
+  title: string;
+  status: ProofStatus;
+  evidence: string;
+  boundary: string;
+}
+
+function fmtAge(at?: string | null) {
+  const ms = Date.parse(at ?? '');
+  if (!Number.isFinite(ms)) return '未知时间';
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  return minutes < 1 ? '刚刚' : `${minutes} 分钟前`;
+}
+
+export function buildProofs(input: {
+  usageSessions: any[];
+  queue: any[];
+  probe: any;
+  policy: any;
+  injectorState?: string;
+  cloud?: any;
+  service?: { installed?: boolean; running?: boolean };
+  notificationKeys?: number;
+  cloudActions?: any[];
+  ruleLoaded?: boolean | null;
+}): ProofItem[] {
+  const items: ProofItem[] = [];
+  const contextWinner = input.usageSessions
+    .filter((s) => (s.context?.postCompactionCompleteTurns ?? 0) > 0)
+    .sort((a, b) => (b.context?.postCompactionOutputTokens ?? 0) - (a.context?.postCompactionOutputTokens ?? 0))[0];
+  const compacted = input.usageSessions.filter((s) => (s.context?.compactionCompleted ?? 0) > 0);
+  items.push({
+    id: 'context-guard',
+    title: '上下文防烂尾',
+    status: contextWinner && (contextWinner.context?.postCompactionOutputTokens ?? 0) >= 100 ? 'pass' : compacted.length ? 'warn' : 'unknown',
+    evidence: contextWinner
+      ? `${contextWinner.id} 压缩后完成 ${contextWinner.context.postCompactionCompleteTurns} 轮，输出 ${contextWinner.context.postCompactionOutputTokens} tokens`
+      : compacted.length
+        ? '已有压缩完成记录，但还没有压缩后完成回合'
+        : '暂无压缩完成记录',
+    boundary: '通过标准：压缩后继续完成非琐碎回合；不是对所有未来任务的数学保证。',
+  });
+
+  const withTps = input.usageSessions.filter((s) => Number(s.avgTps) > 0);
+  const incomplete = input.usageSessions.filter((s) => s.incompleteCoverage).length;
+  items.push({
+    id: 'usage-attribution',
+    title: '本地 usage/TPS 归因',
+    status: withTps.length && !incomplete ? 'pass' : withTps.length ? 'warn' : 'unknown',
+    evidence: `${withTps.length}/${input.usageSessions.length} 个 session 有真实完成回合吞吐；${incomplete} 个仍缺完成回合证据`,
+    boundary: '优先 ACP agent_stopped；未 watch 时回退 sessions.db assistant metrics；没有证据必须显示空值。',
+  });
+
+  const sent = input.queue.filter((q) => q.state === 'sent');
+  items.push({
+    id: 'queue-dispatch',
+    title: '持久队列/救援派发',
+    status: sent.length ? 'pass' : input.queue.some((q) => q.state === 'failed') ? 'fail' : 'unknown',
+    evidence: sent.length ? `已有 ${sent.length} 条队列项真实派发完成；最近 ${sent.at(-1)?.id}` : input.queue.length ? '队列存在但尚无成功派发' : '暂无队列项',
+    boundary: '通过标准：到期后真实 prompt 完成 end_turn 且有 output tokens；不是只标记已发送。',
+  });
+
+  const probeState = input.probe?.state;
+  items.push({
+    id: 'rate-limit-probe',
+    title: '限流探针',
+    status: probeState === 'available' && input.probe?.proof === 'exact-output-ok' ? 'pass' : probeState === 'limited' ? 'warn' : probeState === 'error' ? 'fail' : 'unknown',
+    evidence: input.probe?.at
+      ? `${probeState ?? 'unknown'} · ${fmtAge(input.probe.at)}${input.probe?.proof ? ` · ${input.probe.proof}` : ''}${input.probe?.error ? ` · ${input.probe.error}` : ''}`
+      : '尚未运行探针',
+    boundary: 'available 只在最小 prompt 精确输出 OK 时成立；限流本身也算一次有效探测但会阻止救援。',
+  });
+
+  const policyOn = input.policy?.masterSwitch && input.policy?.mode === 'enforce';
+  items.push({
+    id: 'cost-guard',
+    title: '成本控制 enforce',
+    status: policyOn && input.probe?.proof === 'exact-output-ok' ? 'pass' : policyOn ? 'warn' : input.policy?.mode === 'warn' ? 'warn' : 'fail',
+    evidence: policyOn
+      ? `enforce · 允许模型 ${Array.isArray(input.policy?.allowedModels) ? input.policy.allowedModels.join(',') : '?'}${input.probe?.proof === 'exact-output-ok' ? ' · probe 链路已行为验证' : ' · 等待 probe 链路行为验证'}`
+      : `当前 mode=${input.policy?.mode ?? 'unknown'}`,
+    boundary: '行为证明来自 probe/queue 发送前 applyPolicy 并回读配置；手动 Desktop 修改仍只能警告。',
+  });
+
+  items.push({
+    id: 'desktop-injection',
+    title: 'Desktop 注入面',
+    status: input.injectorState === 'live' ? 'pass' : input.injectorState === 'stale' || input.injectorState === 'attached' ? 'warn' : 'unknown',
+    evidence: `injector=${input.injectorState ?? 'detached'}${input.cloud?.at ? ` · 云端回传 ${fmtAge(input.cloud.at)}` : ''}`,
+    boundary: 'pass 要求 CDP Runtime.evaluate 返回 HUD sentinel；仅端口可达不算注入成功。',
+  });
+
+  const cloudAgeMs = Date.parse(input.cloud?.at ?? '');
+  const cloudFresh = Number.isFinite(cloudAgeMs) && Date.now() - cloudAgeMs < 15 * 60_000;
+  items.push({
+    id: 'cloud-visibility',
+    title: '云端 quota/session 可见性',
+    status: cloudFresh && input.cloud?.quota ? 'pass' : input.cloud?.quota ? 'warn' : 'unknown',
+    evidence: input.cloud?.at ? `quota=${input.cloud?.quota?.weekly_percentage ?? '?'}% · ${fmtAge(input.cloud.at)} · 可见 session ${input.cloud?.sessions?.length ?? 0}` : '尚未收到 Desktop HUD 云端回传',
+    boundary: '只覆盖 sidebar/官方 API 可见对象；隐藏或过期 session 不能伪造归因。',
+  });
+
+  items.push({
+    id: 'daemon-service',
+    title: 'daemon/launchd',
+    status: input.service?.running ? 'pass' : input.service?.installed ? 'warn' : 'fail',
+    evidence: input.service?.installed ? `installed · running=${Boolean(input.service.running)}` : 'launchd 未安装',
+    boundary: 'pass 只证明控制面进程存活；各功能仍看自己的行为证据。',
+  });
+
+  items.push({
+    id: 'notifications',
+    title: '成本/救援系统通知',
+    status: (input.notificationKeys ?? 0) > 0 ? 'pass' : 'unknown',
+    evidence: (input.notificationKeys ?? 0) > 0 ? `已真实发送并记录 ${input.notificationKeys} 类通知` : '尚无真实通知记录',
+    boundary: '只有 macOS notification 成功返回后才写入记录；UI 里能看到不算主动通知证明。',
+  });
+
+  const doneActions = (input.cloudActions ?? []).filter((a) => a.status === 'done');
+  items.push({
+    id: 'cloud-write-governance',
+    title: 'cloud automation 写治理',
+    status: doneActions.length ? 'pass' : (input.cloudActions ?? []).some((a) => a.status === 'failed') ? 'fail' : 'unknown',
+    evidence: doneActions.length ? `已有 ${doneActions.length} 条写动作完成` : '尚无完成的云端写动作',
+    boundary: '写动作必须经 injected renderer 且响应白名单化；未覆盖官方未暴露的 bots 全量写操作。',
+  });
+
+  if (input.ruleLoaded != null) {
+    items.push({
+      id: 'native-context-rule',
+      title: '官方 context-pressure rule',
+      status: input.ruleLoaded ? 'pass' : 'fail',
+      evidence: input.ruleLoaded ? '官方 devin rules loader 可读' : '官方 rule loader 不可读',
+      boundary: 'loader 可读证明规则会被注入；preserve_on_compaction 的真实保留仍以压缩后继续行为为准。',
+    });
+  }
+  return items;
+}

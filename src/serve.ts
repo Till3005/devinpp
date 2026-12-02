@@ -9,16 +9,18 @@ import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
-import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
+import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
-import { notifyOnce } from './notify.ts';
+import { notificationStatePath, notifyOnce } from './notify.ts';
 import { probeBackoffAt, readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
+import { serviceStatus } from './service.ts';
+import { buildProofs } from './proofs.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -28,6 +30,7 @@ const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
 let cloudSnapshot: any = null;
+let activeInjector: CdpInjector | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
 function readUiRegistry() {
@@ -350,7 +353,7 @@ async function state() {
       evidence: uncappedAutomations,
     });
   }
-  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), probe: readProbeState(ledgerDir) };
+  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), probe: readProbeState(ledgerDir), injectorState: activeInjector?.state ?? 'detached' };
 }
 
 
@@ -469,6 +472,41 @@ function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, pas
   return usage;
 }
 
+let ruleProofCache: { at: number; loaded: boolean } | null = null;
+function contextRuleLoaded() {
+  if (ruleProofCache && Date.now() - ruleProofCache.at < 60_000) return ruleProofCache.loaded;
+  try {
+    execFileSync(devinBinary(), ['rules', 'show', 'context-pressure'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 });
+    ruleProofCache = { at: Date.now(), loaded: true };
+  } catch {
+    ruleProofCache = { at: Date.now(), loaded: false };
+  }
+  return ruleProofCache.loaded;
+}
+
+function notificationKeys() {
+  try { return Object.keys(JSON.parse(readFileSync(notificationStatePath(), 'utf8'))).length; } catch { return 0; }
+}
+
+async function proofsReport() {
+  const current = await state();
+  return {
+    generatedAt: new Date().toISOString(),
+    items: buildProofs({
+      usageSessions: usageReport().sessions,
+      queue: readQueue(join(ledgerDir, 'queue.json')),
+      probe: readProbeState(ledgerDir),
+      policy: loadPolicy(),
+      injectorState: current.injectorState,
+      cloud: cloudSnapshot,
+      service: serviceStatus(),
+      notificationKeys: notificationKeys(),
+      cloudActions: readCloudActions(),
+      ruleLoaded: contextRuleLoaded(),
+    }),
+  };
+}
+
 function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
@@ -499,6 +537,7 @@ export function serve() {
       }
       if (url.pathname === '/api/state') return json(res, await state());
       if (url.pathname === '/api/usage') return json(res, usageReport());
+      if (url.pathname === '/api/proofs') return json(res, await proofsReport());
       if (url.pathname === '/api/cloud') {
         if (req.method === 'POST') {
           let body = '';
@@ -789,6 +828,7 @@ export function serve() {
     }
   });
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), () => state());
+  activeInjector = injector;
   injector.start();
   const notifyScanMs = Math.max(1_000, Number(process.env.DEVINPP_NOTIFY_SCAN_MS ?? 15_000));
   let notificationScanning = false;

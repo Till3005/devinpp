@@ -54,7 +54,15 @@ process.stdin.on('data', (chunk) => {
             update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
           },
         }), 20);
-        reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
+        send({
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: {
+            sessionId: message.params.sessionId,
+            update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.DEVINPP_FAKE_OUTPUT ?? 'OK' } },
+          },
+        });
+        reply(message, { stopReason: 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: 1 } });
       }
     } else if (message.id !== undefined) reply(message, {});
   }

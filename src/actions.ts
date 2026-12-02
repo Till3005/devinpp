@@ -96,6 +96,12 @@ export function recoveryPrompt(reason: string) {
   return `Continue the previous task from the current workspace state. Before doing anything, inspect what is already complete and do not redo finished work. The previous interruption was: ${reason}. If the task is already complete, report completion instead of repeating it.`;
 }
 
+export function assertPromptCompleted(res: any, label = 'prompt') {
+  if (res?.stopReason !== 'end_turn') throw new Error(`${label} did not complete cleanly: stopReason=${res?.stopReason ?? 'missing'}`);
+  if (!(Number(res?.usage?.outputTokens) > 0)) throw new Error(`${label} completed without observable output tokens`);
+  return res;
+}
+
 export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<T>((_, reject) => {
