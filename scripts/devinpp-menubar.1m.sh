@@ -5,6 +5,7 @@ node --input-type=module <<'NODE'
 const base = 'http://127.0.0.1:3426';
 const action = '/Users/devin/repos/devinpp/scripts/devinpp-xbar-action.sh';
 const state = await fetch(base + '/api/state').then((r) => r.json()).catch(() => null);
+const cloud = await fetch(base + '/api/cloud').then((r) => r.json()).catch(() => null);
 if (!state) {
   console.log('D++ off | color=#d95c5c');
   console.log('---');
@@ -23,8 +24,14 @@ const color = rescue ? '#d9a13c' : risk ? '#d95c5c' : active ? '#5b8dd9' : '#3fb
 const mode = state.policy?.mode || '?';
 console.log(`D++ ${rescue ? rescue + '救' : active ? active + '跑' : risk ? risk + '险' : '稳'} | color=${color}`);
 console.log('---');
+const pendingQueue = (state.queue || []).filter((q) => q.state === 'pending');
+const dispatching = new Set(state.dispatching || []);
+const quotaPct = Math.round(Number(cloud?.quota?.weekly_percentage ?? NaN));
 console.log(`要救 ${rescue} · 可能在跑 ${active} · 风险 ${risk} · 空闲 ${count('idle')}`);
 console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开关关'} | color=${mode === 'enforce' ? '#3fb970' : mode === 'warn' ? '#d9a13c' : '#d95c5c'}`);
+if (Number.isFinite(quotaPct)) console.log(`本周额度 ${quotaPct}% | color=${quotaPct >= 90 ? '#d95c5c' : quotaPct >= 80 ? '#d9a13c' : '#3fb970'}`);
+if (pendingQueue.length || dispatching.size) console.log(`续跑队列 ${pendingQueue.length} 待跑 · ${dispatching.size} 续跑中 | color=${pendingQueue.length ? '#d9a13c' : '#5b8dd9'}`);
+else console.log('续跑队列 空');
 if (state.probe?.state) {
   const label = state.probe.state === 'limited' ? '限流中' : state.probe.state === 'available' ? '可用' : '异常';
   console.log(`限流探针 ${label}${state.probe.resetAt ? ' · reset ' + state.probe.resetAt.slice(11, 19) : ''} | color=${state.probe.state === 'available' ? '#3fb970' : '#d9a13c'}`);
@@ -36,7 +43,9 @@ if (rescueItems.length) {
   console.log('要救');
   for (const l of rescueItems.slice(0, 5)) {
     const ctx = l.ctx ? ` · ctx ${Math.round((l.ctx.used / Math.max(1, l.ctx.size)) * 100)}%` : '';
-    console.log(`${l.id} — ${l.assessment?.label || '要救'}${ctx}`);
+    const q = pendingQueue.find((item) => item.sessionId === l.id);
+    const run = dispatching.has(l.id) ? ' · 续跑中' : q ? ` · 排队 P${q.priority ?? l.priority ?? 50}` : '';
+    console.log(`${l.id} — ${l.assessment?.label || '要救'}${ctx}${run}`);
     console.log(`--排队恢复 | bash=${action} param1=queue param2=${l.id} terminal=false refresh=true`);
     console.log(`--立即恢复（确认后发送） | bash=${action} param1=dispatch param2=${l.id} terminal=false refresh=true`);
     if (!l.watching) console.log(`--接管 watch（会中断当前回合） | bash=${action} param1=watch param2=${l.id} terminal=false refresh=true`);
@@ -56,6 +65,7 @@ if (riskItems.length) {
   for (const l of riskItems.slice(0, 4)) console.log(`${l.id} — ${(l.assessment?.risks || []).join('、') || '成本风险'}`);
   console.log('---');
 }
+console.log(`检查更新 | href=http://127.0.0.1:3426/#settings`);
 console.log(`切换 enforce | bash=${action} param1=policy-enforce terminal=false refresh=true`);
 console.log(`切换 warn | bash=${action} param1=policy-warn terminal=false refresh=true`);
 NODE

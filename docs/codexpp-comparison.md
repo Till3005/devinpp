@@ -42,7 +42,7 @@ Codex++ 2.9.1 的新增重点仍是供应商路由、请求避震、拓扑/请�
 | 粘贴修复 | 已有 | Desktop 注入层已实现纯文本降级；20k 以上仍交给 Devin 原生处理 | 保持默认开启，可在设置关闭 |
 | 消息书签 | 部分 | 已实现本地 session 书签 API + Web 详情页；不依赖脆弱 DOM，不消耗模型 | P2 再补 transcript/message 精确锚点 |
 | 打字特效 / 桌宠 / 皮肤 | 不做 | 与 Devin/Cognition 克制审美和成本目标不一致 | 不做 |
-| 托盘快捷面板 | 部分 | xbar 已有动作，但不是 native tray rich panel | P1 增强 xbar 信息层级；native tray 暂缓 |
+| 托盘快捷面板 | 部分 | xbar 已显示额度、队列/续跑中、探针、风险分层和快捷动作；仍不是 native tray rich panel | P2 native tray 暂缓 |
 | 微信/钉钉/飞书/手机审批 | 部分 | 已做通用 webhook，并支持 Slack/企业微信/钉钉/飞书消息格式；approval 仍是通知不是交互审批 | P2 再评估双向审批，不伪造交互 |
 | macOS 原生通知 | 已有 | 已真实验证 | 保持 |
 | 后台更新 | 部分 | 已实现本地版本 vs 远端 git tag 检查；不自动升级、不要求公开 Release | 发布后再补 Release asset 检查 |
