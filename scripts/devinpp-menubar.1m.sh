@@ -32,6 +32,7 @@ console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开�
 if (Number.isFinite(quotaPct)) console.log(`本周额度 ${quotaPct}% | color=${quotaPct >= 90 ? '#d95c5c' : quotaPct >= 80 ? '#d9a13c' : '#3fb970'}`);
 if (pendingQueue.length || dispatching.size) console.log(`续跑队列 ${pendingQueue.length} 待跑 · ${dispatching.size} 续跑中 | color=${pendingQueue.length ? '#d9a13c' : '#5b8dd9'}`);
 else console.log('续跑队列 空');
+if (pendingQueue.length) console.log(`全部取消待跑（不撤回已发送） | bash=${action} param1=cancel-all terminal=false refresh=true`);
 if (state.probe?.state) {
   const stale = state.probe.freshness === 'stale';
   const baseLabel = state.probe.state === 'limited' ? '限流中' : state.probe.state === 'available' ? '可用' : '异常';

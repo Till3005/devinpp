@@ -31,6 +31,10 @@ case "$action" in
     confirm "探测限流会发送一次最小免费模型 prompt（OK）。确认继续？"
     post_json "$BASE/api/probe" '{"confirm":true}'
     ;;
+  cancel-all)
+    confirm "全部取消待跑恢复队列？已发送或正在发送的 prompt 不会撤回。"
+    post_json "$BASE/api/queue/cancel" '{"all":true}'
+    ;;
   policy-warn)
     post_json "$BASE/api/policy" '{"mode":"warn"}'
     ;;
