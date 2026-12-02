@@ -15,17 +15,17 @@ export const pluginCatalog: PluginCatalogEntry[] = [
     id: 'devin-pstack',
     source: 'Till3005/devin-pstack',
     kind: 'agent-workflow',
-    summary: 'pstack engineering workflow skills ported for Devin',
-    risk: 'Contains high-fanout workflows; use cost limits before swarm/arena-style skills.',
-    costNote: 'Can multiply model usage when fanout skills are invoked.',
+    summary: '工程工作流技能包：/poteto-mode、评审、并行 worker 等。',
+    risk: '包含高 fanout 工作流； swarm/arena 前请先开启 cost-guard enforce。',
+    costNote: '调用并行/循环技能时会放大模型消耗。',
   },
   {
     id: 'devin-desktop-zh',
     source: 'Till3005/devin-desktop-zh',
     kind: 'desktop-localization',
-    summary: 'Chinese localization pack for Devin Desktop',
-    risk: 'Patches the local Devin Desktop app when its setup skill is run; require backup and version match.',
-    costNote: 'No model fanout by itself.',
+    summary: 'Devin Desktop 中文语言包：菜单、设置、会话面板和登录态界面中文化。',
+    risk: '安装后还需运行其官方 setup/patch；会修改本机 Devin.app，但有备份、可 restore。',
+    costNote: '不增加模型消耗；OTA 升级后需要重跑一次安装。',
   },
 ];
 

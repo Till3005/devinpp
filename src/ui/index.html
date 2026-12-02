@@ -1002,13 +1002,13 @@ async function renderPlugins() {
     </tr>`).join('');
   $('#content').innerHTML = `
     <div class="usage-wrap">
-      <div class="usage-head"><h2>插件目录</h2><span>官方 devin plugins installer · curated 高风险声明</span></div>
+      <div class="usage-head"><h2>插件目录</h2><span>官方插件安装器 · 先看状态，再一键安装</span></div>
       ${d.error ? `<div class="banner">${esc(d.error)}</div>` : ''}
       <table class="utable">
         <tr><th>插件</th><th>状态</th><th>类型</th><th>说明</th><th>风险/成本</th><th>操作</th></tr>
         ${rows}
       </table>
-      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">安装/移除直接调用官方 devin plugins；devin++ 不重写插件内容。agent-workflow 类插件可能放大模型 fanout，安装前应开启 cost-guard enforce。</div>
+      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
     </div>`;
 }
 
