@@ -16,7 +16,7 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notifyOnce } from './notify.ts';
-import { probeBackoffAt, readProbeState, runRateLimitProbe } from './probe.ts';
+import { probeBackoffAt, readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +156,25 @@ function liveDispatchPid(id: string): number | null {
   }
   try { unlinkSync(path); } catch {
   }
+  return null;
+}
+
+function anyLiveDispatch() {
+  for (const child of dispatches.values()) {
+    if (child.exitCode === null && child.signalCode === null) return true;
+  }
+  try {
+    for (const file of readdirSync(ledgerDir).filter((f) => f.endsWith('.dispatch.pid'))) {
+      if (liveDispatchPid(file.replace(/\.dispatch\.pid$/, ''))) return true;
+    }
+  } catch {
+  }
+  return false;
+}
+
+function reusableProbeBackoff() {
+  const probe = readProbeState(ledgerDir);
+  if ((probe.state === 'limited' || probe.state === 'error') && probe.nextProbeAt && Date.parse(probe.nextProbeAt) > Date.now()) return probe;
   return null;
 }
 
@@ -544,7 +563,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -652,6 +671,19 @@ export function serve() {
         }
       }
 
+      if (url.pathname === '/api/probe') {
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          if (patch.confirm !== true) return json(res, { error: 'confirm must be true; probe sends one minimal free-model prompt' }, 400);
+          const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot });
+          publishSse('change', { kind: 'probe' });
+          return json(res, { ok: true, probe });
+        }
+        return json(res, { probe: readProbeState(ledgerDir) });
+      }
+
       if (url.pathname === '/api/events/stream') {
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
@@ -741,25 +773,32 @@ export function serve() {
   }, notifyScanMs);
   notificationScanner.unref();
   const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
+  let probeInFlight = false;
   const rescueScheduler = setInterval(() => {
+    if (anyLiveDispatch()) return;
     const queuePath = join(ledgerDir, 'queue.json');
     for (const item of readQueue(queuePath)) {
-      if (item.state !== 'pending' || !item.dueAt || !queueItemDue(item)) continue;
+      if (item.state !== 'pending' || !item.dueAt || !queueItemDue(item) || probeInFlight) continue;
+      probeInFlight = true;
       void (async () => {
         try {
-          const probe = await runRateLimitProbe({ ledgerDir, cwd: repoRoot });
+          const cachedProbe = reusableProbeBackoff();
+          const probe = loadFeatures().probeBeforeRescue
+            ? cachedProbe ?? await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot })
+            : { state: 'available' as const };
           if (probe.state === 'limited') {
-            updateQueueItem(queuePath, item.id, { dueAt: probeBackoffAt(probe) });
+            updateQueueItem(queuePath, item.id, { dueAt: probe.nextProbeAt ?? probeBackoffAt(probe) });
             console.error(`auto-rescue probe still rate-limited; rescheduled ${item.id}`);
             return;
           }
           if (probe.state === 'error') {
-            updateQueueItem(queuePath, item.id, { dueAt: probeBackoffAt(probe, 5 * 60_000) });
+            updateQueueItem(queuePath, item.id, { dueAt: probe.nextProbeAt ?? probeBackoffAt(probe, 5 * 60_000) });
             console.error(`auto-rescue probe failed; rescheduled ${item.id}: ${probe.error}`);
             return;
           }
           startQueueDispatch(item.sessionId, queuePath);
         } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
+        finally { probeInFlight = false; }
       })();
     }
   }, rescueScanMs);

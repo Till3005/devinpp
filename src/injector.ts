@@ -364,6 +364,12 @@ export const HUD_PAYLOAD = `
       q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
+    const probe = (state && state.probe) || null;
+    if (probe && probe.state) {
+      const probeText = probe.state === 'limited' ? 'probe limited' : probe.state === 'available' ? 'probe ok' : 'probe error';
+      const probeColor = probe.state === 'limited' ? '#ff9f0a' : probe.state === 'error' ? '#ff9f0a' : null;
+      strip.appendChild(stripChip(probeText, probeColor, probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')));
+    }
     for (const item of mwItems.slice(0, 4)) {
       const el = stripChip(item.text, null, item.title || 'middleware status item');
       strip.appendChild(el);

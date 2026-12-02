@@ -9,11 +9,12 @@ import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { addQueueItem, readQueue, writeQueue } from './actions.ts';
+import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -224,6 +225,21 @@ test('rescue queue is idempotent for the same pending session prompt', () => {
   assert.equal(readQueue(path).length, 1);
 });
 
+test('probe records binary startup failure instead of throwing away state', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-error-'));
+  const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(dir, 'missing-devin-bin') });
+  assert.equal(probe.state, 'error');
+  assert.equal(Boolean(probe.error), true);
+  assert.equal(Boolean(probe.nextProbeAt), true);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'rate-limit-probe.json'), 'utf8')).state, 'error');
+});
+
+test('probe backoff never hot-loops on an already-past reset', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const due = Date.parse(probeBackoffAt({ state: 'limited', resetAt: '2025-12-31T23:59:59Z' }, 600_000, now));
+  assert.equal(due - now >= 30_000, true);
+});
+
 test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-rescue-'));
   const promptFile = join(dir, 'prompt.txt');
@@ -237,7 +253,7 @@ test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000
     `--out=${out}`,
     `--queue=${queuePath}`,
     '--auto-rescue',
-  ], { env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_FAKE_LIMITED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
@@ -291,6 +307,46 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
     while (!readQueue(queuePath).some((q) => q.id === 'q-due-test' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1, output);
     assert.equal(existsSync(promptFile), true, output);
+  } finally {
+    child.kill();
+  }
+});
+
+test('probeBeforeRescue can disable probing without disabling dispatch', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-disabled-'));
+  const ledgerDir = join(dir, 'ledger');
+  const queuePath = join(ledgerDir, 'queue.json');
+  mkdirSync(join(dir, '.config', 'devinpp'), { recursive: true });
+  writeFileSync(join(dir, '.config', 'devinpp', 'config.json'), JSON.stringify({ features: { probeBeforeRescue: false } }));
+  writeQueue(queuePath, [{
+    id: 'q-probe-disabled',
+    sessionId: 'fake-session',
+    text: 'Continue the previous task',
+    state: 'pending' as const,
+    createdAt: new Date().toISOString(),
+    dueAt: new Date(Date.now() + 100).toISOString(),
+  }]);
+  const port = String(4300 + Math.floor(Math.random() * 400));
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '200',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!readQueue(queuePath).some((q) => q.id === 'q-probe-disabled' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(readQueue(queuePath).some((q) => q.id === 'q-probe-disabled' && q.state === 'sent'), true, output);
+    assert.equal(existsSync(join(ledgerDir, 'rate-limit-probe.json')), false);
   } finally {
     child.kill();
   }

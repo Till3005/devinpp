@@ -14,6 +14,7 @@ import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts
 import { MiddlewareHost } from './middleware.ts';
 import { installService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
+import { readProbeState, runRateLimitProbe } from './probe.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -41,6 +42,7 @@ usage:
   devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--compact-threshold=0.7] [--force]
   devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
   devinpp compact <sessionId> [--cwd=DIR] [--yes] [--force]
+  devinpp probe [--yes] [--cwd=DIR]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
   devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
@@ -398,6 +400,20 @@ async function main() {
       return;
     }
     throw new Error('usage: queue add|list|dispatch');
+  }
+
+  if (cmd === 'probe') {
+    const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? '.devinpp';
+    if (!args.includes('--yes')) {
+      console.log('dry run: probe sends one minimal free-model prompt (OK) through a fixed probe session');
+      console.log('rerun with --yes to execute');
+      const prior = readProbeState(ledgerDir);
+      if (prior.state) console.log(`last probe: ${prior.state} at ${prior.at ?? 'unknown'}${prior.resetAt ? ` resetAt=${prior.resetAt}` : ''}`);
+      return;
+    }
+    const probe = await runRateLimitProbe({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
+    console.log(`probe ${probe.state}: session=${probe.sessionId ?? 'unknown'}${probe.resetAt ? ` resetAt=${probe.resetAt}` : ''}${probe.error ? ` error=${probe.error}` : ''}`);
+    return;
   }
 
   if (cmd === 'compact') {

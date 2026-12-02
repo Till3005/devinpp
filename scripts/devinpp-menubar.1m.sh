@@ -25,6 +25,11 @@ console.log(`D++ ${rescue ? rescue + '救' : active ? active + '跑' : risk ? ri
 console.log('---');
 console.log(`要救 ${rescue} · 可能在跑 ${active} · 风险 ${risk} · 空闲 ${count('idle')}`);
 console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开关关'} | color=${mode === 'enforce' ? '#3fb970' : mode === 'warn' ? '#d9a13c' : '#d95c5c'}`);
+if (state.probe?.state) {
+  const label = state.probe.state === 'limited' ? '限流中' : state.probe.state === 'available' ? '可用' : '异常';
+  console.log(`限流探针 ${label}${state.probe.resetAt ? ' · reset ' + state.probe.resetAt.slice(11, 19) : ''} | color=${state.probe.state === 'available' ? '#3fb970' : '#d9a13c'}`);
+} else console.log('限流探针 未运行');
+console.log(`探测限流（一次最小调用） | bash=${action} param1=probe terminal=false refresh=true`);
 console.log('打开 Devin++ 控制面 | href=http://127.0.0.1:3426/');
 console.log('---');
 if (rescueItems.length) {

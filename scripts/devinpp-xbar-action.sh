@@ -27,6 +27,10 @@ case "$action" in
   unwatch)
     curl -sS -m 8 -X POST "$BASE/api/unwatch?session=$id" >/dev/null
     ;;
+  probe)
+    confirm "探测限流会发送一次最小免费模型 prompt（OK）。确认继续？"
+    post_json "$BASE/api/probe" '{"confirm":true}'
+    ;;
   policy-warn)
     post_json "$BASE/api/policy" '{"mode":"warn"}'
     ;;

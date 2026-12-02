@@ -29,7 +29,7 @@ process.stdin.on('data', (chunk) => {
       reply(message, { sessionId: 'fake-probe', configOptions: configOptions() });
     } else if (message.method === 'session/load') {
       reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
-      setTimeout(() => send({
+      if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
         jsonrpc: '2.0',
         method: 'session/update',
         params: {
@@ -45,7 +45,17 @@ process.stdin.on('data', (chunk) => {
       if (promptFile) writeFileSync(promptFile, text);
       if (process.env.DEVINPP_FAKE_LIMITED === '1') {
         send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
-      } else reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
+      } else {
+        if (process.env.DEVINPP_FAKE_LIMITED === 'notify') setTimeout(() => send({
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: {
+            sessionId: message.params.sessionId,
+            update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
+          },
+        }), 20);
+        reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
+      }
     } else if (message.id !== undefined) reply(message, {});
   }
 });

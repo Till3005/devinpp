@@ -667,6 +667,16 @@ window.copyRescueCommand = (id) => {
   const cmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${id} --yes` : `devinpp rescue ${id} --yes`;
   navigator.clipboard?.writeText(cmd);
 };
+window.runProbe = async () => {
+  if (!confirm('探针会发送一次最小免费模型 prompt（OK）来判断限流是否解除。确认探测？')) return;
+  const r = await fetch('/api/probe', { method: 'POST', body: JSON.stringify({ confirm: true }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('探针失败：' + (body.error || r.status));
+  else if (body.probe?.state === 'limited') alert('仍被限流；到期救援会重新排队');
+  else if (body.probe?.state === 'available') alert('探针可用；到期救援可以继续发送');
+  else alert('探针异常：' + (body.probe?.error || '未知错误'));
+  load();
+};
 window.copyRescue = () => copyRescueCommand(selected);
 window.queueRescue = async () => {
   const r = await fetch('/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
@@ -811,6 +821,18 @@ function renderBoard() {
     <div class="board-wrap">
       <div class="board-head"><h2>本地成本/救援控制面</h2><span>${items.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</span></div>
       ${(state.globalRisks || []).map((r) => `<div class="banner" title="${esc((r.evidence || []).join('\n'))}">${esc(r.message)}</div>`).join('')}
+      ${(() => {
+        const p = state.probe || {};
+        const color = p.state === 'limited' ? 'var(--amber)' : p.state === 'error' ? 'var(--red)' : 'var(--faint)';
+        const text = p.state === 'limited'
+          ? `限流探针：仍被限流 · 下次重置 ${p.resetAt ? new Date(p.resetAt).toLocaleTimeString() : '未知'}`
+          : p.state === 'available'
+            ? `限流探针：可用 · 最近验证 ${p.at ? new Date(p.at).toLocaleTimeString() : '未知'}`
+            : p.state === 'error'
+              ? `限流探针失败：${p.error || '未知错误'}`
+              : '限流探针尚未运行；到期救援会自动先探测';
+        return `<div class="banner" style="color:${color};display:flex;justify-content:space-between;gap:12px;align-items:center"><span>${esc(text)}</span><button class="btn" style="flex-shrink:0" onclick="runProbe()">探测</button></div>`;
+      })()}
       ${items.length ? '' : `<div class="empty" style="min-height:180px"><div>没有匹配结果</div><div style="font-size:11px">试试 session id、模型或状态关键词</div></div>`}
       <div class="board-grid">
         ${lanes.map(([lane, title, color]) => `
@@ -1018,6 +1040,7 @@ async function renderSettings() {
   const featureRows = [
     ['hud', 'Desktop 状态条', '在 Devin Desktop 里显示上下文、额度和防护状态；关闭后下一次注入检查会移除。'],
     ['rescueQueue', '救援队列', '把中断 session 的恢复动作排队，到点后由 daemon 统一发送，避免手动盯冷却。'],
+    ['probeBeforeRescue', '救援前限流探针', '恢复发送前先用最小 OK prompt 验证限流是否解除；更准确，但每次探测也会占用一次免费模型调用。'],
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],
     ['notifications', '系统通知', '出现救援需求、成本风险或额度高位时发送 macOS 通知。'],

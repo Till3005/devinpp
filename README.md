@@ -9,7 +9,7 @@ Devin++ 是 Devin Desktop / Devin CLI 的本地增强控制面。它把用量归
 - **成本控制**：watch、救援、队列和 smoke 发送前统一经过 cost-guard；`enforce` 会把 devinpp 驱动的 session 纠回免费模型和 standard speed。
 - **用量对账**：本地 append-only ledger 记录 token、TPS、TTFT、cache、完成轮次；云端可见 session 显示官方 per-session ACU、子会话和 quota 历史。
 - **上下文保护**：context-guard 在上下文约 70% 时主动执行官方 `/compact`，并通过官方 always-on rule 防止低上下文导致仓促收尾。
-- **救援队列**：cooldown 恢复动作持久排队，daemon 到期统一调度，重启后不丢。
+- **救援队列**：cooldown 恢复动作持久排队；daemon 到期先用固定 probe session 发送最小 `OK` 探针，确认限流解除后才发送真实救援，仍限流则按 reset 时间重排；多个救援串行发送，并在 backoff 内复用探针结果，避免连续烧探针。
 - **Desktop 注入**：通过 CDP 在 Devin Desktop 显示状态条和救援信息。
 - **主动提醒**：救援需求、成本风险和额度高位会发送 macOS 通知。
 - **插件目录**：一键安装/移除 `devin-pstack` 与 `devin-desktop-zh`，并保留 GitHub/issue 入口。
@@ -62,6 +62,8 @@ node src/cli.ts policy                 # 查看成本策略
 node src/cli.ts policy --mode=enforce  # 强制免费模型 + standard speed
 node src/cli.ts watch <sessionId>      # 观察 session 并记录 ledger
 node src/cli.ts compact <sessionId> --yes
+node src/cli.ts probe                    # 探针 dry run，不发送
+node src/cli.ts probe --yes              # 发送最小 OK 探针
 node src/cli.ts queue list
 node src/cli.ts plugins list
 ```
@@ -91,7 +93,7 @@ node src/cli.ts smoke
 node src/cli.ts smoke --yes
 ```
 
-`smoke --yes` 只使用 `swe-2-high`、standard speed 和最小 prompt，但仍会占用免费模型 rate limit。
+`smoke --yes` 与 `probe --yes` 只使用 `swe-2-high`、standard speed 和最小 prompt，但仍会占用免费模型 rate limit。到期救援自动 probe 也有同样成本；这是准确调度的必要代价，不是零成本探测。
 
 ## 卸载
 
