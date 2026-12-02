@@ -34,7 +34,9 @@
     "install.sh",
     "uninstall.sh",
     "package-lock.json",
-    "LICENSE"
+    "LICENSE",
+    "docs",
+    "examples"
   ],
   "license": "MIT"
 }

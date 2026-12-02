@@ -31,6 +31,21 @@ function readUiRegistry() {
   try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [] }; }
 }
 function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
+function mergeMiddlewareUi(middleware: MiddlewareHost) {
+  const registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
+  for (const mw of middleware.list()) {
+    if (!mw.enabled || mw.error || !mw.ui) continue;
+    for (const kind of ['statusItems', 'panels', 'pages'] as const) {
+      for (const item of (mw.ui[kind] ?? []) as any[]) {
+        const id = cleanText(item?.id, 80);
+        if (!id) continue;
+        const base = { ...item, id: `mw:${mw.id}:${id}`, sourceMiddleware: mw.id };
+        registry[kind] = registry[kind].filter((old: any) => old.id !== base.id).concat(base);
+      }
+    }
+  }
+  return registry;
+}
 function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages', input: any) {
   const registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
   const item: any = { id: cleanText(input?.id, 80) };
@@ -490,9 +505,9 @@ export function serve() {
             writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
           } else registry = upsertUiItem(kind, patch.item ?? {});
           publishSse('change', { kind: 'ui-registry' });
-          return json(res, { ok: true, registry });
+          return json(res, { ok: true, registry: mergeMiddlewareUi(middleware) });
         }
-        return json(res, { apiVersion: 1, registry: readUiRegistry() });
+        return json(res, { apiVersion: 1, registry: mergeMiddlewareUi(middleware) });
       }
 
       if (url.pathname === '/api/middleware') {
@@ -500,6 +515,11 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
+          if (patch.reload === true) {
+            await middleware.load();
+            publishSse('change', { kind: 'middleware' });
+            return json(res, { ok: true, middleware: middleware.list() });
+          }
           const id = String(patch.id ?? '');
           if (!id) return json(res, { error: 'missing id' }, 400);
           middleware.setEnabled(id, patch.enabled !== false);
