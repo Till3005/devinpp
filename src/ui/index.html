@@ -1549,7 +1549,7 @@ async function renderUsage() {
       </div>
       <div class="metric-grid">
         <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
-        ${metric('可见云 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 含子会话`, null, null)}
+        ${metric('官方计费 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 免费/未结算可为 0`, null, null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
       </div>
