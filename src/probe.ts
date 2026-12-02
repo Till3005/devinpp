@@ -5,6 +5,7 @@ import { applyPolicy, loadPolicy } from './policy.ts';
 import { detectCooldown } from './detectors.ts';
 
 export interface ProbeState {
+  source?: string;
   sessionId?: string;
   at?: string;
   state?: 'available' | 'limited' | 'error';
@@ -18,7 +19,7 @@ export function probeStatePath(ledgerDir: string) { return join(ledgerDir, 'rate
 export function readProbeState(ledgerDir: string): ProbeState {
   try { return JSON.parse(readFileSync(probeStatePath(ledgerDir), 'utf8')); } catch { return {}; }
 }
-function writeProbeState(ledgerDir: string, state: ProbeState) {
+export function writeProbeState(ledgerDir: string, state: ProbeState) {
   const path = probeStatePath(ledgerDir);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
@@ -47,6 +48,25 @@ function cooldownEvidence(payload: unknown) {
   const alerts = detectCooldown([{ type: 'notification', at: new Date().toISOString(), data: payload as Record<string, any> }]);
   if (!alerts.length) return null;
   return { resetSeconds: Number(alerts[0].evidence?.resetSeconds) || undefined };
+}
+
+
+export function recordDesktopRateLimit(ledgerDir: string, opts: { resetAt: string; evidence?: string }) {
+  const prior = readProbeState(ledgerDir);
+  const resetMs = Date.parse(opts.resetAt);
+  if (!Number.isFinite(resetMs)) throw new Error('resetAt is invalid');
+  const state: ProbeState = {
+    ...prior,
+    source: 'desktop-notification',
+    at: new Date().toISOString(),
+    state: 'limited',
+    resetAt: new Date(resetMs).toISOString(),
+    proof: undefined,
+    error: opts.evidence?.slice(0, 500),
+  };
+  state.nextProbeAt = probeBackoffAt(state);
+  writeProbeState(ledgerDir, state);
+  return state;
 }
 
 export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; bin?: string }): Promise<ProbeState> {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -248,6 +248,18 @@ test('hud payload stays syntactically valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
 });
 
+
+test('desktop rate-limit notification parser extracts relative and exact reset times', () => {
+  const parse = new Function(RATE_LIMIT_NOTIFICATION_PARSER + '; return parseRateLimitNotificationText;')();
+  const now = Date.parse('2026-12-02T20:00:00.000Z');
+  const relative = parse('Rate limit reached. Try again in 5 minutes.', now);
+  assert.equal(Date.parse(relative.resetAt) - now, 5 * 60_000);
+  const chinese = parse('免费模型限流，3分钟后重置', now);
+  assert.equal(Date.parse(chinese.resetAt) - now, 3 * 60_000);
+  const exact = parse('Rate limit resets at 4:35 PM', now);
+  assert.ok(Date.parse(exact.resetAt) > now);
+  assert.equal(parse('Software update available', now), null);
+});
 
 test('middleware host loads user hooks and lets them rewrite prompts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-'));

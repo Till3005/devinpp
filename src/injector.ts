@@ -13,8 +13,46 @@ export interface HudSession {
   alerts: { severity: string; kind: string; message: string }[];
 }
 
+
+export const RATE_LIMIT_NOTIFICATION_PARSER = String.raw`
+function parseRateLimitNotificationText(text, nowMs) {
+  const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!/(rate\s*limit|cooldown|429|限流|速率限制|频率限制)/i.test(normalized)) return null;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  let m = normalized.match(/(?:in|after|within)\s+(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i);
+  if (!m) m = normalized.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\s+(?:until|before)\s+(?:reset|retry|recovery|availability)/i);
+  if (!m) m = normalized.match(/(\d+)\s*(秒|分钟|小时)\s*后(?:重置|恢复|重试|可用|续跑)?/);
+  if (!m) m = normalized.match(/(?:还有|剩余)\s*(\d+)\s*(秒|分钟|小时)/);
+  if (m) {
+    const amount = Number(m[1]);
+    const unit = String(m[2] || '').toLowerCase();
+    if (Number.isFinite(amount) && amount > 0) {
+      const ms = /hour|小时/.test(unit) ? amount * 3600000 : /minute|min|分钟/.test(unit) ? amount * 60000 : amount * 1000;
+      if (ms > 0 && ms <= 24 * 3600000) return { resetAt: new Date(now + ms).toISOString(), text: normalized.slice(0, 500) };
+    }
+  }
+  m = normalized.match(/(?:reset at|resets at|retry at|available at|until)\s+(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+  if (!m) m = normalized.match(/(?:重置时间|恢复时间|重试时间|直到|截至)\D{0,10}(\d{1,2})[:：](\d{2})/);
+  if (m) {
+    let hour = Number(m[1]);
+    const minute = Number(m[2]);
+    const meridiem = String(m[3] || '').toLowerCase();
+    if (meridiem === 'pm' && hour < 12) hour += 12;
+    if (meridiem === 'am' && hour === 12) hour = 0;
+    if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60) {
+      const d = new Date(now);
+      d.setHours(hour, minute, 0, 0);
+      if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+      return { resetAt: d.toISOString(), text: normalized.slice(0, 500) };
+    }
+  }
+  return { resetAt: null, text: normalized.slice(0, 500) };
+}
+`;
+
 export const HUD_PAYLOAD = `
 (function hud(state) {
+${RATE_LIMIT_NOTIFICATION_PARSER}
   const ID = 'devinpp-hud';
   if (state && state.features && state.features.hud === false) {
     const off = document.getElementById(ID);
@@ -207,6 +245,29 @@ export const HUD_PAYLOAD = `
     };
     fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', { method: 'POST', body: JSON.stringify(snapshot) }).catch(() => {});
   }
+  // ---- desktop rate-limit notification plane ---------------------------
+  function scanDesktopRateLimitNotification() {
+    const port = state && state.port || 3426;
+    const nodes = document.querySelectorAll('.notifications-toasts .notification-toast, .notifications-center .notification-list-item, [role="alert"], [class*="toast"], [class*="notification"]');
+    const seenText = new Set();
+    for (const node of nodes) {
+      const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+      const visible = node.getClientRects && node.getClientRects().length > 0;
+      if (!visible || !text || text.length > 1200 || seenText.has(text)) continue;
+      seenText.add(text);
+      const parsed = parseRateLimitNotificationText(text, now);
+      if (!parsed || !parsed.resetAt) continue;
+      const signature = parsed.resetAt + '|' + parsed.text;
+      const cache = window.__devinppRateLimitNotice = window.__devinppRateLimitNotice || {};
+      if (cache[signature] && now - cache[signature] < 60000) return;
+      cache[signature] = now;
+      for (const key of Object.keys(cache)) if (now - cache[key] > 3600000) delete cache[key];
+      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', { method: 'POST', body: JSON.stringify(parsed) }).catch(() => {});
+      return;
+    }
+  }
+  scanDesktopRateLimitNotification();
+
   // ---- middleware UI contributions --------------------------------------
   const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
   if (!mwCache.at || now - mwCache.at > 30000) {
@@ -389,7 +450,16 @@ export const HUD_PAYLOAD = `
     }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
-      const probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '限流已解除' : '探针异常';
+      let probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '限流已解除' : '探针异常';
+      if (probe.state === 'limited') {
+        const resetMs = Date.parse(probe.resetAt || probe.nextProbeAt || '');
+        if (Number.isFinite(resetMs) && resetMs > now) {
+          const totalSec = Math.max(0, Math.round((resetMs - now) / 1000));
+          const mm = Math.floor(totalSec / 60);
+          const ss = String(totalSec % 60).padStart(2, '0');
+          probeText += ' · ' + mm + ':' + ss;
+        }
+      }
       const probeColor = probe.state === 'limited' ? '#d9a13c' : probe.state === 'error' ? '#d9a13c' : null;
       strip.appendChild(stripChip(probeText, probeColor, probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')));
     }

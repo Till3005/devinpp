@@ -18,7 +18,7 @@ import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notificationStatePath, notifyOnce } from './notify.ts';
-import { probeBackoffAt, readProbeState, runRateLimitProbeExclusive } from './probe.ts';
+import { probeBackoffAt, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
@@ -910,6 +910,34 @@ export function serve() {
         }
       }
 
+      if (url.pathname === '/api/desktop-rate-limit' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        try {
+          const patch = JSON.parse(body || '{}');
+          const resetMs = Date.parse(String(patch.resetAt || ''));
+          if (!Number.isFinite(resetMs) || resetMs <= Date.now() || resetMs > Date.now() + 24 * 60 * 60 * 1000) {
+            return json(res, { error: 'resetAt must be a future timestamp within 24 hours' }, 400);
+          }
+          const probe = recordDesktopRateLimit(ledgerDir, { resetAt: new Date(resetMs).toISOString(), evidence: patch.text });
+          const queuePath = join(ledgerDir, 'queue.json');
+          const items = readQueue(queuePath);
+          let rescheduled = 0;
+          for (const item of items) {
+            if (item.state !== 'pending') continue;
+            const dueMs = Date.parse(item.dueAt ?? '') || 0;
+            if (dueMs < resetMs) {
+              item.dueAt = new Date(resetMs).toISOString();
+              rescheduled += 1;
+            }
+          }
+          if (rescheduled) writeQueue(queuePath, items);
+          publishSse('change', { kind: 'desktop-rate-limit' });
+          return json(res, { ok: true, probe, rescheduled });
+        } catch (e) {
+          return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+        }
+      }
       if (url.pathname === '/api/probe') {
         if (req.method === 'POST') {
           let body = '';
