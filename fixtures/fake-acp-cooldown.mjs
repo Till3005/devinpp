@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 const promptFile = process.env.DEVINPP_FAKE_PROMPT_FILE;
 const config = { model: 'swe-2-high', speed: 'standard' };
 let buffer = '';
@@ -45,6 +45,7 @@ process.stdin.on('data', (chunk) => {
     } else if (message.method === 'session/prompt') {
       const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
       if (promptFile) writeFileSync(promptFile, text);
+      if (process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE) appendFileSync(process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE, 'x\n');
       if (process.env.DEVINPP_FAKE_LIMITED === '1') {
         send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
       } else {
@@ -64,7 +65,7 @@ process.stdin.on('data', (chunk) => {
             update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.DEVINPP_FAKE_OUTPUT ?? 'OK' } },
           },
         });
-        reply(message, { stopReason: 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: 1 } });
+        reply(message, { stopReason: process.env.DEVINPP_FAKE_STOP_REASON ?? 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: Number(process.env.DEVINPP_FAKE_OUTPUT_TOKENS ?? 1) } });
       }
     } else if (message.id !== undefined) reply(message, {});
   }

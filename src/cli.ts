@@ -16,7 +16,7 @@ import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts
 import { MiddlewareHost } from './middleware.ts';
 import { installService, restartService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, compactionFailed, compactionTerminal, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
-import { readProbeState, runRateLimitProbe } from './probe.ts';
+import { readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
@@ -499,7 +499,7 @@ async function main() {
       if (prior.state) console.log(`last probe: ${prior.state} at ${prior.at ?? 'unknown'}${prior.resetAt ? ` resetAt=${prior.resetAt}` : ''}`);
       return;
     }
-    const probe = await runRateLimitProbe({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
+    const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
     console.log(`probe ${probe.state}: session=${probe.sessionId ?? 'unknown'}${probe.resetAt ? ` resetAt=${probe.resetAt}` : ''}${probe.error ? ` error=${probe.error}` : ''}`);
     return;
   }

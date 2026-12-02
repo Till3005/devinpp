@@ -1,6 +1,6 @@
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { connectAuthed } from './actions.ts';
+import { assertPromptCompleted, connectAuthed } from './actions.ts';
 import { applyPolicy, loadPolicy } from './policy.ts';
 import { detectCooldown } from './detectors.ts';
 import { parseResetAtFromText } from './reset-time.ts';
@@ -111,7 +111,8 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
     const probesInSession = Number(prior.probesInSession ?? 0) + 1;
     try {
       prompting = true;
-      await client.prompt(sessionId, 'Reply with exactly: OK');
+      const res = await client.prompt(sessionId, 'Reply with exactly: OK');
+      assertPromptCompleted(res, 'rate-limit probe');
       await new Promise((resolve) => setTimeout(resolve, 500));
       const cooldown = observed.map(cooldownEvidence).find(Boolean);
       const output = observed.map((params: any) => {
@@ -141,9 +142,49 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
   }
 }
 
+
+function probeLockPath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.lock'); }
+
+async function acquireProbeLock(ledgerDir: string) {
+  mkdirSync(ledgerDir, { recursive: true });
+  const path = probeLockPath(ledgerDir);
+  const token = `${process.pid}-${Date.now()}-${Math.random()}`;
+  for (let attempt = 0; attempt < 900; attempt += 1) {
+    try {
+      const fd = openSync(path, 'wx');
+      writeSync(fd, token);
+      closeSync(fd);
+      return () => {
+        try {
+          if (readFileSync(path, 'utf8') === token) unlinkSync(path);
+        } catch {
+        }
+      };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(path).mtimeMs > 120_000) unlinkSync(path);
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  throw new Error('timed out waiting for rate-limit probe lock');
+}
+
 let probeInFlight: Promise<ProbeState> | null = null;
 export function runRateLimitProbeExclusive(opts: { ledgerDir: string; cwd: string; bin?: string }): Promise<ProbeState> {
   if (probeInFlight) return probeInFlight;
-  probeInFlight = runRateLimitProbe(opts).finally(() => { probeInFlight = null; });
+  probeInFlight = (async () => {
+    const waitStartedAt = Date.now();
+    const release = await acquireProbeLock(opts.ledgerDir);
+    try {
+      const current = readProbeState(opts.ledgerDir);
+      if (current.at && Date.parse(current.at) >= waitStartedAt) return current;
+      return await runRateLimitProbe(opts);
+    } finally {
+      release();
+    }
+  })().finally(() => { probeInFlight = null; });
   return probeInFlight;
 }

@@ -427,6 +427,44 @@ test('probe only reports available after exact OK output', async () => {
   assert.equal(probe.probesInSession, 1);
 });
 
+
+test('probe does not count a cancelled or empty prompt as available', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-cancelled-'));
+  const priorStop = process.env.DEVINPP_FAKE_STOP_REASON;
+  process.env.DEVINPP_FAKE_STOP_REASON = 'cancelled';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'error');
+    assert.match(probe.error ?? '', /did not complete cleanly/);
+  } finally {
+    if (priorStop == null) delete process.env.DEVINPP_FAKE_STOP_REASON;
+    else process.env.DEVINPP_FAKE_STOP_REASON = priorStop;
+  }
+});
+
+
+test('concurrent CLI probes share a cross-process lock instead of burning duplicate prompts', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-lock-'));
+  const countFile = join(dir, 'prompt-count');
+  const env = {
+    ...process.env,
+    HOME: dir,
+    DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+    DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    DEVINPP_FAKE_PROMPT_COUNT_FILE: countFile,
+  };
+  const runProbe = () => new Promise<{ code: number | null; output: string }>((resolve) => {
+    const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'probe', '--yes'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+    child.on('close', (code) => resolve({ code, output }));
+  });
+  const results = await Promise.all([runProbe(), runProbe()]);
+  assert.deepEqual(results.map((r) => r.code), [0, 0], results.map((r) => r.output).join('\n'));
+  assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').filter(Boolean).length, 1);
+});
+
 test('probe treats wrong output as an error instead of availability', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-wrong-'));
   const prior = process.env.DEVINPP_FAKE_OUTPUT;
