@@ -28,7 +28,7 @@ process.stdin.on('data', (chunk) => {
     if (message.method === 'initialize') reply(message, { protocolVersion: 1 });
     else if (message.method === 'authenticate') reply(message, {});
     else if (message.method === 'session/new') {
-      reply(message, { sessionId: 'fake-probe', configOptions: configOptions() });
+      reply(message, { sessionId: process.env.DEVINPP_FAKE_NEW_SESSION_ID ?? 'fake-probe', configOptions: configOptions() });
     } else if (message.method === 'session/load') {
       reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
       if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({

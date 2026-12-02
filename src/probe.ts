@@ -16,6 +16,7 @@ export interface ProbeState {
   proof?: string;
   policy?: { model?: string; speed?: string };
   probesInSession?: number;
+  retiredSessionIds?: string[];
 }
 
 export function probeAgeSeconds(state: ProbeState, nowMs = Date.now()) {
@@ -35,6 +36,13 @@ export function probeFreshness(state: ProbeState, nowMs = Date.now()): 'fresh' |
 
 export function decorateProbeState(state: ProbeState, nowMs = Date.now()): ProbeState & { freshness: ReturnType<typeof probeFreshness>; ageSeconds: number | null } {
   return { ...state, freshness: probeFreshness(state, nowMs), ageSeconds: probeAgeSeconds(state, nowMs) };
+}
+
+
+const PROBE_SESSION_MAX_TURNS = 20;
+
+export function probeSessionIds(state: ProbeState) {
+  return new Set([state.sessionId, ...(Array.isArray(state.retiredSessionIds) ? state.retiredSessionIds : [])].filter(Boolean) as string[]);
 }
 
 export function probeStatePath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.json'); }
@@ -92,11 +100,25 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
   let prompting = false;
   let client: Awaited<ReturnType<typeof connectAuthed>> | null = null;
   let sessionId = prior.sessionId;
+  let probesBefore = Number(prior.probesInSession ?? 0);
+  const retiredSessionIds = Array.isArray(prior.retiredSessionIds) ? [...prior.retiredSessionIds] : [];
+  const persist = (state: ProbeState) => {
+    const fullState = { ...state, ...(retiredSessionIds.length ? { retiredSessionIds } : {}) };
+    writeProbeState(opts.ledgerDir, fullState);
+    return fullState;
+  };
   try {
     client = await connectAuthed({
       bin: opts.bin,
       onEvent: (_method, params) => { if (prompting) observed.push(params); },
     });
+    if (sessionId && probesBefore >= PROBE_SESSION_MAX_TURNS) {
+      retiredSessionIds.push(sessionId);
+      try { await client.closeSession(sessionId); } catch {
+      }
+      sessionId = undefined;
+      probesBefore = 0;
+    }
     let loaded: any = null;
     if (sessionId) {
       try { loaded = await client.sessionLoad(sessionId, opts.cwd); } catch { loaded = null; }
@@ -108,7 +130,7 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
     if (!sessionId) throw new Error('probe session id missing');
     const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy(), () => {});
     const policyEvidence = { ...(appliedPolicy.model ? { model: appliedPolicy.model } : {}), ...(appliedPolicy.speed ? { speed: appliedPolicy.speed } : {}) };
-    const probesInSession = Number(prior.probesInSession ?? 0) + 1;
+    const probesInSession = probesBefore + 1;
     try {
       prompting = true;
       const res = await client.prompt(sessionId, 'Reply with exactly: OK');
@@ -124,19 +146,16 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
         : output === 'OK'
           ? { sessionId, at: new Date().toISOString(), state: 'available', proof: 'exact-output-ok', policy: policyEvidence, probesInSession }
           : withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: `probe output mismatch: expected exact OK, got ${JSON.stringify(output || '(no output)')}`, policy: policyEvidence, probesInSession }, 5 * 60_000);
-      writeProbeState(opts.ledgerDir, state);
-      return state;
+      return persist(state);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       const limited = /cooldown|rate limit|429|model_cooldown/i.test(error);
       const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: limited ? 'limited' : 'error', error, policy: policyEvidence, probesInSession, ...(limited ? { resetAt: cooldownResetAt(error) } : {}) }, limited ? 10 * 60_000 : 5 * 60_000);
-      writeProbeState(opts.ledgerDir, state);
-      return state;
+      return persist(state);
     }
   } catch (e) {
     const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: e instanceof Error ? e.message : String(e) }, 5 * 60_000);
-    writeProbeState(opts.ledgerDir, state);
-    return state;
+    return persist(state);
   } finally {
     client?.dispose();
   }

@@ -20,7 +20,7 @@ import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
-import { probeBackoffAt, probeFreshness, runRateLimitProbe } from './probe.ts';
+import { probeBackoffAt, probeFreshness, runRateLimitProbe, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
@@ -442,6 +442,23 @@ test('probe does not count a cancelled or empty prompt as available', async () =
   }
 });
 
+
+
+test('probe rotates its internal session after twenty probes to bound context growth', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-rotate-'));
+  writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 20 });
+  const prior = process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+  process.env.DEVINPP_FAKE_NEW_SESSION_ID = 'new-probe';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.sessionId, 'new-probe');
+    assert.equal(probe.probesInSession, 1);
+    assert.deepEqual(probe.retiredSessionIds, ['old-probe']);
+  } finally {
+    if (prior == null) delete process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+    else process.env.DEVINPP_FAKE_NEW_SESSION_ID = prior;
+  }
+});
 
 test('concurrent CLI probes share a cross-process lock instead of burning duplicate prompts', { timeout: 10_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-lock-'));
