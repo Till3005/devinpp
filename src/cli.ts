@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { emitKeypressEvents } from 'node:readline';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
@@ -19,6 +19,7 @@ const args = process.argv.slice(2);
 const cmd = args[0];
 const verbose = args.includes('--verbose');
 const cwd = process.cwd();
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
 function flag(name: string) {
   const prefix = `--${name}=`;
@@ -26,10 +27,11 @@ function flag(name: string) {
 }
 
 function printUsage() {
-  console.log(`devinpp 0.0.1 — local rescue plane for Devin ACP sessions
+  console.log(`devinpp ${VERSION} — local rescue plane for Devin ACP sessions
 
 usage:
   devinpp doctor
+  devinpp setup [--no-launcher]
   devinpp replay <transcript.jsonl> [--stats] [--alerts]
   devinpp stats <ledger.jsonl>
   devinpp watch-fixture <transcript.jsonl>
@@ -87,6 +89,25 @@ function commandExists(command: string) {
   return spawnSync('sh', ['-lc', 'command -v -- "$1"', 'sh', command], { stdio: 'ignore' }).status === 0;
 }
 
+function firstDevinBin() {
+  const candidates = [process.env.DEVIN_BIN, 'devin', '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin'].filter(Boolean) as string[];
+  return candidates.find(commandExists);
+}
+
+async function urlReachable(url: string, timeoutMs = 1200) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) return true;
+    } catch {}
+    if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
 function makeEventLogger(out: string, middleware?: MiddlewareHost, sessionId?: string) {
   return (message: any) => {
     const event = normalizeRpcLine(JSON.stringify(message));
@@ -139,6 +160,7 @@ async function waitForCompaction(client: AcpClient, sessionId: string, timeoutMs
 }
 
 async function main() {
+  if (cmd === 'version' || cmd === '--version' || cmd === '-v') return console.log(VERSION);
   if (!cmd || cmd === 'help' || cmd === '--help') return printUsage();
   const middleware = new MiddlewareHost();
   await middleware.load();
@@ -256,9 +278,49 @@ async function main() {
   }
 
   if (cmd === 'doctor') {
-    const candidates = [process.env.DEVIN_BIN, 'devin', '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin'].filter(Boolean) as string[];
-    console.log('devinpp doctor');
-    for (const c of candidates) console.log(`${commandExists(c) ? 'ok' : 'missing'}  ${c}`);
+    const bin = firstDevinBin();
+    const service = serviceStatus();
+    const rows: Array<[string, string, string]> = [];
+    const add = (status: string, name: string, detail: string) => rows.push([status, name, detail]);
+    const nodeMajor = Number(process.versions.node.split('.')[0]);
+    add(nodeMajor >= 24 ? 'ok' : 'missing', 'Node.js', `${process.version}${nodeMajor >= 24 ? '' : '；需要 >= 24'}`);
+    add(bin ? 'ok' : 'missing', 'Devin CLI', bin || '未找到；安装 Devin Desktop 或设置 DEVIN_BIN');
+    if (bin) {
+      const plugins = spawnSync(bin, ['plugins', 'list'], { encoding: 'utf8', timeout: 8000 });
+      add(plugins.status === 0 && plugins.stdout.includes('devinpp-context-guard') ? 'ok' : 'warn', 'context-guard 官方插件', plugins.status === 0 && plugins.stdout.includes('devinpp-context-guard') ? '已安装' : '未确认；运行 devinpp setup');
+      const rule = spawnSync(bin, ['rules', 'show', 'context-pressure'], { encoding: 'utf8', timeout: 8000 });
+      add(rule.status === 0 ? 'ok' : 'warn', 'context-pressure 全局规则', rule.status === 0 ? '官方 rule loader 可读' : '未加载；运行 devinpp setup');
+    }
+    add(service.installed ? 'ok' : 'missing', 'daemon launchd', service.installed ? `installed running=${service.running}` : '未安装；运行 devinpp service install 或 devinpp setup');
+    add(service.running ? 'ok' : 'warn', 'daemon 运行', service.running ? 'launchd 已启动' : '已安装但未运行');
+    add(await urlReachable('http://127.0.0.1:3426/api/state') ? 'ok' : 'warn', 'Web 控制台', 'http://127.0.0.1:3426');
+    add(await urlReachable('http://127.0.0.1:9222/json/version') ? 'ok' : 'warn', 'Desktop CDP', '9222 不可达时用 devinpp desktop 启动');
+    add(existsSync('/Applications/Devin++.app') ? 'ok' : 'warn', 'Devin++ 启动器', existsSync('/Applications/Devin++.app') ? '/Applications/Devin++.app' : '未安装；运行 devinpp install-launcher');
+    add(existsSync(`${process.env.HOME}/Library/Application Support/xbar/plugins/devinpp-menubar.1m.sh`) ? 'ok' : 'warn', 'xbar 菜单栏', '可选组件');
+    add(existsSync('/Applications/Devin.app/Contents/Resources/app/.devin-zh-patched') ? 'ok' : 'warn', '中文语言补丁', '可选组件；OTA 后需重跑 devin-desktop-zh');
+    console.log(`devinpp doctor · v${VERSION}`);
+    for (const [status, name, detail] of rows) console.log(`${status.padEnd(7)} ${name.padEnd(24)} ${detail}`);
+    const missing = rows.some(([status, name]) => status === 'missing' && ['Node.js', 'Devin CLI'].includes(name));
+    if (missing) process.exitCode = 1;
+    return;
+  }
+
+  if (cmd === 'setup') {
+    const installed = installService();
+    console.log(`daemon service: ${installed.label}`);
+    const contextScript = new URL('../scripts/install-context-guard-plugin.sh', import.meta.url).pathname;
+    const context = spawnSync('sh', [contextScript], { encoding: 'utf8' });
+    process.stdout.write(context.stdout);
+    process.stderr.write(context.stderr);
+    if (context.status !== 0) throw new Error('context-guard plugin setup failed');
+    if (!args.includes('--no-launcher')) {
+      const launcherScript = new URL('../scripts/install-devinpp-launcher.sh', import.meta.url).pathname;
+      const launcher = spawnSync('sh', [launcherScript], { encoding: 'utf8' });
+      process.stdout.write(launcher.stdout);
+      process.stderr.write(launcher.stderr);
+      if (launcher.status !== 0) throw new Error('launcher setup failed');
+    }
+    console.log('setup complete; run `devinpp doctor` for verification');
     return;
   }
 

@@ -315,6 +315,7 @@ test('context guard sends official compact command at safe threshold', { timeout
     while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(existsSync(promptFile), true, output);
     assert.equal(readFileSync(promptFile, 'utf8'), '/compact');
+    while (!output.includes('context-guard: compact completed: status=completed stop=end_turn') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
     assert.match(output, /context-guard: auto-compact at 72\.0% context/);
     assert.match(output, /context-guard: compact completed: status=completed stop=end_turn/);
   } finally {

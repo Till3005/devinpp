@@ -1,6 +1,6 @@
 {
   "name": "devinpp",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,10 +9,32 @@
   "scripts": {
     "cli": "node src/cli.ts",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl && node src/cli.ts rescue demo-session"
+    "test": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl && node src/cli.ts rescue demo-session",
+    "verify": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl",
+    "release:check": "npm run verify && node src/cli.ts doctor",
+    "release": "npm run release:check && npm pack"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
     "typescript": "^7.0.2"
-  }
+  },
+  "bin": {
+    "devinpp": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "scripts",
+    "plugins",
+    "fixtures",
+    "design/devinpp-app-icon.icns",
+    "design/devinpp-app-icon.png",
+    "design/devinpp-logo.svg",
+    "design/devinpp-mark-white.png",
+    "README.md",
+    "install.sh",
+    "uninstall.sh",
+    "package-lock.json",
+    "LICENSE"
+  ],
+  "license": "MIT"
 }
