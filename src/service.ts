@@ -56,6 +56,11 @@ export function installService(repoRoot = defaultRepoRoot) {
   return { label: SERVICE_LABEL, path };
 }
 
+export function restartService() {
+  execFileSync('launchctl', ['kickstart', '-k', `gui/${uid()}/${SERVICE_LABEL}`]);
+  return { label: SERVICE_LABEL, path: servicePlistPath() };
+}
+
 export function uninstallService() {
   const path = servicePlistPath();
   if (existsSync(path)) {

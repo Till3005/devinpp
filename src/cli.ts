@@ -14,7 +14,7 @@ import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
 import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
 import { MiddlewareHost } from './middleware.ts';
-import { installService, serviceStatus, uninstallService } from './service.ts';
+import { installService, restartService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
 import { readProbeState, runRateLimitProbe } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
@@ -216,8 +216,8 @@ async function main() {
       return;
     }
     if (sub === 'restart') {
-      const installed = installService();
-      console.log(`restarted ${installed.label}: ${installed.path}`);
+      const installed = restartService();
+      console.log(`restarted ${installed.label}`);
       return;
     }
     if (sub === 'uninstall') {
