@@ -388,6 +388,22 @@ test('queue cancellation is durable and scoped', () => {
   assert.equal(readQueue(path).find((q) => q.id === 'q-sent')?.state, 'sent');
 });
 
+test('queue cancel CLI persists cancellation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-cli-'));
+  const queuePath = join(dir, 'queue.json');
+  const cli = join(process.cwd(), 'src/cli.ts');
+  const env = { ...process.env, HOME: dir };
+  const added = spawnSync(process.execPath, [cli, 'queue', 'add', 's-cli', 'continue work', `--queue=${queuePath}`], { env, encoding: 'utf8' });
+  assert.equal(added.status, 0, added.stderr);
+  const id = readQueue(queuePath)[0]?.id;
+  const cancelled = spawnSync(process.execPath, [cli, 'queue', 'cancel', `--id=${id}`, `--queue=${queuePath}`], { env, encoding: 'utf8' });
+  assert.equal(cancelled.status, 0, cancelled.stderr);
+  assert.match(cancelled.stdout, new RegExp(`cancelled ${id}`));
+  const listed = spawnSync(process.execPath, [cli, 'queue', 'list', `--queue=${queuePath}`], { env, encoding: 'utf8' });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /^cancelled\t/m);
+});
+
 test('queue cancellation before dispatch prompt prevents model burn', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-race-'));
   const queuePath = join(dir, 'queue.json');
