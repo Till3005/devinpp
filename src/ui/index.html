@@ -16,14 +16,18 @@
     --text: rgba(255,255,255,.9);
     --dim: rgba(255,255,255,.52);
     --faint: rgba(255,255,255,.34);
-    --green: #34c759;
-    --amber: #ff9f0a;
-    --red: #ff453a;
-    --blue: #49b0ff;
+    --green: #00ec7e;
+    --amber: #d9a13c;
+    --red: #f53b3a;
+    --blue: #7aa7c9;
     --mono: "SF Mono", ui-monospace, Menlo, monospace;
     --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", system-ui, sans-serif;
     --shadow-menu: 0 1px 2px rgba(0,0,0,.2);
     --shadow-overlay: 0 25px 50px -12px rgba(0,0,0,.5);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --ease-standard: cubic-bezier(.32,.72,0,1);
   }
   * { margin: 0; box-sizing: border-box; }
   html { background: var(--shell); }
@@ -38,15 +42,22 @@
   h1, h2, h3, .usage-head h2 { text-wrap: balance; }
   p, .banner, .setting-copy span, .note { text-wrap: pretty; }
   .utable, .stat .v, .quota, .metric-value, .ev { font-variant-numeric: tabular-nums; }
-  ::selection { background: rgba(73,176,255,.28); }
+  ::selection { background: rgba(122,167,201,.28); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: rgba(255,255,255,.2); }
   ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  @supports (corner-shape: superellipse(1.25)) {
+    :where(.metric-card,.usage-section,.proof-card,.context-card,.session-card,.board-kpi,.setting-section,.plugin-card,.timeline,.queue) { corner-shape: superellipse(1.25); }
+    :where(.session-status,.lane-count,.proof-status,.switch,.quota-ring,.proof-score) { corner-shape: round; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  }
   button, input { font: inherit; }
   button { -webkit-font-smoothing: inherit; }
   button:focus-visible, input:focus-visible, .sess:focus-visible, .session-card:focus-visible, .tab:focus-visible {
-    outline: 2px solid rgba(73,176,255,.5); outline-offset: 1px;
+    outline: 2px solid rgba(122,167,201,.5); outline-offset: 1px;
   }
 
   .topbar {
@@ -195,9 +206,9 @@
   .proof-top { display:flex;align-items:center;justify-content:space-between;gap:10px; }
   .proof-title { font-size:13px;line-height:19px;font-weight:540; }
   .proof-status { flex-shrink:0;font:10px var(--mono);padding:2px 6px;border-radius:999px;border:1px solid var(--line);color:var(--dim); }
-  .proof-status.pass { color:var(--green);border-color:rgba(52,199,89,.22); }
-  .proof-status.warn { color:var(--amber);border-color:rgba(255,159,10,.24); }
-  .proof-status.fail { color:var(--red);border-color:rgba(255,69,58,.25); }
+  .proof-status.pass { color:var(--green);border-color:rgba(0,236,126,.22); }
+  .proof-status.warn { color:var(--amber);border-color:rgba(217,161,60,.24); }
+  .proof-status.fail { color:var(--red);border-color:rgba(245,59,58,.25); }
   .proof-evidence { margin-top:7px;font-size:12px;line-height:18px;color:var(--text);word-break:break-word; }
   .proof-boundary { margin-top:5px;font-size:11px;line-height:17px;color:var(--faint); }
   .settings-box { padding: 20px 24px 32px; max-width: 980px; }
@@ -297,6 +308,8 @@
   }
   .toast.show { opacity:1;transform:translateY(0); }
 
+  .plugin-metrics { max-width:980px; }
+  .plugin-note { margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7;max-width:760px; }
   .plugin-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;max-width:980px; }
   .plugin-card {
     position:relative;display:flex;flex-direction:column;min-height:188px;padding:14px;border-radius:10px;
@@ -339,7 +352,7 @@
     transition: border-color .12s ease, background-color .12s ease;
   }
   input:hover { border-color: var(--line-strong) !important; }
-  input:focus { border-color: rgba(73,176,255,.45) !important; background: rgba(255,255,255,.04) !important; }
+  input:focus { border-color: rgba(122,167,201,.45) !important; background: rgba(255,255,255,.04) !important; }
   input::placeholder { color: var(--faint); }
 
 
@@ -521,7 +534,7 @@
 
   .proof-spectrum { display:flex;height:8px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.055);margin:-6px 0 18px;border:1px solid rgba(255,255,255,.055); }
   .proof-spectrum i { flex:1;min-width:5px;background:rgba(255,255,255,.18); }
-  .proof-spectrum i.pass { background:var(--green); }
+  .proof-spectrum i.pass { background:rgba(0,236,126,.56); }
   .proof-spectrum i.warn { background:var(--amber); }
   .proof-spectrum i.fail { background:var(--red); }
 
@@ -567,7 +580,7 @@
   .session-side { gap: 10px; font-size: 11px; }
   .mini-btn { height: 26px; padding: 0 9px; border-radius: 6px; font-size: 11px; }
 
-  .tabs { padding:3px;border-radius:10px;border:1px solid rgba(255,255,255,.065);background:rgba(255,255,255,.028);box-shadow:inset 0 1px 0 rgba(255,255,255,.025); }
+  .tabs { padding:3px;border-radius:var(--radius-md);border:1px solid rgba(255,255,255,.065);background:rgba(255,255,255,.028);box-shadow:inset 0 1px 0 rgba(255,255,255,.025); }
   .tab { height:28px;padding:0 11px;border-radius:7px;color:rgba(255,255,255,.48); }
   .tab:hover { background:rgba(255,255,255,.04);color:rgba(255,255,255,.76); }
   .tab.on { color:var(--text);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.075);box-shadow:0 1px 0 rgba(255,255,255,.045) inset,0 2px 8px rgba(0,0,0,.14); }
@@ -582,12 +595,12 @@
     border:1px solid rgba(255,255,255,.075);background:rgba(255,255,255,.035);color:rgba(255,255,255,.42);
     transition:border-color .15s ease,background-color .15s ease;
   }
-  .board-search:focus-within { border-color:rgba(73,176,255,.38);background:rgba(255,255,255,.05);color:rgba(255,255,255,.65); }
+  .board-search:focus-within { border-color:rgba(122,167,201,.38);background:rgba(255,255,255,.05);color:rgba(255,255,255,.65); }
   .board-search svg { width:14px;height:14px;flex-shrink:0; }
   .board-search input { flex:1;min-width:0;height:100%;border:0 !important;background:transparent !important;color:var(--text);outline:none;box-shadow:none;padding:0; }
   .board-kpis { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px; }
   .board-kpi {
-    padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.065);
+    padding:13px 14px;border-radius:var(--radius-lg);border:1px solid rgba(255,255,255,.065);
     background:linear-gradient(180deg,rgba(255,255,255,.034),rgba(255,255,255,.016));
   }
   .board-kpi span,.board-kpi small { display:block;font-size:11px;line-height:16px;color:rgba(255,255,255,.44); }
@@ -602,7 +615,7 @@
   .probe-strip.available .probe-dot { background:var(--green); }
   .probe-strip.limited .probe-dot { background:var(--amber); }
   .probe-strip.error .probe-dot { background:var(--red); }
-  .risk-banner { margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(255,69,58,.07);border:1px solid rgba(255,69,58,.16);color:rgba(255,255,255,.78);font-size:12px;line-height:18px; }
+  .risk-banner { margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.022);border:1px solid rgba(245,59,58,.12);color:rgba(255,255,255,.78);font-size:12px;line-height:18px; }
   .empty-state { min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px dashed rgba(255,255,255,.09);border-radius:14px;color:var(--dim); }
   .empty-state b { font-size:14px; }
   .empty-state span { font-size:12px;color:var(--faint); }
@@ -610,13 +623,13 @@
   .lane-title { display:flex;align-items:center;gap:7px;text-transform:uppercase;letter-spacing:.04em;font-size:11px;color:rgba(255,255,255,.48); }
   .lane-count { min-width:22px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.045);font-size:11px;color:rgba(255,255,255,.52); }
   .session-card { align-items:flex-start;padding:15px 16px;gap:16px; }
-  .session-card.rescue { border-color:rgba(255,159,10,.18);background:linear-gradient(180deg,rgba(255,159,10,.055),rgba(255,255,255,.018)); }
-  .session-card.risk { border-color:rgba(255,69,58,.16); }
+  .session-card.rescue { border-color:rgba(217,161,60,.18);background:linear-gradient(180deg,rgba(255,255,255,.034),rgba(255,255,255,.016)); }
+  .session-card.risk { border-color:rgba(245,59,58,.16); }
   .session-title-row { display:flex;align-items:center;gap:8px;min-width:0; }
   .session-title-row h3 { margin:0;font-size:15px;line-height:21px;font-weight:570;letter-spacing:-.012em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
   .session-status { flex-shrink:0;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10px;line-height:14px;background:rgba(255,255,255,.045);color:rgba(255,255,255,.55); }
-  .session-status.cool { color:var(--amber);background:rgba(255,159,10,.09); }
-  .session-status.run { color:var(--green);background:rgba(52,199,89,.08); }
+  .session-status.cool { color:var(--amber);background:rgba(217,161,60,.09); }
+  .session-status.run { color:var(--green);background:rgba(0,236,126,.08); }
   .session-meta { margin-top:4px;font-size:11px;line-height:17px;color:rgba(255,255,255,.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
   .session-chip-row { display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px; }
   .session-chip { display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border-radius:6px;background:rgba(255,255,255,.04);font-size:11px;color:rgba(255,255,255,.73);font-variant-numeric:tabular-nums; }
@@ -624,7 +637,7 @@
   .session-chip.good { color:var(--green); }
   .session-chip.subtle { color:rgba(255,255,255,.5); }
   .session-context { position:relative;height:17px;margin-top:9px;border-radius:999px;background:rgba(255,255,255,.045);overflow:hidden; }
-  .session-context i { position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,rgba(73,176,255,.35),rgba(73,176,255,.65)); }
+  .session-context i { position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,rgba(255,255,255,.28),rgba(255,255,255,.58)); }
   .session-context span { position:relative;z-index:1;display:block;padding:0 8px;font-size:10px;line-height:17px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums; }
   .session-reason { margin-top:8px;font-size:12px;line-height:18px;color:rgba(255,255,255,.48); }
   .session-card > .session-actions { opacity:1;margin-left:0;padding-top:2px;flex-direction:column;align-items:flex-end; }
@@ -647,21 +660,21 @@
   .quota-ring span { font-size:9px;color:var(--faint); }
   .metric-note { margin-top:5px;font-size:10px;line-height:15px;color:rgba(255,255,255,.34); }
   .context-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;margin:0 0 14px; }
-  .context-card { padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.032),rgba(255,255,255,.016)); }
+  .context-card { padding:13px 14px;border-radius:var(--radius-lg);border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.032),rgba(255,255,255,.016)); }
   .context-card-head { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px; }
   .context-card-head b { font-family:var(--mono);font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
   .context-card-head span { flex-shrink:0;font-size:10px;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.52); }
-  .context-card-head span.good { color:var(--green);background:rgba(52,199,89,.08); }
-  .context-card-head span.watch { color:var(--amber);background:rgba(255,159,10,.08); }
-  .context-card-head span.bad { color:var(--red);background:rgba(255,69,58,.08); }
+  .context-card-head span.good { color:var(--green);background:rgba(0,236,126,.08); }
+  .context-card-head span.watch { color:var(--amber);background:rgba(217,161,60,.08); }
+  .context-card-head span.bad { color:var(--red);background:rgba(245,59,58,.08); }
   .context-meter-row { display:grid;grid-template-columns:48px minmax(0,1fr) 54px;align-items:center;gap:8px;margin:7px 0; }
   .context-meter-row small { font-size:10px;color:rgba(255,255,255,.38); }
   .context-meter-row > span { font-size:11px;color:rgba(255,255,255,.72);font-variant-numeric:tabular-nums;text-align:right; }
   .context-meter { height:7px;border-radius:999px;background:rgba(255,255,255,.05);overflow:hidden; }
-  .context-meter i { display:block;height:100%;border-radius:inherit;background:rgba(255,159,10,.65); }
-  .context-meter-row.post .context-meter i { background:rgba(52,199,89,.62); }
+  .context-meter i { display:block;height:100%;border-radius:inherit;background:rgba(255,255,255,.42); }
+  .context-meter-row.post .context-meter i { background:rgba(255,255,255,.68); }
   .context-card-foot { display:flex;justify-content:space-between;gap:8px;margin-top:10px;font-size:10px;line-height:15px;color:rgba(255,255,255,.43);font-variant-numeric:tabular-nums; }
-  .proof-overview { display:flex;align-items:center;gap:18px;margin:-2px 0 18px;padding:14px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.016)); }
+  .proof-overview { display:flex;align-items:center;gap:18px;margin:-2px 0 18px;padding:14px 16px;border-radius:var(--radius-lg);border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.016)); }
   .proof-score { --size:82px;flex-direction:column; }
   .proof-score b { font-size:20px;line-height:24px;font-weight:590;font-variant-numeric:tabular-nums; }
   .proof-score span { font-size:10px;color:var(--faint); }
@@ -677,10 +690,10 @@
   .back-link:hover { color:var(--text); }
   .detail-title-block p { margin-top:4px;font-size:12px;line-height:18px;color:rgba(255,255,255,.46); }
   .detail-actions { margin-top:0;justify-content:flex-end;flex-shrink:0; }
-  .btn.quiet-danger { color:var(--red);border-color:rgba(255,69,58,.12);background:rgba(255,69,58,.035); }
-  .btn.quiet-danger:hover { background:rgba(255,69,58,.07); }
+  .btn.quiet-danger { color:var(--red);border-color:rgba(245,59,58,.12);background:rgba(245,59,58,.035); }
+  .btn.quiet-danger:hover { background:rgba(245,59,58,.07); }
   .mini-meter { height:4px;margin-top:8px;border-radius:999px;background:rgba(255,255,255,.055);overflow:hidden; }
-  .mini-meter i { display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,rgba(73,176,255,.48),rgba(73,176,255,.78)); }
+  .mini-meter i { display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,rgba(255,255,255,.32),rgba(255,255,255,.64)); }
   .timeline-empty { padding:28px 0;text-align:center;color:var(--faint);font-size:12px; }
   @media (max-width: 1200px) {
     body[data-tab="sessions"].has-selection .sidebar { display:none; }
@@ -718,7 +731,7 @@
   }
   .side-note b { display:inline-block;margin-right:6px; }
   .queue .btn { min-width:82px; }
-  .banner { margin:14px 30px 0;border-radius:12px;padding:11px 13px;background:rgba(255,159,10,.055);border-color:rgba(255,159,10,.14);color:rgba(255,255,255,.72); }
+  .banner { margin:14px 30px 0;border-radius:12px;padding:11px 13px;background:rgba(217,161,60,.055);border-color:rgba(217,161,60,.14);color:rgba(255,255,255,.72); }
 
   .settings-box { max-width:1080px; }
   .settings-grid { max-width:920px;gap:16px; }
@@ -734,7 +747,7 @@
   .setting-copy span { font-size:12px;line-height:18px;color:rgba(255,255,255,.53); }
   .switch { width:38px;height:22px;border-color:rgba(255,255,255,.11);background:rgba(255,255,255,.055); }
   .switch i { width:16px;height:16px;top:2px;left:2px;background:rgba(255,255,255,.68);box-shadow:0 1px 3px rgba(0,0,0,.35); }
-  .switch.on { background:rgba(52,199,89,.26);border-color:rgba(52,199,89,.34); }
+  .switch.on { background:rgba(0,236,126,.26);border-color:rgba(0,236,126,.34); }
   .switch.on i { transform:translateX(16px);background:#fff; }
   .choice-group { border-radius:9px;background:rgba(255,255,255,.028); }
   .choice-group .mode-btn { height:28px;padding:0 11px; }
@@ -788,6 +801,12 @@
 let state = null, selected = null;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
+const metricCardHtml = ({ label, value, sub = '', pct = null, tone = null, className = '' }) => `<div class="metric-card ${className}">
+  <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
+  <div class="metric-value">${esc(value)}</div>
+  <div class="metric-sub" title="${esc(sub)}">${esc(sub)}</div>
+  ${pct == null ? '' : `<div class="metric-bar"><i style="width:${Math.max(0, Math.min(100, pct))}%;background:${tone || 'rgba(255,255,255,.46)'}"></i></div>`}
+</div>`;
 const bootStartedAt = performance.now();
 function dismissBootLoader() {
   const boot = $('#boot-loader');
@@ -1386,14 +1405,10 @@ async function renderUsage() {
       <div class="context-card-foot"><span>回收 ${ctx.reclaimedTokens == null ? '–' : fmt(ctx.reclaimedTokens)}</span><span>后续 ${ctx.postCompactionCompleteTurns ?? 0} 轮 · ${ctx.postCompactionOutputTokens ? fmt(ctx.postCompactionOutputTokens) + ' out' : '无产出证据'}</span></div>
     </div>`;
   }).join('');
+  const quotaTone = quota?.weekly_percentage >= 80 ? 'var(--red)' : quota?.weekly_percentage >= 60 ? 'var(--amber)' : 'var(--green)';
   const quotaRing = quota?.weekly_percentage == null ? '' : `<div class="quota-ring" style="--pct:${Math.max(0, Math.min(100, quota.weekly_percentage))}%;--tone:${quotaTone}"><div><b>${quota.weekly_percentage}%</b><span>周额度</span></div></div>`;
 
-  const metric = (label, value, sub, pct, tone) => `<div class="metric-card">
-    <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
-    <div class="metric-value">${esc(value)}</div>
-    <div class="metric-sub" title="${esc(sub)}">${esc(sub)}</div>
-    ${pct == null ? '' : `<div class="metric-bar"><i style="width:${Math.max(0, Math.min(100, pct))}%;background:${tone || 'rgba(255,255,255,.46)'}"></i></div>`}
-  </div>`;
+  const metric = (label, value, sub, pct, tone) => metricCardHtml({ label, value, sub, pct, tone });
 
   const localRows = sessions.map((s) => {
     const cacheHit = s.input > 0 ? Math.round((s.cache / s.input) * 100) + '%' : '–';
@@ -1441,7 +1456,6 @@ async function renderUsage() {
       <td><div class="daybar"><i style="width:${Math.max(2, Math.round((row.input / maxInput) * 100))}%"></i></div></td>
     </tr>`).join('');
   const emptyLocal = `<div class="empty-block"><b>还没有可统计的本地完成回合</b><span>先观察一个 session；没有 agent_stopped 的记录不会被拿来推断消耗。</span></div>`;
-  const quotaTone = quota?.weekly_percentage >= 80 ? 'var(--red)' : quota?.weekly_percentage >= 60 ? 'var(--amber)' : 'var(--green)';
 
   $('#content').innerHTML = `
     <div class="usage-wrap">
@@ -1512,14 +1526,14 @@ async function renderProofs() {
   const count = (status) => items.filter((item) => item.status === status).length;
   const statusText = { pass: '已验证', warn: '部分验证', fail: '失败', unknown: '待证据' };
   const score = items.length ? Math.round((count('pass') / items.length) * 100) : 0;
-  const scoreTone = count('fail') ? 'var(--red)' : count('warn') ? 'var(--amber)' : 'var(--green)';
+  const scoreTone = count('fail') ? 'rgba(245,59,58,.72)' : count('warn') ? 'rgba(217,161,60,.72)' : 'rgba(0,236,126,.62)';
   $('#content').innerHTML = `<div class="usage-wrap">
     <div class="usage-hero"><h2>行为验证</h2><p>每个能力都必须用真实行为证明，不用“配置存在”或“请求发出”冒充成功。绿色是已验证，黄色是部分验证，灰色是还没有真实证据。</p></div>
     <div class="metric-grid">
-      <div class="metric-card"><div class="metric-label">已验证</div><div class="metric-value" style="color:var(--green)">${count('pass')}</div><div class="metric-sub">行为证据成立</div></div>
-      <div class="metric-card"><div class="metric-label">部分验证</div><div class="metric-value" style="color:var(--amber)">${count('warn')}</div><div class="metric-sub">存在但边界未闭环</div></div>
-      <div class="metric-card"><div class="metric-label">失败</div><div class="metric-value" style="color:var(--red)">${count('fail')}</div><div class="metric-sub">需要立即处理</div></div>
-      <div class="metric-card"><div class="metric-label">待证据</div><div class="metric-value">${count('unknown')}</div><div class="metric-sub">不伪造成功</div></div>
+      ${metricCardHtml({ label: '已验证', value: count('pass'), sub: '行为证据成立', tone: count('pass') ? 'var(--green)' : null })}
+      ${metricCardHtml({ label: '部分验证', value: count('warn'), sub: '存在但边界未闭环', tone: count('warn') ? 'var(--amber)' : null })}
+      ${metricCardHtml({ label: '失败', value: count('fail'), sub: '需要立即处理', tone: count('fail') ? 'var(--red)' : null })}
+      ${metricCardHtml({ label: '待证据', value: count('unknown'), sub: '不伪造成功' })}
     </div>
     <div class="proof-overview"><div class="proof-score" style="--pct:${score}%;--tone:${scoreTone}"><b>${score}%</b><span>验收完成度</span></div><div class="proof-overview-main"><div class="proof-overview-copy"><b>${count('fail') ? '有失败项需要处理' : count('warn') ? '主体可用，仍有边界未闭环' : '当前证据全部通过'}</b><span>${items.length} 项能力 · 每次 daemon 状态变化会重新评估</span></div><div class="proof-spectrum" aria-label="验证状态分布">${items.map((item) => `<i class="${esc(item.status)}" title="${esc(item.title)}"></i>`).join('')}</div></div></div>
     <section class="usage-section"><header><h3>验收矩阵</h3><span>更新于 ${esc((d.generatedAt || '').slice(11, 19) || '–')}</span></header><div class="section-body"><div class="proof-grid">
@@ -1659,12 +1673,20 @@ async function renderPlugins() {
       </div>
     </article>`;
   }).join('');
+  const installedCount = (d.plugins || []).filter((p) => p.installed === true).length;
+  const workflowCount = (d.plugins || []).filter((p) => p.kind === 'agent-workflow').length;
   $('#content').innerHTML = `
     <div class="usage-wrap">
-      <div class="usage-head"><h2>插件目录</h2><span>选择能增强当前工作的插件；其余保持关闭</span></div>
+      <div class="usage-hero"><h2>插件目录</h2><p>只安装能增强当前工作的插件；高风险工作流插件先确认 cost-guard，再一键启用。</p></div>
+      <div class="metric-grid plugin-metrics">
+        ${metricCardHtml({ label: '已安装', value: installedCount, sub: `${(d.plugins || []).length} 个可用插件`, tone: installedCount ? 'var(--green)' : null })}
+        ${metricCardHtml({ label: '工作流增强', value: workflowCount, sub: '可能放大模型消耗' })}
+        ${metricCardHtml({ label: '界面增强', value: (d.plugins || []).filter((p) => p.kind === 'desktop-localization').length, sub: '不改核心逻辑，可恢复' })}
+        ${metricCardHtml({ label: '安装通道', value: '官方', sub: '调用 devin plugins，不重写插件内容' })}
+      </div>
       ${d.error ? `<div class="banner">${esc(d.error)}</div>` : ''}
       <div class="plugin-grid">${cards}</div>
-      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7;max-width:760px">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
+      <div class="plugin-note">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
     </div>`;
 }
 

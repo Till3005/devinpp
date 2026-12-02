@@ -258,7 +258,7 @@ export const HUD_PAYLOAD = `
   function short(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function acuColor(acu, limit) {
     if (acu <= 0) return 'rgba(255,255,255,0.52)';
-    if (limit && acu / limit > 0.8) return '#d95c5c';
+    if (limit && acu / limit > 0.8) return '#f53b3a';
     return '#d9a13c';
   }
   // Thin status strip is independent of the sidebar panel: this is the always-visible face.
@@ -330,7 +330,7 @@ export const HUD_PAYLOAD = `
       const perf = [];
       if (live.turn && live.turn.tps != null) perf.push('TPS ' + fmtStatusNum(Math.round(live.turn.tps)));
       if (live.usage && live.usage.input > 0) perf.push('cache ' + Math.round((live.usage.cache / live.usage.input) * 100) + '%');
-      const dotColor = a.status === 'needs_rescue' ? '#ff9f0a' : a.status === 'at_risk' ? '#ff9f0a' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
+      const dotColor = a.status === 'needs_rescue' ? '#d9a13c' : a.status === 'at_risk' ? '#d9a13c' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
       strip.appendChild(stripChip((a.label || '空闲') + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
       const port = state && state.port || 3426;
@@ -360,14 +360,14 @@ export const HUD_PAYLOAD = `
       strip.title = '点击打开 Devin++ 控制台';
     }
     if (cloud.quota) {
-      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#ff9f0a' : null);
+      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : null);
       q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
       const probeText = probe.state === 'limited' ? 'probe limited' : probe.state === 'available' ? 'probe ok' : 'probe error';
-      const probeColor = probe.state === 'limited' ? '#ff9f0a' : probe.state === 'error' ? '#ff9f0a' : null;
+      const probeColor = probe.state === 'limited' ? '#d9a13c' : probe.state === 'error' ? '#d9a13c' : null;
       strip.appendChild(stripChip(probeText, probeColor, probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')));
     }
     for (const item of mwItems.slice(0, 4)) {
@@ -400,7 +400,7 @@ export const HUD_PAYLOAD = `
       const q = document.createElement('span');
       const wk = cloud.quota.weekly_percentage;
       q.textContent = '周 ' + wk + '%';
-      q.style.color = wk >= 80 ? '#d95c5c' : wk >= 50 ? '#d9a13c' : 'rgba(255,255,255,0.6)';
+      q.style.color = wk >= 80 ? '#f53b3a' : wk >= 50 ? '#d9a13c' : 'rgba(255,255,255,0.6)';
       q.title = '组织配额（app.devin.ai 计费 API 实测）\\n本周已用: ' + wk + '%' + '\\n今日已用: ' + cloud.quota.daily_percentage + '%' + '\\n周重置: ' + (cloud.quota.weekly_reset_at || '?') + '\\n透支余额: ' + cloud.quota.overage_balance;
       head.appendChild(q);
     }
@@ -461,7 +461,7 @@ export const HUD_PAYLOAD = `
       const dot = document.createElement('span');
       const busy = /working/i.test(p.status);
       const failed = /failed/i.test(p.status);
-      dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (failed ? '#ff453a' : busy ? '#34c759' : 'rgba(255,255,255,0.28)') + ';';
+      dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (failed ? '#f53b3a' : busy ? '#00ec7e' : 'rgba(255,255,255,0.28)') + ';';
       const name = document.createElement('span');
       name.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,' + (active ? '0.95' : '0.75') + ');' + (active ? 'font-weight:600;' : '');
       name.textContent = short(p.title || r.uuid.slice(0, 10), 22);
@@ -505,7 +505,7 @@ export const HUD_PAYLOAD = `
         const status = assessment.status || 'unknown';
         const isActive = status === 'possibly_active';
         const needsRescue = status === 'needs_rescue';
-        const statusColor = needsRescue ? '#ff9f0a' : isActive ? 'rgba(255,255,255,0.52)' : status === 'at_risk' ? '#ff9f0a' : 'rgba(255,255,255,0.28)';
+        const statusColor = needsRescue ? '#d9a13c' : isActive ? 'rgba(255,255,255,0.52)' : status === 'at_risk' ? '#d9a13c' : 'rgba(255,255,255,0.28)';
         ldot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + statusColor + ';';
         const lname = document.createElement('span');
         lname.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.75);';
@@ -524,7 +524,7 @@ export const HUD_PAYLOAD = `
           take.title = armed
             ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。'
             : '检测到最近 5 分钟内有活动。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。';
-          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:' + (armed ? 'rgba(217,92,92,0.22)' : 'rgba(63,185,112,0.14)') + ';color:' + (armed ? '#ff9a9a' : '#8ee0aa') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.035);color:' + (armed ? '#f53b3a' : 'rgba(255,255,255,0.72)') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
           take.onclick = (ev) => {
             ev.stopPropagation();
             if (!armed) {
@@ -576,7 +576,7 @@ export const HUD_PAYLOAD = `
               const barWrap = document.createElement('div');
               barWrap.style.cssText = 'height:3px;border-radius:999px;background:rgba(255,255,255,0.06);margin:4px 0 6px;overflow:hidden;';
               const bar = document.createElement('div');
-              bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#ff453a' : pct > 50 ? '#ff9f0a' : 'rgba(255,255,255,0.45)') + ';';
+              bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#f53b3a' : pct > 50 ? '#d9a13c' : 'rgba(255,255,255,0.45)') + ';';
               barWrap.appendChild(bar);
               barWrap.title = '占已知上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口来自 usage_update 或已验证 swe-2 事实）';
               det.appendChild(barWrap);
@@ -586,13 +586,13 @@ export const HUD_PAYLOAD = `
           if (l.durationSec > 30) kv('运行时长', fmtDur(l.durationSec));
           if (l.tokensPerMin) kv('token 速率', '~' + fmtNum(l.tokensPerMin) + '/min', null, '被动估算: 累计 token ÷ 活跃时长 — 非生成速度，真实 TPS 需 watch');
           if (live) {
-            if (live.turn) kv('实时 TPS', live.turn.tps != null ? String(Math.round(live.turn.tps)) : '—', '#3fb970', '来自 devinpp watch 实时流（usage_update 原值）');
+            if (live.turn) kv('实时 TPS', live.turn.tps != null ? String(Math.round(live.turn.tps)) : '—', '#00ec7e', '来自 devinpp watch 实时流（usage_update 原值）');
             if (live.turn && live.turn.ttftMs != null) kv('TTFT', live.turn.ttftMs + ' ms');
             if (live.ctx && live.ctx.cache != null) kv('cache 命中', fmtNum(live.ctx.cache), null, '缓存命中不计入新鲜输入 — 省钱关键指标');
             if (live.ctx && live.ctx.used != null) kv('ctx 占用', fmtNum(live.ctx.used) + ' / ' + fmtNum(live.ctx.size || 262000));
           }
           const isFree = /swe-2/i.test(l.model || '');
-          kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#3fb970' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
+          kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
             const steer = document.createElement('div');
@@ -668,8 +668,8 @@ export const HUD_PAYLOAD = `
       if (c && c.billing) { total += c.billing.acu_used; counted++; }
       panel.appendChild(item(short(p.title || r.uuid.slice(0, 8), 14) + (c && c.billing ? ' ' + c.billing.acu_used : ''), null, r.rowText));
     }
-    panel.appendChild(item(total + ' ACU' + (counted ? '' : '?'), total === 0 && counted ? '#3fb970' : '#d9a13c', '已证实 ACU 合计（仅计数有计费数据的 session）'));
-    if (cloud.quota) panel.appendChild(item('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#d95c5c' : null));
+    panel.appendChild(item(total + ' ACU' + (counted ? '' : '?'), total === 0 && counted ? '#00ec7e' : '#d9a13c', '已证实 ACU 合计（仅计数有计费数据的 session）'));
+    if (cloud.quota) panel.appendChild(item('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#f53b3a' : null));
   }
   return 'devinpp-hud-ok';
 })(STATE_PLACEHOLDER)
