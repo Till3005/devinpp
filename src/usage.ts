@@ -99,7 +99,7 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     const before = [...events.slice(0, i)].reverse().find((e) => e.type === 'usage');
     const endIndex = events.findIndex((e, j) => j > i && e.method === '_cognition.ai/compaction' && ['completed', 'failed'].includes(statusOf(e)));
     if (endIndex < 0 || statusOf(events[endIndex]) !== 'completed' || !before) continue;
-    const after = events.slice(endIndex + 1).find((e) => e.type === 'usage');
+    const after = events.slice(endIndex + 1).find((e) => e.type === 'usage' && Number(usageFrom(e).used) > 0);
     const beforeUsage = usageFrom(before);
     const afterUsage = after ? usageFrom(after) : null;
     lastPreCompactionTokens = Number(beforeUsage.used);
