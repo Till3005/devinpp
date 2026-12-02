@@ -1,0 +1,101 @@
+<p align="center">
+  <img src="design/devinpp-app-icon.png" alt="Devin++ icon" width="96">
+</p>
+
+# Devin++
+
+### Devin 的本地成本控制与续跑控制面
+
+Devin++ 是 Devin Desktop / Devin CLI 的本地伴随层。它观测本地 session、归因 token 用量、执行成本策略、等待免费模型限流解除、按优先级恢复中断工作，并在 Devin Desktop 内提供克制的状态层。
+
+它不是 Cognition 官方产品，也不绕过 Devin 的计费、权限、模型限制或速率限制。
+
+[English README](README.md) · [扩展 API](docs/extensions.md) · [运维指南](docs/operations.md)
+
+## 为什么需要它
+
+Devin 的使用成本分散在本地 session、云端 session、automation 和组织额度里；免费模型限流会打断本来健康的开发；长任务需要上下文维护；手动切模型或并行 session 也容易造成额外消耗。Devin++ 把这些放进同一个本地控制面，而不是替代 Devin 或把开发转移到另一个 agent。
+
+## 功能
+
+- **用量归因**：append-only ledger 记录 token、cache、TTFT、TPS、完成回合、压缩轮次；官方接口可用时显示 billable ACU。
+- **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed；`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。
+- **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
+- **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
+- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列和续跑状态。
+- **云端预算可见性**：控制台对账可见 cloud session、组织额度和启用的 automations；启停操作需要确认。
+- **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成和重要成本风险。
+
+## 快速开始
+
+要求 macOS、Devin Desktop、Node.js 24 或更高版本。
+
+```sh
+git clone https://github.com/Till3005/devinpp.git
+cd devinpp
+./install.sh
+```
+
+验证：
+
+```sh
+devinpp doctor
+open /Applications/Devin++.app
+open http://127.0.0.1:3426
+```
+
+`install.sh` 会安装依赖、配置 launchd daemon、安装 context-guard 插件，并构建原生 `Devin++.app` launcher。launcher 会带本地调试端口启动 Devin Desktop，用于可选的 Desktop 状态层。
+
+Devin Desktop OTA 后重跑幂等安装：
+
+```sh
+devinpp setup
+devinpp doctor
+```
+
+如果你同时使用独立的 `devin-desktop-zh` 补丁，先重跑那个项目的 installer，再运行 `devinpp setup`。
+
+## 常用命令
+
+```sh
+devinpp tui                     # 终端控制面
+devinpp policy                  # 查看成本策略
+devinpp watch <session-id>      # 记录 session ledger
+devinpp queue list              # 查看恢复队列
+devinpp probe                   # 查看 probe 会做什么
+devinpp probe --yes             # 发送一次最小 probe prompt
+devinpp compact <session-id>    # 查看官方压缩命令
+devinpp plugins list            # 插件目录
+```
+
+多数会改变状态的命令默认 dry run，需要显式 `--yes`。probe 和 smoke 只发送最小免费模型 prompt，但仍会占用一次免费模型请求。
+
+## 工作方式
+
+Devin++ 在 `127.0.0.1:3426` 运行一个本地 daemon。daemon 统一管理 append-only ledger、恢复队列、probe 状态、通知状态和 middleware 生命周期。Web 控制台、CLI、xbar 插件和 Desktop 状态层都是这个状态源的薄客户端。
+
+Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；中文本地化补丁是独立项目。云端数据在可用时通过已登录 Desktop renderer 读取，并带时间戳缓存在本地。
+
+## 安全与边界
+
+- 成本 enforce 不是系统防火墙；它覆盖 Devin++ 驱动的 session，手动 Desktop 漂移只能提示。
+- probe 成功只代表探测时刻可用，下一个 prompt 仍可能撞到供应商限流。
+- 自动权限批准只覆盖常规开发工具调用；高风险命令会拒绝或留给人处理。
+- compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。
+- 免费或未结算 session 的官方 billable ACU 可能为 0；Devin++ 会明确标注它是 billable ACU，而不是总用量。
+- 官方客户端目前没有可信的 import、fork-from-turn 或 turn rewind API，所以 Devin++ 不提供这些能力。
+
+## 开发
+
+```sh
+npm ci
+npm run verify
+npm run release:check
+npm run bench:local-index
+```
+
+`verify` 是 CI 使用的可移植检查。`release:check` 额外运行本机 doctor，要求在安装了 Devin Desktop 的 macOS 上执行。
+
+## License
+
+MIT
