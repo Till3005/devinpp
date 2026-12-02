@@ -1,4 +1,5 @@
 import type { NormalizedEvent } from './events.ts';
+import { parseResetAtFromText } from './reset-time.ts';
 
 export interface Alert {
   kind: 'cooldown' | 'repeated_error';
@@ -9,14 +10,16 @@ export interface Alert {
   at?: string;
 }
 
-function cooldownResetSeconds(data: Record<string, any>) {
+function cooldownResetSeconds(data: Record<string, any>, at?: string) {
   const direct = Number(data?.data?.reset_seconds ?? data?.reset_seconds);
   if (Number.isFinite(direct) && direct > 0) return direct;
   const text = JSON.stringify(data);
-  const minutes = text.match(/reset in (\d+) minutes?/i);
-  if (minutes) return Number(minutes[1]) * 60;
-  const seconds = text.match(/reset_seconds"?\s*:\s*"?(\d+)/i);
-  return seconds ? Number(seconds[1]) : undefined;
+  const secondsField = text.match(/reset_seconds"?\s*:\s*"?(\d+)/i);
+  if (secondsField) return Number(secondsField[1]);
+  const nowMs = Date.parse(at ?? '') || Date.now();
+  const resetAt = parseResetAtFromText(text, nowMs);
+  if (!resetAt) return undefined;
+  return Math.max(1, Math.ceil((Date.parse(resetAt) - nowMs) / 1000));
 }
 
 export function detectCooldown(events: NormalizedEvent[]): Alert[] {
@@ -24,7 +27,7 @@ export function detectCooldown(events: NormalizedEvent[]): Alert[] {
   for (const e of events) {
     const text = JSON.stringify(e.data).toLowerCase();
     if (text.includes('model_cooldown') || text.includes('free model rate limit') || text.includes('429')) {
-      const resetSeconds = cooldownResetSeconds(e.data);
+      const resetSeconds = cooldownResetSeconds(e.data, e.at);
       alerts.push({
         kind: 'cooldown',
         severity: 'warning',

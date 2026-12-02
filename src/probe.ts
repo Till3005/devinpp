@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { connectAuthed } from './actions.ts';
 import { applyPolicy, loadPolicy } from './policy.ts';
 import { detectCooldown } from './detectors.ts';
+import { parseResetAtFromText } from './reset-time.ts';
 
 export interface ProbeState {
   source?: string;
@@ -27,11 +28,7 @@ export function writeProbeState(ledgerDir: string, state: ProbeState) {
   renameSync(tmp, path);
 }
 function cooldownResetAt(message: string) {
-  const minutes = Number(message.match(/reset in (\d+) minutes?/i)?.[1]);
-  if (Number.isFinite(minutes) && minutes > 0) return new Date(Date.now() + minutes * 60_000).toISOString();
-  const sec = Number(message.match(/(?:reset|retry)[^0-9]{0,20}(\d+)\s*s/i)?.[1]);
-  if (!Number.isFinite(sec) || sec <= 0) return undefined;
-  return new Date(Date.now() + sec * 1000).toISOString();
+  return parseResetAtFromText(message);
 }
 export function probeBackoffAt(state: ProbeState, fallbackMs = 10 * 60_000, nowMs = Date.now()) {
   const floor = nowMs + 30_000;

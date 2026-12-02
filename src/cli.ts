@@ -17,6 +17,7 @@ import { MiddlewareHost } from './middleware.ts';
 import { installService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
 import { readProbeState, runRateLimitProbe } from './probe.ts';
+import { parseResetAtFromText } from './reset-time.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
 
@@ -446,7 +447,13 @@ async function main() {
         updateQueueItem(queuePath, item.id, { state: 'sent', sentAt: new Date().toISOString() });
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
       } catch (e) {
-        updateQueueItem(queuePath, item.id, { state: 'failed', error: e instanceof Error ? e.message : String(e) });
+        const message = e instanceof Error ? e.message : String(e);
+        if (/cooldown|rate limit|429|model_cooldown/i.test(message)) {
+          const resetAt = parseResetAtFromText(message);
+          updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
+        } else {
+          updateQueueItem(queuePath, item.id, { state: 'failed', error: message });
+        }
         throw e;
       } finally {
         client.dispose();

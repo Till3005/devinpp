@@ -14,13 +14,14 @@ import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
 import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
+import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
@@ -252,6 +253,17 @@ test('hud payload stays syntactically valid JavaScript', () => {
 });
 
 
+test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
+  const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { message: 'Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).' } }]);
+  assert.equal(alerts[0].evidence.resetSeconds, 274);
+});
+
+test('official rate-limit reset prefers exact UTC time over inaccurate relative text', () => {
+  const now = Date.parse('2026-12-02T20:56:26.444Z');
+  const text = '-32010: Reached free model rate limit. Please switch to a different model. Your limit will reset in 3 minutes (at 21:01 UTC).';
+  assert.equal(parseResetAtFromText(text, now), '2026-12-02T21:01:00.000Z');
+});
+
 test('desktop rate-limit notification parser extracts relative and exact reset times', () => {
   const parse = new Function(RATE_LIMIT_NOTIFICATION_PARSER + '; return parseRateLimitNotificationText;')();
   const now = Date.parse('2026-12-02T20:00:00.000Z');
@@ -261,6 +273,8 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
   assert.equal(Date.parse(chinese.resetAt) - now, 3 * 60_000);
   const exact = parse('Rate limit resets at 4:35 PM', now);
   assert.ok(Date.parse(exact.resetAt) > now);
+  const official = parse('Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).', Date.parse('2026-12-02T20:56:26.444Z'));
+  assert.equal(official.resetAt, '2026-12-02T21:01:00.000Z');
   assert.equal(parse('Software update available', now), null);
 });
 
@@ -400,6 +414,20 @@ test('probe treats wrong output as an error instead of availability', async () =
     if (prior == null) delete process.env.DEVINPP_FAKE_OUTPUT;
     else process.env.DEVINPP_FAKE_OUTPUT = prior;
   }
+});
+
+test('queue dispatch rate-limit failure stays pending with a future retry instead of permanent failure', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-rate-limit-'));
+  const queuePath = join(dir, 'queue.json');
+  const fixture = join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs');
+  const item = addQueueItem(queuePath, 'fake-session', 'Reply with exactly: OK');
+  const result = spawnSync(process.execPath, ['src/cli.ts', 'queue', 'dispatch', 'fake-session', `--queue=${queuePath}`, `--out=${join(dir, 'fake.jsonl')}`, '--yes', `--bin=${fixture}`], { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, DEVINPP_FAKE_LIMITED: '1' } });
+  assert.notEqual(result.status, 0);
+  const after = readQueue(queuePath).find((q) => q.id === item.id);
+  assert.ok(after);
+  assert.equal(after.state, 'pending');
+  assert.equal(after.attempts, 1);
+  assert.ok(Date.parse(after.dueAt ?? '') > Date.now() - 1000);
 });
 
 test('probe backoff never hot-loops on an already-past reset', () => {

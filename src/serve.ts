@@ -195,6 +195,12 @@ function reusableProbeBackoff() {
   return null;
 }
 
+function reusableProbeAvailability() {
+  const probe = readProbeState(ledgerDir);
+  if (probe.state === 'available' && probe.at && Date.now() - Date.parse(probe.at) < 60_000) return probe;
+  return null;
+}
+
 function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
   const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending'))[0];
   if (!item) throw new Error('no pending queue item');
@@ -394,7 +400,8 @@ async function state() {
     });
     return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
   });
-  const activeFreeIds = locals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
+  const visibleLocals = locals.filter((l) => l.id !== readProbeState(ledgerDir).sessionId);
+  const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
   if (activeFreeIds.length > 1) {
     globalRisks.push({
@@ -424,7 +431,7 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), queue, dispatching, injectorState: activeInjector?.state ?? 'detached' };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
 }
 
 
@@ -1110,7 +1117,7 @@ export function serve() {
       probeInFlight = true;
       void (async () => {
         try {
-          const cachedProbe = reusableProbeBackoff();
+          const cachedProbe = reusableProbeBackoff() ?? reusableProbeAvailability();
           const probe = loadFeatures().probeBeforeRescue
             ? cachedProbe ?? await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot })
             : { state: 'available' as const };

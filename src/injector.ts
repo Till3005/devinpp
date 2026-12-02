@@ -19,6 +19,17 @@ function parseRateLimitNotificationText(text, nowMs) {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   if (!/(rate\s*limit|cooldown|429|限流|速率限制|频率限制)/i.test(normalized)) return null;
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const utcExact = normalized.match(/\bat\s+(\d{1,2}):(\d{2})\s*UTC\b/i);
+  if (utcExact) {
+    const hour = Number(utcExact[1]);
+    const minute = Number(utcExact[2]);
+    if (hour >= 0 && hour < 24 && minute >= 0 && minute < 60) {
+      const current = new Date(now);
+      let resetMs = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate(), hour, minute, 0, 0);
+      if (resetMs < now - 5 * 60000) resetMs += 24 * 3600000;
+      return { resetAt: new Date(resetMs).toISOString(), text: normalized.slice(0, 500) };
+    }
+  }
   let m = normalized.match(/(?:in|after|within)\s+(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i);
   if (!m) m = normalized.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\s+(?:until|before)\s+(?:reset|retry|recovery|availability)/i);
   if (!m) m = normalized.match(/(\d+)\s*(秒|分钟|小时)\s*后(?:重置|恢复|重试|可用|续跑)?/);
@@ -336,6 +347,28 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     return '#d9a13c';
   }
   // Thin status strip is independent of the sidebar panel: this is the always-visible face.
+  const hudQueue = (state && state.queue) || [];
+  const hudDispatching = (state && state.dispatching) || [];
+  function rescueInfo(id) {
+    const items = hudQueue.filter((q) => q && q.sessionId === id);
+    if (!items.length) return null;
+    const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
+    const running = hudDispatching.indexOf(id) >= 0;
+    if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。优先级 P' + ((pending && pending.priority) || 50) };
+    if (pending) {
+      const dueMs = Date.parse(pending.dueAt || '');
+      const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
+      const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
+      return { kind: 'pending', label: waitingProbe ? '续跑排队 ' + due : '待探测续跑', color: '#d9a13c', title: '恢复 prompt 已在持久队列；发送前会先探针确认限流解除。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
+    }
+    const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
+    if (!terminal) return null;
+    const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
+    if (!Number.isFinite(atMs) || Date.now() - atMs > 120000) return null;
+    if (terminal.state === 'failed') return { kind: 'failed', label: '续跑失败', color: '#f53b3a', title: terminal.error || '恢复回合失败' };
+    return { kind: 'sent', label: '恢复回合完成', color: null, title: 'Devin++ 的恢复回合已完成；后续输出会直接出现在这个 session 里。' };
+  }
+
   function renderStatusStrip() {
     const topBar = document.body;
     const bar = topBar || document.querySelector('.part.banner') || document.querySelector('.part.statusbar .left-items-container') || document.querySelector('.part.statusbar');
@@ -354,29 +387,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     strip.style.width = Math.max(240, Math.round(window.innerWidth - sidebarRight)) + 'px';
     const localsNow = (state && state.locals) || [];
     const ledgersNow = (state && state.sessions) || [];
-    const queueNow = (state && state.queue) || [];
-    const dispatchingNow = (state && state.dispatching) || [];
     const ledgerMap = {};
     for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
-    function rescueInfo(id) {
-      const items = queueNow.filter((q) => q && q.sessionId === id);
-      if (!items.length) return null;
-      const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
-      const running = dispatchingNow.indexOf(id) >= 0;
-      if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。优先级 P' + ((pending && pending.priority) || 50) };
-      if (pending) {
-        const dueMs = Date.parse(pending.dueAt || '');
-        const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
-        const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
-        return { kind: 'pending', label: waitingProbe ? '续跑排队 ' + due : '待探测续跑', color: '#d9a13c', title: '恢复 prompt 已在持久队列；发送前会先探针确认限流解除。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
-      }
-      const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
-      if (!terminal) return null;
-      const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
-      if (!Number.isFinite(atMs) || Date.now() - atMs > 120000) return null;
-      if (terminal.state === 'failed') return { kind: 'failed', label: '续跑失败', color: '#f53b3a', title: terminal.error || '恢复回合失败' };
-      return { kind: 'sent', label: '恢复回合完成', color: null, title: 'Devin++ 的恢复回合已完成；后续输出会直接出现在这个 session 里。' };
-    }
     const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
@@ -829,6 +841,7 @@ async function findWorkbenchTarget(port: number): Promise<CdpTarget | null> {
 
 export class CdpInjector {
   state: InjectorState = 'detached';
+  lastError?: string;
   #port: number;
   #timer: ReturnType<typeof setInterval> | null = null;
   #getState: () => Promise<unknown>;
@@ -862,7 +875,8 @@ export class CdpInjector {
       const appState = await this.#getState();
       const result = await this.evaluate(target.webSocketDebuggerUrl, buildExpression(appState));
       this.state = result === 'devinpp-hud-ok' ? 'live' : 'stale';
-    } catch {
+    } catch (e) {
+      this.lastError = e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300);
       this.state = 'stale';
     }
     return this.state;
@@ -880,7 +894,11 @@ export class CdpInjector {
         clearTimeout(timer);
         ws.close();
         if (msg.error) reject(new Error(msg.error.message));
-        else resolve(msg.result?.result?.value);
+        else if (msg.result?.exceptionDetails) reject(new Error(msg.result.exceptionDetails.exception?.description ?? msg.result.exceptionDetails.text ?? 'injection exception'));
+        else {
+          this.lastError = undefined;
+          resolve(msg.result?.result?.value);
+        }
       };
       ws.onerror = () => { clearTimeout(timer); reject(new Error('ws error')); };
     });
