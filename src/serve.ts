@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, cancelQueueItems, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, writeQueue } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -294,6 +294,7 @@ async function scanAutoContinuity() {
     if (ageSec < 120) continue;
     const existing = queueItems.filter((q) => q.sessionId === local.id).at(-1);
     if (existing?.state === 'pending') continue;
+    if (cancelledItemBlocksAutoRescue(existing, local.last_activity_at)) continue;
     const recentActivityAt = Date.parse(existing?.sentAt ?? existing?.createdAt ?? '') || 0;
     if (recentActivityAt && now - recentActivityAt < 30 * 60_000) continue;
     const item = addQueueItem(queuePath, local.id, recoveryPrompt('unfinished local session; automatic continuity rescue'), undefined, local.priority, 'auto-unfinished');
@@ -659,6 +660,18 @@ function usageReport() {
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
 
+function trustedWriteOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+    return loopback && Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80)) === PORT;
+  } catch {
+    return false;
+  }
+}
+
 export function serve() {
   const middleware = new MiddlewareHost();
   void middleware.load();
@@ -980,6 +993,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
+        if (!trustedWriteOrigin(req)) return json(res, { error: 'untrusted origin' }, 403);
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');

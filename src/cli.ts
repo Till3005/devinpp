@@ -461,6 +461,11 @@ async function main() {
           return;
         }
         const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
+        const afterMiddleware = readQueue(queuePath).find((q) => q.id === item.id);
+        if (afterMiddleware?.state !== 'pending') {
+          console.log(`cancelled ${item.id}: no rescue prompt sent`);
+          return;
+        }
         promptSent = true;
         const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'queue dispatch');
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
@@ -478,11 +483,16 @@ async function main() {
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
       } catch (e) {
         const latest = readQueue(queuePath).find((q) => q.id === item.id);
+        const message = e instanceof Error ? e.message : String(e);
         if (latest?.state === 'cancelled') {
-          console.log(promptSent ? `cancelled ${item.id}: rescue prompt may already have been sent` : `cancelled ${item.id}: no rescue prompt sent`);
+          if (promptSent) {
+            updateQueueItem(queuePath, item.id, { state: 'failed', failedAt: new Date().toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
+            console.log(`cancelled ${item.id}: rescue prompt had already been sent and failed`);
+          } else {
+            console.log(`cancelled ${item.id}: no rescue prompt sent`);
+          }
           return;
         }
-        const message = e instanceof Error ? e.message : String(e);
         if (/cooldown|rate limit|429|model_cooldown/i.test(message)) {
           const resetAt = parseResetAtFromText(message);
           updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });

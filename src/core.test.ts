@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addQueueItem, cancelQueueItems, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -404,6 +404,14 @@ test('queue cancel CLI persists cancellation', () => {
   assert.match(listed.stdout, /^cancelled\t/m);
 });
 
+test('cancelled auto rescue stays suppressed until newer session activity', () => {
+  const cancelledAt = '2026-12-02T20:00:00.000Z';
+  const item = { id: 'q', sessionId: 's', text: 'x', state: 'cancelled' as const, createdAt: cancelledAt, cancelledAt };
+  assert.equal(cancelledItemBlocksAutoRescue(item, Math.floor(Date.parse(cancelledAt) / 1000)), true);
+  assert.equal(cancelledItemBlocksAutoRescue(item, Math.floor(Date.parse(cancelledAt) / 1000) - 10), true);
+  assert.equal(cancelledItemBlocksAutoRescue(item, Math.floor(Date.parse(cancelledAt) / 1000) + 10), false);
+});
+
 test('queue cancellation before dispatch prompt prevents model burn', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-race-'));
   const queuePath = join(dir, 'queue.json');
@@ -741,6 +749,67 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 20_000 },
   }
 });
 
+test('cancelled in-flight failure is recorded as failed rather than cancelled', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-inflight-'));
+  const queuePath = join(dir, 'queue.json');
+  const promptFile = join(dir, 'prompt.txt');
+  const item = addQueueItem(queuePath, 'fake-session', 'Continue the previous task');
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'queue', 'dispatch', 'fake-session', `--queue=${queuePath}`, `--out=${join(dir, 'fake.jsonl')}`, '--yes', `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`], {
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_FAKE_LIMITED: '1', DEVINPP_FAKE_PROMPT_DELAY_MS: '250' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const deadline = Date.now() + 5000;
+  while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(existsSync(promptFile), true, output);
+  cancelQueueItems(queuePath, { id: item.id });
+  const exitCode = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(exitCode, 0, output);
+  assert.match(output, /had already been sent and failed/);
+  assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'failed');
+});
+
+test('queue cancellation during middleware prevents dispatch prompt', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-middleware-'));
+  const queuePath = join(dir, 'queue.json');
+  const promptFile = join(dir, 'prompt.txt');
+  const middlewareDir = join(dir, '.config', 'devinpp', 'middleware');
+  mkdirSync(middlewareDir, { recursive: true });
+  writeFileSync(join(middlewareDir, 'cancel-hook.mjs'), `import { readFileSync, writeFileSync } from 'node:fs';
+export default { async onPrompt() {
+  const path = process.env.DEVINPP_TEST_QUEUE_TO_CANCEL;
+  const items = JSON.parse(readFileSync(path, 'utf8'));
+  for (const q of items) if (q.state === 'pending') { q.state = 'cancelled'; q.cancelledAt = new Date().toISOString(); }
+  writeFileSync(path, JSON.stringify(items));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+} };
+`);
+  const item = addQueueItem(queuePath, 'fake-session', 'Continue the previous task');
+  const child = spawn(process.execPath, [
+    join(process.cwd(), 'src/cli.ts'),
+    'queue',
+    'dispatch',
+    'fake-session',
+    `--queue=${queuePath}`,
+    `--out=${join(dir, 'fake.jsonl')}`,
+    '--yes',
+    `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`,
+  ], {
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_TEST_QUEUE_TO_CANCEL: queuePath },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const exitCode = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(exitCode, 0, output);
+  assert.match(output, /no rescue prompt sent/);
+  assert.equal(existsSync(promptFile), false, output);
+  assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'cancelled');
+});
+
 test('queue cancel endpoint cancels all pending work without dispatching it', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-api-'));
   const ledgerDir = join(dir, 'ledger');
@@ -772,19 +841,25 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
     const deadline = Date.now() + 10_000;
-    let cancelled = 0;
-    while (Date.now() < deadline) {
+    let up = false;
+    while (Date.now() < deadline && !up) {
       try {
-        const r = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
-        if (r.ok) {
-          cancelled = (await r.json()).cancelled;
-          break;
-        }
+        up = (await fetch(`http://127.0.0.1:${port}/api/queue`)).ok;
       } catch {
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (!up) await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    assert.equal(cancelled, 2, output);
+    assert.equal(up, true, output);
+    const hostile = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { origin: 'https://evil.example' },
+      body: JSON.stringify({ all: true }),
+    });
+    assert.equal(hostile.status, 403);
+    assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    const valid = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
+    assert.equal(valid.ok, true, output);
+    assert.equal((await valid.json()).cancelled, 2);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'cancelled'), true);
     assert.equal(existsSync(promptFile), false);
   } finally {

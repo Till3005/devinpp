@@ -107,6 +107,14 @@ export function cancelQueueItems(path: string, selector: { id?: string; sessionI
   });
 }
 
+export function cancelledItemBlocksAutoRescue(item: QueueItem | undefined, lastActivityAtSec: number | undefined): boolean {
+  if (!item || item.state !== 'cancelled') return false;
+  const cancelledMs = Date.parse(item.cancelledAt ?? item.createdAt);
+  if (!Number.isFinite(cancelledMs)) return true;
+  const activityMs = (lastActivityAtSec ?? 0) * 1000;
+  return !activityMs || activityMs <= cancelledMs;
+}
+
 export function addQueueItem(path: string, sessionId: string, text: string, dueAt?: string, priority?: number, reason?: string): QueueItem {
   return withQueueLock(path, () => {
     const items = readQueue(path);
