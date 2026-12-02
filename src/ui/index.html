@@ -548,6 +548,10 @@ async function renderDetail() {
   const unfinished = local?.unfinished;
   const rescueCmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${selected} --yes` : `devinpp rescue ${selected} --yes`;
   const cool = s.alerts?.find(a => a.kind === 'cooldown');
+  const cacheRate = s.usage?.input > 0 ? Math.round((s.usage.cache / s.usage.input) * 100) + '%' : '–';
+  const compactionText = s.compaction?.lastResult
+    ? `${s.compaction.lastResult}${s.compaction.lastError ? ' · ' + s.compaction.lastError : ''}`
+    : '–';
   $('#content').innerHTML = `
     <div class="detail-head">
       <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
@@ -564,10 +568,12 @@ async function renderDetail() {
     <div class="stats">
       <div class="stat"><div class="k">Context</div><div class="v">${fmt(s.ctx?.used)} <small>/ ${fmt(s.ctx?.size)}</small></div></div>
       <div class="stat"><div class="k">Input / Output</div><div class="v">${fmt(s.ctx?.input)} <small>/ ${fmt(s.ctx?.output)}</small></div></div>
-      <div class="stat"><div class="k">Cache read</div><div class="v">${s.ctx?.cache ?? '–'}</div></div>
+      <div class="stat"><div class="k">Cache hit</div><div class="v">${cacheRate}</div></div>
+      <div class="stat"><div class="k">Turns</div><div class="v">${s.usage?.turns ?? '–'}</div></div>
       <div class="stat"><div class="k">TTFT</div><div class="v">${s.turn?.ttftMs ? (s.turn.ttftMs/1000).toFixed(1)+'s' : '–'}</div></div>
       <div class="stat"><div class="k">TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
       <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
+      <div class="stat"><div class="k">压缩状态</div><div class="v" title="${esc(compactionText)}">${esc(compactionText)}</div></div>
     </div>
     ${unfinished ? `<div class="banner">最后一条有效消息是用户输入，回合没有 assistant 完成记录。可先接管 watch 止损；恢复会消耗模型调用，命令在右侧可复制。</div>` : ''}
     ${cool ? `<div class="banner">检测到模型冷却 — CLI 已支持 --auto-queue 自动恢复；Web 一键恢复在下一迭代</div>` : ''}

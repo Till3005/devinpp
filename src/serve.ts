@@ -14,6 +14,7 @@ import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost } from './middleware.ts';
+import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notifyOnce } from './notify.ts';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -268,6 +269,7 @@ async function state() {
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
       ...summarizeData(events),
       usage: aggregateUsageEvents(events),
+      compaction: readCompactState(compactStatePath(path)),
     };
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
