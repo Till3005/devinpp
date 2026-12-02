@@ -506,6 +506,25 @@ test('probe preserves async cooldown evidence when the prompt does not complete 
   }
 });
 
+test('probe retires an unloadable internal session before replacing it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-retire-load-'));
+  writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 1 });
+  const priorFail = process.env.DEVINPP_FAKE_FAIL_LOAD_IDS;
+  const priorNew = process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+  process.env.DEVINPP_FAKE_FAIL_LOAD_IDS = 'old-probe';
+  process.env.DEVINPP_FAKE_NEW_SESSION_ID = 'replacement-probe';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.sessionId, 'replacement-probe');
+    assert.deepEqual(probe.retiredSessionIds, ['old-probe']);
+  } finally {
+    if (priorFail == null) delete process.env.DEVINPP_FAKE_FAIL_LOAD_IDS;
+    else process.env.DEVINPP_FAKE_FAIL_LOAD_IDS = priorFail;
+    if (priorNew == null) delete process.env.DEVINPP_FAKE_NEW_SESSION_ID;
+    else process.env.DEVINPP_FAKE_NEW_SESSION_ID = priorNew;
+  }
+});
+
 test('probe rotates its internal session after twenty probes to bound context growth', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-rotate-'));
   writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 20 });

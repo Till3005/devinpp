@@ -127,6 +127,7 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
       try { loaded = await withTimeout(client.sessionLoad(sessionId, opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session load timed out'); } catch { loaded = null; }
     }
     if (!loaded) {
+      if (sessionId && !retiredSessionIds.includes(sessionId)) retiredSessionIds.push(sessionId);
       loaded = await withTimeout(client.sessionNew(opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session creation timed out');
       sessionId = String((loaded as any).sessionId ?? (loaded as any).id);
     }
