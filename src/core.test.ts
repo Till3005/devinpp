@@ -506,17 +506,6 @@ test('probe preserves async cooldown evidence when the prompt does not complete 
   }
 });
 
-test('probe reclaims a stale lock only when its owner process is dead', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-stale-lock-'));
-  const lockPath = join(dir, 'rate-limit-probe.lock');
-  writeFileSync(lockPath, '999999:0:test');
-  const old = new Date(Date.now() - 60_000);
-  utimesSync(lockPath, old, old);
-  const probe = await runRateLimitProbeExclusive({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
-  assert.equal(probe.state, 'available');
-  assert.equal(existsSync(lockPath), false);
-});
-
 test('probe rotates its internal session after twenty probes to bound context growth', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-rotate-'));
   writeProbeState(dir, { sessionId: 'old-probe', at: new Date().toISOString(), state: 'available', probesInSession: 20 });

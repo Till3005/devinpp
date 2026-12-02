@@ -1,4 +1,5 @@
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { assertPromptCompleted, connectAuthed, withTimeout } from './actions.ts';
 import { applyPolicy, loadPolicy } from './policy.ts';
@@ -167,42 +168,34 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
 }
 
 
-function probeLockPath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.lock'); }
-
-
 async function acquireProbeLock(ledgerDir: string) {
   mkdirSync(ledgerDir, { recursive: true });
-  const path = probeLockPath(ledgerDir);
-  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
-  for (let attempt = 0; attempt < 900; attempt += 1) {
-    try {
-      const fd = openSync(path, 'wx');
-      writeSync(fd, token);
-      closeSync(fd);
-      const heartbeat = setInterval(() => {
-        try {
-          if (readFileSync(path, 'utf8') === token) utimesSync(path, new Date(), new Date());
-        } catch {
-        }
-      }, 5_000);
-      heartbeat.unref();
-      return () => {
-        clearInterval(heartbeat);
-        try {
-          if (readFileSync(path, 'utf8') === token) unlinkSync(path);
-        } catch {
-        }
-      };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  const db = new DatabaseSync(join(ledgerDir, 'rate-limit-probe-lock.sqlite'));
+  let acquired = false;
+  try {
+    for (let attempt = 0; attempt < 1200; attempt += 1) {
       try {
-        if (Date.now() - statSync(path).mtimeMs > 30_000) unlinkSync(path);
-      } catch {
+        db.exec('BEGIN IMMEDIATE');
+        acquired = true;
+        break;
+      } catch (e) {
+        if (!/database is locked/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    if (!acquired) throw new Error('timed out waiting for rate-limit probe lock');
+    return () => {
+      try {
+        db.exec('ROLLBACK');
+      } finally {
+        db.close();
+      }
+    };
+  } catch (e) {
+    try { db.close(); } catch {
+    }
+    throw e;
   }
-  throw new Error('timed out waiting for rate-limit probe lock');
 }
 
 let probeInFlight: Promise<ProbeState> | null = null;
