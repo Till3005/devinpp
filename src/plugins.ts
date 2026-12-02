@@ -8,6 +8,9 @@ export interface PluginCatalogEntry {
   summary: string;
   risk: string;
   costNote: string;
+  repoUrl: string;
+  starUrl: string;
+  issueUrl: string;
 }
 
 export const pluginCatalog: PluginCatalogEntry[] = [
@@ -18,6 +21,9 @@ export const pluginCatalog: PluginCatalogEntry[] = [
     summary: '工程工作流技能包：/poteto-mode、评审、并行 worker 等。',
     risk: '包含高 fanout 工作流； swarm/arena 前请先开启 cost-guard enforce。',
     costNote: '调用并行/循环技能时会放大模型消耗。',
+    repoUrl: 'https://github.com/Till3005/devin-pstack',
+    starUrl: 'https://github.com/Till3005/devin-pstack/stargazers',
+    issueUrl: 'https://github.com/Till3005/devin-pstack/issues/new',
   },
   {
     id: 'devin-desktop-zh',
@@ -26,6 +32,9 @@ export const pluginCatalog: PluginCatalogEntry[] = [
     summary: 'Devin Desktop 中文语言包：菜单、设置、会话面板和登录态界面中文化。',
     risk: '安装后还需运行其官方 setup/patch；会修改本机 Devin.app，但有备份、可 restore。',
     costNote: '不增加模型消耗；OTA 升级后需要重跑一次安装。',
+    repoUrl: 'https://github.com/Till3005/devin-desktop-zh',
+    starUrl: 'https://github.com/Till3005/devin-desktop-zh/stargazers',
+    issueUrl: 'https://github.com/Till3005/devin-desktop-zh/issues/new',
   },
 ];
 

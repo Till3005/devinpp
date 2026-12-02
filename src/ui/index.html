@@ -994,18 +994,18 @@ async function renderPlugins() {
       <td>${esc(p.id)}</td>
       <td>${p.installed === null ? '未知' : p.installed ? '已安装' : '可安装'}</td>
       <td>${esc(p.kind)}</td>
-      <td>${esc(p.summary)}</td>
+      <td>${esc(p.summary)}<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><a href="${esc(p.repoUrl)}" target="_blank" style="color:var(--accent);text-decoration:none">GitHub</a><a href="${esc(p.starUrl)}" target="_blank" style="color:var(--faint);text-decoration:none">点 Star</a><a href="${esc(p.issueUrl)}" target="_blank" style="color:var(--faint);text-decoration:none">报 Issue</a></div></td>
       <td style="max-width:280px;white-space:normal">${esc(p.risk)}<br><span style="color:var(--faint)">${esc(p.costNote)}</span></td>
       <td>${p.installed
         ? `<button class="mini-btn danger" onclick="pluginAction('${esc(p.id)}','remove')">移除</button>`
-        : `<button class="mini-btn primary" onclick="pluginAction('${esc(p.id)}','install')">安装</button>`}</td>
+        : `<button class="mini-btn primary" onclick="pluginAction('${esc(p.id)}','install')">一键安装</button>`}</td>
     </tr>`).join('');
   $('#content').innerHTML = `
     <div class="usage-wrap">
       <div class="usage-head"><h2>插件目录</h2><span>官方插件安装器 · 先看状态，再一键安装</span></div>
       ${d.error ? `<div class="banner">${esc(d.error)}</div>` : ''}
       <table class="utable">
-        <tr><th>插件</th><th>状态</th><th>类型</th><th>说明</th><th>风险/成本</th><th>操作</th></tr>
+        <tr><th>插件</th><th>状态</th><th>类型</th><th>说明/社区</th><th>风险/成本</th><th>操作</th></tr>
         ${rows}
       </table>
       <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
