@@ -555,7 +555,7 @@ export function serve() {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
     try {
       if (url.pathname === '/') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(uiHtml);
       }
       if (url.pathname === '/design/devinpp-mark-white.png') {
