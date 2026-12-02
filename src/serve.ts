@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -22,6 +22,7 @@ import { probeBackoffAt, readProbeState, runRateLimitProbeExclusive } from './pr
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
+import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -184,7 +185,7 @@ function reusableProbeBackoff() {
 }
 
 function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
-  const item = readQueue(queuePath).find((q) => q.sessionId === id && q.state === 'pending');
+  const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending'))[0];
   if (!item) throw new Error('no pending queue item');
   if (!ignoreDue && !queueItemDue(item)) throw new Error(`queue item is not due until ${item.dueAt}`);
   const running = liveDispatchPid(id);
@@ -205,6 +206,74 @@ function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
   dispatches.set(id, child);
   publishSse('change', { kind: 'queue-dispatch' });
   return { already: false, item, pid: child.pid };
+}
+
+function spawnWatcher(id: string, force = false) {
+  const running = liveWatcherPid(id);
+  if (running) return { already: true, pid: running };
+  const outPath = join(ledgerDir, `${id}.jsonl`);
+  const logPath = join(ledgerDir, `${id}.watch.log`);
+  const logFd = openSync(logPath, 'w');
+  const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--cwd=${sessionWorkingDirectory(id)}`, `--out=${outPath}`, `--queue=${join(ledgerDir, 'queue.json')}`, '--auto-rescue'];
+  if (force) childArgs.push('--force');
+  const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
+  closeSync(logFd);
+  if (child.pid) writeFileSync(watchPidPath(id), String(child.pid));
+  child.on('exit', () => {
+    watchers.delete(id);
+    try {
+      if (Number(readFileSync(watchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(watchPidPath(id));
+    } catch {
+    }
+  });
+  child.unref();
+  watchers.set(id, child);
+  return { already: false, pid: child.pid, child, logPath };
+}
+
+const autoWatchRetryAt = new Map<string, number>();
+
+async function scanAutoContinuity() {
+  const features = loadFeatures();
+  if (!features.autoWatch && !features.autoResume) return;
+  const current = await state();
+  const now = Date.now();
+  const queuePath = join(ledgerDir, 'queue.json');
+  const queueItems = readQueue(queuePath);
+  const probeSessionId = readProbeState(ledgerDir).sessionId;
+  const candidates = current.locals
+    .filter((l: any) => l.id !== probeSessionId && /swe-2/i.test(l.model ?? '') && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
+    .sort((a: any, b: any) => (b.priority - a.priority) || ((b.last_activity_at ?? 0) - (a.last_activity_at ?? 0)));
+  if (features.autoWatch) {
+    const maxWatchers = Math.max(1, Number(process.env.DEVINPP_MAX_AUTO_WATCHERS ?? 3));
+    const activeCount = current.locals.filter((l: any) => l.watching).length;
+    let slots = Math.max(0, maxWatchers - activeCount);
+    for (const local of candidates) {
+      if (!slots) break;
+      if ((autoWatchRetryAt.get(local.id) ?? 0) > now) continue;
+      const started = spawnWatcher(local.id);
+      autoWatchRetryAt.set(local.id, now + 60_000);
+      if (!started.already) {
+        slots -= 1;
+        console.error(`auto-watch armed for ${local.id} (priority ${local.priority})`);
+      }
+    }
+  }
+  if (!features.autoResume) return;
+  const nowSec = Math.floor(now / 1000);
+  for (const local of current.locals) {
+    if (local.id === probeSessionId || !/swe-2/i.test(local.model ?? '') || local.priority <= 0 || local.assessment?.status !== 'needs_rescue') continue;
+    const ageSec = local.last_node_at ? nowSec - local.last_node_at : 9999;
+    if (ageSec < 120) continue;
+    const existing = queueItems.filter((q) => q.sessionId === local.id).at(-1);
+    if (existing?.state === 'pending') continue;
+    const recentActivityAt = Date.parse(existing?.sentAt ?? existing?.createdAt ?? '') || 0;
+    if (recentActivityAt && now - recentActivityAt < 30 * 60_000) continue;
+    const item = addQueueItem(queuePath, local.id, recoveryPrompt('unfinished local session; automatic continuity rescue'), undefined, local.priority, 'auto-unfinished');
+    queueItems.push(item);
+    console.error(`auto-rescue queued ${item.id} for ${local.id} (priority ${local.priority}); probe gates dispatch`);
+    publishSse('change', { kind: 'queue', sessionId: local.id });
+  }
 }
 
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
@@ -286,6 +355,7 @@ async function liveSessions() {
 
 async function state() {
   const live = await liveSessions();
+  const priorities = readSessionPriorities();
   const ids = new Set<string>([...ledgerSessions()]);
   for (const s of live.sessions) ids.add(String((s as any).sessionId ?? (s as any).id ?? (s as any).name));
   const sessions = [...ids].filter(Boolean).map((id) => {
@@ -300,6 +370,7 @@ async function state() {
       ...summary,
       usage: aggregateUsageEvents(events),
       compaction: compactState.lastResult ? compactState : summary.compaction,
+      priority: sessionPriority(id, priorities),
     };
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
@@ -325,7 +396,7 @@ async function state() {
       inputTokens: ledger?.usage?.input ?? null,
       cacheReadTokens: ledger?.usage?.cache ?? null,
     });
-    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment };
+    return { ...l, watching, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
   });
   const activeFreeIds = locals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
@@ -354,7 +425,7 @@ async function state() {
       evidence: uncappedAutomations,
     });
   }
-  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), probe: readProbeState(ledgerDir), injectorState: activeInjector?.state ?? 'detached' };
+  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), injectorState: activeInjector?.state ?? 'detached' };
 }
 
 
@@ -670,7 +741,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -784,6 +855,27 @@ export function serve() {
         }
       }
 
+      if (url.pathname === '/api/priority' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = String(patch.sessionId ?? '');
+        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        const priority = setSessionPriority(id, patch.priority);
+        const queuePath = join(ledgerDir, 'queue.json');
+        const items = readQueue(queuePath);
+        let changed = false;
+        for (const item of items) {
+          if (item.sessionId === id && item.state === 'pending') {
+            item.priority = priority;
+            changed = true;
+          }
+        }
+        if (changed) writeQueue(queuePath, items);
+        publishSse('change', { kind: 'priority', sessionId: id, priority });
+        return json(res, { ok: true, sessionId: id, priority, priorities: readSessionPriorities() });
+      }
+
       if (url.pathname === '/api/queue') {
         const queuePath = join(ledgerDir, 'queue.json');
         if (req.method === 'POST') {
@@ -791,8 +883,9 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           if (!patch.sessionId) return json(res, { error: 'missing sessionId' }, 400);
-          const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')));
-            publishSse('change', { kind: 'queue' });
+          const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(String(patch.sessionId));
+          const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')), patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
+          publishSse('change', { kind: 'queue' });
           return json(res, { ok: true, item });
         }
         return json(res, { items: readQueue(queuePath) });
@@ -853,23 +946,9 @@ export function serve() {
         const id = url.searchParams.get('session') ?? '';
         if (!id) return json(res, { error: 'missing session' }, 400);
         if (liveWatcherPid(id) !== null) return json(res, { ok: true, already: true });
-        const outPath = join(ledgerDir, `${id}.jsonl`);
-        const logPath = join(ledgerDir, `${id}.watch.log`);
-        const logFd = openSync(logPath, 'w');
-        const childArgs = [join(srcDir, 'cli.ts'), 'watch', id, `--out=${outPath}`, `--queue=${join(ledgerDir, 'queue.json')}`, '--auto-rescue'];
-        if (url.searchParams.get('force') === '1') childArgs.push('--force');
-        const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
-        closeSync(logFd);
-        if (child.pid) writeFileSync(watchPidPath(id), String(child.pid));
-        child.on('exit', () => {
-          watchers.delete(id);
-          try {
-            if (Number(readFileSync(watchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(watchPidPath(id));
-          } catch {
-          }
-        });
-        child.unref();
-        watchers.set(id, child);
+        const started = spawnWatcher(id, url.searchParams.get('force') === '1');
+        const child = started.child!;
+        const logPath = started.logPath!;
         for (let i = 0; i < 40; i++) {
           if (existsSync(logPath) && readFileSync(logPath, 'utf8').includes(`watching ${id}`)) {
             publishSse('change', { kind: 'watch', sessionId: id });
@@ -916,13 +995,22 @@ export function serve() {
       .finally(() => { notificationScanning = false; });
   }, notifyScanMs);
   notificationScanner.unref();
+  let continuityScanning = false;
+  const continuityScanner = setInterval(() => {
+    if (continuityScanning) return;
+    continuityScanning = true;
+    void scanAutoContinuity()
+      .catch((e) => console.error(`auto-continuity scan failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => { continuityScanning = false; });
+  }, Math.max(2_000, Number(process.env.DEVINPP_CONTINUITY_SCAN_MS ?? 10_000)));
+  continuityScanner.unref();
   const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
   let probeInFlight = false;
   const rescueScheduler = setInterval(() => {
     if (anyLiveDispatch()) return;
     const queuePath = join(ledgerDir, 'queue.json');
-    for (const item of readQueue(queuePath)) {
-      if (item.state !== 'pending' || !item.dueAt || !queueItemDue(item) || probeInFlight) continue;
+    const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.state === 'pending' && queueItemDue(q)))[0];
+    if (item && !probeInFlight) {
       probeInFlight = true;
       void (async () => {
         try {

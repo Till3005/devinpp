@@ -15,8 +15,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, readQueue, writeQueue } from './actions.ts';
 import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
+import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
 test('spike fixture exposes usage and turn stats', () => {
   const events = replayTranscript('fixtures/spike-session.jsonl');
@@ -452,6 +454,108 @@ test('steer endpoint sends prompt through cost-guarded ACP and records evidence'
     const ledger = readFileSync(join(ledgerDir, 'fake-session.jsonl'), 'utf8');
     assert.match(ledger, /steer_sent/);
     assert.match(ledger, /steer now/);
+  } finally {
+    child.kill();
+  }
+});
+
+test('rescue queue ordering is strict priority then due time', () => {
+  const items = [
+    { id: 'low', sessionId: 'a', priority: 10, dueAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'high', sessionId: 'b', priority: 90, dueAt: '2026-01-01T00:10:00Z', createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'mid-earlier', sessionId: 'c', priority: 50, dueAt: '2026-01-01T00:01:00Z', createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'mid-later', sessionId: 'd', priority: 50, dueAt: '2026-01-01T00:02:00Z', createdAt: '2026-01-01T00:00:00Z' },
+  ];
+  assert.deepEqual(sortRescueQueue(items, {}).map((q) => q.id), ['high', 'mid-earlier', 'mid-later', 'low']);
+  assert.equal(compareRescueQueueItems(items[0], items[1], {}) > 0, true);
+});
+
+test('due auto-rescue dispatches highest priority session first', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-priority-dispatch-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const promptFile = join(dir, 'prompt.txt');
+  const queuePath = join(ledgerDir, 'queue.json');
+  const now = new Date().toISOString();
+  writeQueue(queuePath, [
+    { id: 'q-low', sessionId: 'low-session', text: 'LOW priority rescue', state: 'pending', createdAt: now, priority: 10 },
+    { id: 'q-high', sessionId: 'high-session', text: 'HIGH priority rescue', state: 'pending', createdAt: now, priority: 90 },
+  ]);
+  const port = String(4300 + Math.floor(Math.random() * 400));
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '150',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 6000;
+    while (!readQueue(queuePath).some((q) => q.id === 'q-high' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const items = readQueue(queuePath);
+    assert.equal(items.find((q) => q.id === 'q-high')?.state, 'sent', output);
+    assert.equal(items.find((q) => q.id === 'q-low')?.state, 'pending', output);
+    assert.equal(readFileSync(promptFile, 'utf8'), 'HIGH priority rescue');
+  } finally {
+    child.kill();
+  }
+});
+
+test('auto continuity watches and queues an unfinished free-model session without manual action', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-auto-continuity-'));
+  const ledgerDir = join(dir, 'ledger');
+  const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(ledgerDir, { recursive: true });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = new DatabaseSync(join(dbDir, 'sessions.db'));
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT NOT NULL, backend_type TEXT NOT NULL, model TEXT NOT NULL, agent_mode TEXT NOT NULL, created_at INTEGER NOT NULL, last_activity_at INTEGER NOT NULL, title TEXT, main_chain_id INTEGER, shell_last_seen_index INTEGER DEFAULT 0, cogs_json TEXT, workspace_dirs TEXT, hidden INTEGER NOT NULL DEFAULT 0, metadata TEXT);
+CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT);`);
+  db.prepare('INSERT INTO sessions (id, working_directory, backend_type, model, agent_mode, created_at, last_activity_at, title, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('auto-session', dir, 'windsurf', 'swe-2-high', 'ask', nowSec - 600, nowSec - 300, 'auto continuity test');
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, created_at, chat_message, metadata) VALUES (?, ?, ?, ?, ?)')
+    .run('auto-session', 1, nowSec - 300, JSON.stringify({ message_id: 'u1', role: 'user', content: 'continue' }), '{}');
+  db.close();
+  const promptFile = join(dir, 'prompt.txt');
+  const port = String(4300 + Math.floor(Math.random() * 400));
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '150',
+      DEVINPP_CONTINUITY_SCAN_MS: '200',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const queuePath = join(ledgerDir, 'queue.json');
+    const deadline = Date.now() + 7000;
+    while (!readQueue(queuePath).some((q) => q.sessionId === 'auto-session' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const item = readQueue(queuePath).find((q) => q.sessionId === 'auto-session');
+    assert.equal(item?.state, 'sent', output);
+    assert.equal(item?.reason, 'auto-unfinished');
+    assert.equal(item?.priority, 50);
+    assert.match(readFileSync(promptFile, 'utf8'), /Continue the previous task/);
+    assert.equal(existsSync(join(ledgerDir, 'auto-session.watch.pid')) || output.includes('auto-watch armed for auto-session'), true, output);
   } finally {
     child.kill();
   }

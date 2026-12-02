@@ -18,6 +18,7 @@ import { installService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
 import { readProbeState, runRateLimitProbe } from './probe.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
+import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -409,7 +410,7 @@ async function main() {
       const sessionId = args[2];
       const text = args.slice(3).join(' ');
       if (!sessionId || !text) throw new Error('usage: queue add <sessionId> <text...>');
-      const item = addQueueItem(queuePath, sessionId, text);
+      const item = addQueueItem(queuePath, sessionId, text, undefined, sessionPriority(sessionId), 'cli');
       console.log(`queued ${item.id} for ${sessionId}`);
       return;
     }
@@ -420,7 +421,7 @@ async function main() {
     if (sub === 'dispatch') {
       const sessionId = args[2];
       if (!sessionId) throw new Error('usage: queue dispatch <sessionId> [--yes]');
-      const item = readQueue(queuePath).find((q) => q.sessionId === sessionId && q.state === 'pending');
+      const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.sessionId === sessionId && q.state === 'pending'))[0];
       if (!item) {
         console.log('no pending queue item');
         return;
@@ -453,6 +454,22 @@ async function main() {
       return;
     }
     throw new Error('usage: queue add|list|dispatch');
+  }
+
+  if (cmd === 'priority') {
+    const id = args[1];
+    if (!id) {
+      const priorities = readSessionPriorities();
+      for (const [sessionId, priority] of Object.entries(priorities)) console.log(`${priority}\t${sessionId}`);
+      return;
+    }
+    if (args[2] == null) {
+      console.log(sessionPriority(id));
+      return;
+    }
+    const priority = setSessionPriority(id, args[2]);
+    console.log(`${id} priority=${priority}`);
+    return;
   }
 
   if (cmd === 'probe') {
@@ -567,7 +584,7 @@ async function main() {
     if (!sessionId) throw new Error('usage: watch <sessionId> [--out=.devinpp/ledger.jsonl]');
     const out = flag('out') ?? '.devinpp/ledger.jsonl';
     const queuePath = flag('queue') ?? '.devinpp/queue.json';
-    let cooldownHandled = false;
+    let lastCooldownKey: string | null = null;
     let latestUsage: ReturnType<typeof usageFrom> | null = null;
     let compactInFlight = false;
     let client: AcpClient;
@@ -622,17 +639,15 @@ async function main() {
       }
       for (const alert of detectCooldown([event])) {
         console.log(`${alert.severity}	${alert.kind}	${alert.message}`);
-        if (!cooldownHandled) {
-          cooldownHandled = true;
+        const cooldownKey = `${alert.at ?? ''}:${Number(alert.evidence?.resetSeconds ?? 0)}`;
+        if (cooldownKey !== lastCooldownKey) {
+          lastCooldownKey = cooldownKey;
           if (args.includes('--auto-rescue')) {
             const resetSeconds = Number(alert.evidence?.resetSeconds ?? 0);
-            if (!Number.isFinite(resetSeconds) || resetSeconds <= 0) {
-              console.log('auto-rescue unavailable: cooldown reset time unknown; use --auto-queue or dispatch manually');
-            } else {
-              const dueAt = new Date(Date.now() + resetSeconds * 1000).toISOString();
-              const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message), dueAt);
-              console.log(`auto-rescue queued durably as ${item.id}; daemon dispatches after reset at ${dueAt}`);
-            }
+            const effectiveResetSeconds = Number.isFinite(resetSeconds) && resetSeconds > 0 ? resetSeconds : 5 * 60;
+            const dueAt = new Date(Date.now() + effectiveResetSeconds * 1000).toISOString();
+            const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message), dueAt, sessionPriority(sessionId), 'watcher-cooldown');
+            console.log(`auto-rescue queued durably as ${item.id}; daemon probes and dispatches after ${dueAt}${resetSeconds ? '' : ' (reset unknown; conservative fallback)'}`);
           } else if (args.includes('--auto-queue')) {
             const item = addQueueItem(queuePath, sessionId, recoveryPrompt(alert.message));
             console.log(`queued recovery ${item.id} in ${queuePath}; dispatch manually after the reset`);

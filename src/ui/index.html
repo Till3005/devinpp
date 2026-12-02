@@ -288,6 +288,8 @@
   .session-side { flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 11px; font-family: var(--mono); }
   .session-actions { margin-left: auto; display: flex; gap: 4px; opacity: 0; transition: opacity .12s ease; }
   .session-card:hover .session-actions, .session-card:focus-within .session-actions { opacity: 1; }
+  .priority-select { height:24px;max-width:86px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);color:var(--dim);font-size:10px;padding:0 4px;outline:none; }
+  .priority-select:hover { color:var(--text);border-color:rgba(255,255,255,.14); }
   .mini-btn {
     white-space: nowrap;
     height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500;
@@ -986,7 +988,7 @@ async function renderDetail() {
           <button class="btn" onclick="steerSession()">转向/发送</button>
         </div>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
-          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
+          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
         <h3 style="margin-top:14px">备份恢复清单</h3>
@@ -1038,6 +1040,13 @@ function summarizeEv(e) {
   return (e.method || '') + ' ' + JSON.stringify(d).slice(0, 110);
 }
 
+window.setPriority = async (id, priority) => {
+  const r = await fetch('/api/priority', { method: 'POST', body: JSON.stringify({ sessionId: id, priority: Number(priority) }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('优先级设置失败：' + (body.error || r.status));
+  else showToast(`续跑优先级已设为 P${body.priority}`);
+  setTimeout(load, 300);
+};
 window.watchSession = async (id, force) => {
   if (force && !confirm('强制接管会关闭当前 ACP/Desktop 句柄；如果 session 正在生成，当前回合会被取消。确认继续？')) return;
   const r = await fetch('/api/watch?session=' + encodeURIComponent(id) + (force ? '&force=1' : ''), { method: 'POST' });
@@ -1304,11 +1313,15 @@ function renderSessionCard(item) {
         ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
         ${metricChip('watch', live?.events ? live.events + ' events' : '', item.watching ? 'good' : '')}
         ${confidence ? `<span class="session-chip subtle"><small>证据</small>${confidence}</span>` : ''}
+        <span class="session-chip subtle" title="0 表示不自动续跑；100 最高优先级"><small>优先级</small>${item.priority ?? 50}</span>
       </div>
       ${ctxPct != null ? `<div class="session-context"><i style="width:${ctxPct}%"></i><span>${ctxPct}% 上下文</span></div>` : ''}
       ${risks ? `<div class="session-risk">${esc(risks)}</div>` : `<div class="session-reason">${esc(reason)}</div>`}
     </div>
     <div class="session-actions">
+      <select class="priority-select" title="续跑优先级：0 暂停自动续跑，100 最高" onclick="event.stopPropagation()" onchange="setPriority(${esc(qid)},this.value)">
+        ${[[100,'P100 关键'],[90,'P90 高'],[50,'P50 普通'],[10,'P10 低'],[0,'P0 暂停']].map(([v,label]) => `<option value="${v}" ${Number(item.priority ?? 50) === v ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
       ${item.watching
         ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
         : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
@@ -1570,6 +1583,8 @@ async function renderSettings() {
     ['hud', 'Desktop 状态条', '在 Devin Desktop 里显示上下文、额度和防护状态；关闭后下一次注入检查会移除。'],
     ['rescueQueue', '救援队列', '把中断 session 的恢复动作排队，到点后由 daemon 统一发送，避免手动盯冷却。'],
     ['probeBeforeRescue', '救援前限流探针', '恢复发送前先用最小 OK prompt 验证限流是否解除；更准确，但每次探测也会占用一次免费模型调用。'],
+    ['autoWatch', '自动接管观察', 'daemon 自动给需要救援或可能在跑的免费模型 session 启动 watcher；不发送 prompt，只负责观测和排队。'],
+    ['autoResume', '自动续跑排队', '发现未完成回合后自动写入恢复队列；发送前仍会经过限流探针和 cost-guard。把 session 优先级设为 P0 可单独暂停。'],
     ['officialDaemon', '官方后台 daemon', '使用 Devin 官方 process-model daemon：session 可跨 CLI/Desktop 客户端存活并共享；关闭后回到旧 in-process ACP。'],
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],

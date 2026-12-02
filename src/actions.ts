@@ -12,6 +12,9 @@ export interface QueueItem {
   sentAt?: string;
   error?: string;
   dueAt?: string;
+  priority?: number;
+  reason?: string;
+  attempts?: number;
 }
 
 export function readQueue(path: string): QueueItem[] {
@@ -76,12 +79,24 @@ export function updateQueueItem(path: string, id: string, patch: Partial<QueueIt
   });
 }
 
-export function addQueueItem(path: string, sessionId: string, text: string, dueAt?: string): QueueItem {
+export function addQueueItem(path: string, sessionId: string, text: string, dueAt?: string, priority?: number, reason?: string): QueueItem {
   return withQueueLock(path, () => {
     const items = readQueue(path);
     const existing = items.find((q) => q.sessionId === sessionId && q.text === text && q.state === 'pending');
-    if (existing) return existing;
-    const item: QueueItem = { id: `q-${Date.now()}-${items.length + 1}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString(), ...(dueAt ? { dueAt } : {}) };
+    if (existing) {
+      let changed = false;
+      if (dueAt && (!existing.dueAt || Date.parse(dueAt) > Date.parse(existing.dueAt))) {
+        existing.dueAt = dueAt;
+        changed = true;
+      }
+      if (priority != null && priority !== existing.priority) {
+        existing.priority = priority;
+        changed = true;
+      }
+      if (changed) writeQueueUnlocked(path, items);
+      return existing;
+    }
+    const item: QueueItem = { id: `q-${Date.now()}-${items.length + 1}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString(), ...(dueAt ? { dueAt } : {}), ...(priority != null ? { priority } : {}), ...(reason ? { reason } : {}) };
     items.push(item);
     writeQueueUnlocked(path, items);
     return item;

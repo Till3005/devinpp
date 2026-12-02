@@ -514,6 +514,23 @@ export const HUD_PAYLOAD = `
         lmeta.style.cssText = 'flex-shrink:0;font-size:11px;color:rgba(255,255,255,0.45);';
         lmeta.textContent = assessment.label || (l.tokens ? fmtNum(l.tokens) + ' 峰值前文' : '—');
         lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
+        const prio = document.createElement('button');
+        prio.type = 'button';
+        const currentPriority = Number(l.priority ?? 50);
+        prio.textContent = 'P' + currentPriority;
+        prio.title = '续跑优先级。点击在 P100/P90/P50/P10/P0 间切换；P0 表示不自动续跑。撞限流墙时高优先级先恢复。';
+        prio.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.025);color:rgba(255,255,255,0.52);font-size:9px;padding:1px 4px;cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;';
+        prio.onclick = (ev) => {
+          ev.stopPropagation();
+          const order = [100, 90, 50, 10, 0];
+          const idx = order.indexOf(currentPriority);
+          const next = order[(idx + 1) % order.length];
+          prio.disabled = true;
+          fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/priority', { method: 'POST', body: JSON.stringify({ sessionId: l.id, priority: next }) })
+            .then(() => { prio.textContent = 'P' + next; prio.disabled = false; })
+            .catch(() => { prio.textContent = 'P' + currentPriority; prio.disabled = false; });
+        };
+        lrow.appendChild(prio);
         if ((needsRescue || isActive) && !(liveRaw && liveRaw.watching)) {
           window.__devinppArm = window.__devinppArm || {};
           const armKey = 'take:' + l.id;

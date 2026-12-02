@@ -10,6 +10,8 @@ export interface Features {
   notifications: boolean;
   probeBeforeRescue: boolean;
   officialDaemon: boolean;
+  autoWatch: boolean;
+  autoResume: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -20,6 +22,8 @@ export const DEFAULT_FEATURES: Features = {
   notifications: true,
   probeBeforeRescue: true,
   officialDaemon: false,
+  autoWatch: true,
+  autoResume: true,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
