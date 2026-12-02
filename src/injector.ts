@@ -193,6 +193,13 @@ export const HUD_PAYLOAD = `
           acuLimit: c.billing ? c.billing.max_acu_limit : null,
           childSessionCount: c.billing ? c.billing.child_session_count : null,
           descendantSessions: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.length : null,
+          descendants: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.map((d) => ({
+            id: String(d.devin_id || '').replace(/^devin-/, ''),
+            parentId: String(d.parent_devin_id || '').replace(/^devin-/, ''),
+            title: d.title || null,
+            acuUsed: d.acu_used ?? null,
+            overageDollars: d.overage_dollars ?? null,
+          })) : [],
           overageDollars: c.billing ? c.billing.overage_dollars : null,
           overageIncludingChildren: c.billing ? c.billing.overage_dollars_including_child_sessions : null,
         };

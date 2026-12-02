@@ -220,7 +220,7 @@ function localSessions(): any[] {
 
 function ledgerSessions() {
   if (!existsSync(ledgerDir)) return [];
-  return readdirSync(ledgerDir).filter((f) => f.endsWith('.jsonl')).map((f) => f.replace(/\.jsonl$/, ''));
+  return readdirSync(ledgerDir).filter((f) => f.endsWith('.jsonl') && f !== 'quota-history.jsonl').map((f) => f.replace(/\.jsonl$/, ''));
 }
 
 async function liveSessions() {
