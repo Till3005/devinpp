@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addQueueItem, readQueue, writeQueue } from './actions.ts';
+import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
@@ -457,6 +457,19 @@ test('steer endpoint sends prompt through cost-guarded ACP and records evidence'
   } finally {
     child.kill();
   }
+});
+
+test('unattended permission outcome allows routine work once but rejects high-risk commands', () => {
+  const options = [
+    { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+    { optionId: 'reject_once', kind: 'reject_once', name: 'Reject once' },
+  ];
+  const routine = unattendedPermissionOutcome({ options, toolCall: { title: 'Run shell command', input: 'cat > proof.txt' } });
+  assert.equal(routine.outcome.outcome, 'selected');
+  assert.equal(routine.outcome.optionId, 'allow_once');
+  const dangerous = unattendedPermissionOutcome({ options, toolCall: { title: 'Run shell command', input: 'sudo rm -rf /tmp/x' } });
+  assert.equal(dangerous.outcome.outcome, 'selected');
+  assert.equal(dangerous.outcome.optionId, 'reject_once');
 });
 
 test('rescue queue ordering is strict priority then due time', () => {

@@ -2,6 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unl
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { AcpClient } from './acp-client.ts';
+import { loadFeatures } from './features.ts';
 
 export interface QueueItem {
   id: string;
@@ -139,11 +140,44 @@ function localApiKey(): string | null {
   }
 }
 
+
+const HIGH_RISK_PERMISSION_PATTERN = /(rm\s+-[rf]|\bsudo\b|\bsu\b|npm\s+install|pnpm\s+add|yarn\s+add|pip\s+install|brew\s+install|git\s+(push|commit|reset|clean|checkout\s+--|restore)|curl[^\n]*\|[^\n]*(sh|bash)|wget[^\n]*\|[^\n]*(sh|bash)|\.env|credentials|secret|private[_-]?key|keychain|kubectl\s+delete|terraform\s+(apply|destroy)|aws\s+|gcloud\s+|az\s+)/i;
+
+function permissionOptionId(options: any[], wanted: 'allow' | 'reject') {
+  const option = options.find((o) => {
+    const text = `${o?.optionId ?? ''} ${o?.id ?? ''} ${o?.kind ?? ''} ${o?.name ?? ''}`.toLowerCase();
+    return wanted === 'allow' ? text.includes('allow_once') || (text.includes('allow') && text.includes('once')) : text.includes('reject_once') || (text.includes('reject') && text.includes('once'));
+  });
+  return option?.optionId ?? option?.id ?? null;
+}
+
+export function unattendedPermissionOutcome(params: any) {
+  const options = Array.isArray(params?.options) ? params.options : [];
+  const allow = permissionOptionId(options, 'allow');
+  const reject = permissionOptionId(options, 'reject');
+  const evidence = JSON.stringify({ title: params?.title, toolCall: params?.toolCall, options: params?.options }).slice(0, 1000);
+  if (!allow) return { outcome: { outcome: 'cancelled' }, _devinppEvidence: evidence };
+  if (HIGH_RISK_PERMISSION_PATTERN.test(JSON.stringify(params?.toolCall ?? params ?? {}))) {
+    return reject
+      ? { outcome: { outcome: 'selected', optionId: reject }, _devinppEvidence: evidence }
+      : { outcome: { outcome: 'cancelled' }, _devinppEvidence: evidence };
+  }
+  return { outcome: { outcome: 'selected', optionId: allow }, _devinppEvidence: evidence };
+}
+
 export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent?: (method: string, params: any) => void; onMessage?: (message: any) => void }) {
   const client = new AcpClient({
     bin: opts.bin,
     onNotification: opts.onEvent,
     onMessage: opts.onMessage,
+    onServerRequest: async (req) => {
+      if (req.method !== 'session/request_permission') return undefined;
+      if (!loadFeatures().autoApproveSafeTools) return { outcome: { outcome: 'cancelled' } };
+      const decision = unattendedPermissionOutcome(req.params);
+      opts.onEvent?.('_cognition.ai/permission_request', { sessionId: req.params?.sessionId, decision: decision.outcome, evidence: decision._devinppEvidence });
+      const { _devinppEvidence, ...result } = decision;
+      return result;
+    },
   }).connect(opts.bin);
   const apiKey = localApiKey();
   try {

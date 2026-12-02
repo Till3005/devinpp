@@ -48,7 +48,7 @@ export class AcpClient {
 
   connect(bin?: string): this {
     const resolved = this.#findBin(bin ? [bin] : BIN_CANDIDATES);
-    const args = loadFeatures().officialDaemon ? ['--process-model=daemon', 'acp'] : ['acp'];
+    const args = loadFeatures().officialDaemon ? ['--process-model=daemon', '--permission-mode=smart', 'acp'] : ['--permission-mode=smart', 'acp'];
     this.#proc = spawn(resolved, args, { stdio: ['pipe', 'pipe', 'pipe'] });
 
     this.#proc.stdout.on('data', (d) => this.#onData(d));

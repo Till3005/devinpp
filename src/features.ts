@@ -12,6 +12,7 @@ export interface Features {
   officialDaemon: boolean;
   autoWatch: boolean;
   autoResume: boolean;
+  autoApproveSafeTools: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -24,6 +25,7 @@ export const DEFAULT_FEATURES: Features = {
   officialDaemon: false,
   autoWatch: true,
   autoResume: true,
+  autoApproveSafeTools: true,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
