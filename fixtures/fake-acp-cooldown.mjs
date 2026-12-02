@@ -35,15 +35,20 @@ process.stdin.on('data', (chunk) => {
         send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'session load failed' } });
         continue;
       }
-      reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
-      if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
-        jsonrpc: '2.0',
-        method: 'session/update',
-        params: {
-          sessionId: message.params.sessionId,
-          update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
-        },
-      }), 20);
+      const finishLoad = () => {
+        reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
+        if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
+          jsonrpc: '2.0',
+          method: 'session/update',
+          params: {
+            sessionId: message.params.sessionId,
+            update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
+          },
+        }), 20);
+      };
+      const loadDelay = Number(process.env.DEVINPP_FAKE_SLOW_LOAD_MS ?? 0);
+      if (loadDelay > 0) setTimeout(finishLoad, loadDelay);
+      else finishLoad();
     } else if (message.method === 'session/set_config_option') {
       config[message.params.configId] = message.params.value;
       reply(message, { configOptions: configOptions() });

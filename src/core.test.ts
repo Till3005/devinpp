@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addQueueItem, cancelQueueItems, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -373,6 +373,51 @@ test('rescue queue is idempotent for the same pending session prompt', () => {
   assert.equal(readQueue(path).length, 1);
 });
 
+test('queue cancellation is durable and scoped', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-'));
+  const path = join(dir, 'queue.json');
+  const first = addQueueItem(path, 's1', 'continue one');
+  const second = addQueueItem(path, 's2', 'continue two');
+  writeQueue(path, [...readQueue(path), { id: 'q-sent', sessionId: 's1', text: 'done', state: 'sent', createdAt: new Date().toISOString() }]);
+  const byId = cancelQueueItems(path, { id: first.id });
+  assert.equal(byId.length, 1);
+  assert.equal(readQueue(path).find((q) => q.id === first.id)?.state, 'cancelled');
+  assert.equal(readQueue(path).find((q) => q.id === second.id)?.state, 'pending');
+  const bySession = cancelQueueItems(path, { sessionId: 's2' });
+  assert.equal(bySession.length, 1);
+  assert.equal(readQueue(path).find((q) => q.id === 'q-sent')?.state, 'sent');
+});
+
+test('queue cancellation before dispatch prompt prevents model burn', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-race-'));
+  const queuePath = join(dir, 'queue.json');
+  const promptFile = join(dir, 'prompt.txt');
+  const item = addQueueItem(queuePath, 'fake-session', 'Continue the previous task');
+  const child = spawn(process.execPath, [
+    join(process.cwd(), 'src/cli.ts'),
+    'queue',
+    'dispatch',
+    'fake-session',
+    `--queue=${queuePath}`,
+    `--out=${join(dir, 'fake.jsonl')}`,
+    '--yes',
+    `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`,
+  ], {
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_FAKE_SLOW_LOAD_MS: '500' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  cancelQueueItems(queuePath, { id: item.id });
+  const exitCode = await new Promise((resolve) => child.on('exit', resolve));
+  assert.equal(exitCode, 0, output);
+  assert.match(output, /no rescue prompt sent/);
+  assert.equal(existsSync(promptFile), false, output);
+  assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'cancelled');
+});
+
 test('probe records binary startup failure instead of throwing away state', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-error-'));
   const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(dir, 'missing-devin-bin') });
@@ -675,6 +720,57 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 20_000 },
     assert.equal(sent[0].proof?.model, 'swe-2-high');
     assert.equal(sent[0].proof?.speed, 'standard');
     assert.equal(existsSync(promptFile), true, output);
+  } finally {
+    child.kill();
+  }
+});
+
+test('queue cancel endpoint cancels all pending work without dispatching it', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const promptFile = join(dir, 'prompt.txt');
+  const queuePath = join(ledgerDir, 'queue.json');
+  mkdirSync(ledgerDir, { recursive: true });
+  writeQueue(queuePath, [
+    { id: 'q-cancel-a', sessionId: 'session-a', text: 'A', state: 'pending', createdAt: new Date().toISOString(), dueAt: new Date(Date.now() + 60_000).toISOString() },
+    { id: 'q-cancel-b', sessionId: 'session-b', text: 'B', state: 'pending', createdAt: new Date().toISOString(), dueAt: new Date(Date.now() + 60_000).toISOString() },
+  ]);
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 10_000;
+    let cancelled = 0;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
+        if (r.ok) {
+          cancelled = (await r.json()).cancelled;
+          break;
+        }
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(cancelled, 2, output);
+    assert.equal(readQueue(queuePath).every((q) => q.state === 'cancelled'), true);
+    assert.equal(existsSync(promptFile), false);
   } finally {
     child.kill();
   }

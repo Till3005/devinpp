@@ -989,7 +989,7 @@ async function renderDetail() {
           <button class="btn" onclick="steerSession()">转向/发送</button>
         </div>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
-          ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}" title="${esc(q.error || q.text || '')}">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${queueItemDetails(q) ? ' · ' + esc(queueItemDetails(q)) : ''}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
+          ${queueItems.slice(0, 4).map((q) => `<div style="display:flex;gap:6px;align-items:center;font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : q.state === 'cancelled' ? 'var(--faint)' : 'var(--amber)'}" title="${esc(q.error || q.text || '')}"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${queueItemDetails(q) ? ' · ' + esc(queueItemDetails(q)) : ''}${q.error ? ' · ' + esc(q.error) : ''}</span>${q.state === 'pending' ? `<button class="btn" style="height:20px;padding:0 5px;font-size:9px" onclick="cancelQueueItem('${esc(q.id)}')">取消</button>` : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
         <h3 style="margin-top:14px">书签</h3>
@@ -1167,6 +1167,14 @@ window.deleteSession = async () => {
     backToBoard();
     load();
   }
+};
+window.cancelQueueItem = async (id) => {
+  if (!confirm('取消后 daemon 不会再发送这条恢复 prompt；已经在发送中的 prompt 无法撤回。确认取消？')) return;
+  const r = await fetch('/api/queue/cancel', { method: 'POST', body: JSON.stringify({ id }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('取消失败：' + (body.error || r.status));
+  else showToast('恢复队列已取消');
+  renderDetail();
 };
 window.dispatchQueue = async () => {
   if (!confirm('发送恢复队列会消耗一次模型调用；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;
@@ -1654,6 +1662,7 @@ async function renderSettings() {
   const mw = await fetch('/api/middleware').then((r) => r.json()).catch(() => null);
   const hook = await fetch('/api/notification-webhook').then((r) => r.json()).catch(() => null);
   const upd = await fetch('/api/update').then((r) => r.json()).catch(() => null);
+  const qr = await fetch('/api/queue').then((r) => r.json()).catch(() => ({ items: [] }));
   if (!p) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const features = state?.features || {};
   const sw = (on, onclick, label) => `<button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" onclick="${onclick}"><i></i></button>`;
@@ -1690,6 +1699,7 @@ async function renderSettings() {
       <div class="setting-control">${sw(m.enabled, `toggleMiddleware('${esc(m.id)}',${!m.enabled})`, m.id)}</div>
     </div>`).join('') || '<div class="mw-row"><div class="mw-desc">middleware API 不可用</div></div>';
   const hookKind = hook?.kind || 'generic';
+  const pendingQueueCount = (qr.items || []).filter((q) => q.state === 'pending').length;
   $('#content').innerHTML = `
     <div class="settings-box">
       <div class="settings-hero"><h2>设置</h2><p>先决定 Devin++ 能帮你挡多少风险；每个开关旁边都写了它会影响什么。</p></div>
@@ -1713,6 +1723,14 @@ async function renderSettings() {
             <div class="setting-control"><input id="allow-models" class="settings-input" value="${esc((p.allowedModels || []).join(','))}"><button class="btn" onclick="saveAllowedModels()">保存</button></div>
           </div>
           <div class="setting-note">当前列表：${esc((p.allowedModels || []).join(', '))}。如果纠正失败，enforce 会拒绝执行，而不是静默放行。</div>
+        </section>
+        <section class="setting-section">
+          <header><b>队列控制</b><span>只取消还没有发送的恢复 prompt；已经在发送中的模型调用无法撤回。</span></header>
+          <div class="setting-row">
+            <div class="setting-copy"><b>待发送恢复</b><span>${pendingQueueCount ? `还有 ${pendingQueueCount} 条 pending；取消后保留记录但不会消耗模型调用。` : '当前没有 pending 恢复队列。'}</span></div>
+            <div class="setting-control">${pendingQueueCount ? '<button class="btn danger" onclick="clearPendingQueue()">全部取消</button>' : '<button class="btn" disabled>全部取消</button>'}</div>
+          </div>
+          <div class="setting-note">更精细的取消在 session 详情页的每条队列项右侧；CLI 对应 <code>devinpp queue cancel --all</code>。</div>
         </section>
         <section class="setting-section">
           <header><b>防护功能</b><span>这些开关决定哪些本地保护层启用；配置保存在 ~/.config/devinpp/config.json。</span></header>
@@ -1766,6 +1784,15 @@ window.saveWebhook = async () => {
 window.testWebhook = async () => {
   const r = await fetch('/api/notification-webhook', { method: 'POST', body: JSON.stringify({ test: true }) }).then(async (x) => ({ status: x.status, body: await x.json().catch(() => ({})) })).catch(() => null);
   showToast(r?.body?.sent ? '测试消息已发送' : 'webhook 测试失败');
+};
+
+window.clearPendingQueue = async () => {
+  if (!confirm('全部取消只会影响还没发送的 pending 恢复队列；已经发送或正在发送的 prompt 不会撤回。确认全部取消？')) return;
+  const r = await fetch('/api/queue/cancel', { method: 'POST', body: JSON.stringify({ all: true }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) showToast('队列取消失败');
+  else showToast(`已取消 ${body.cancelled ?? 0} 条恢复队列`);
+  renderSettings();
 };
 
 window.setPolicy = async (patch) => {

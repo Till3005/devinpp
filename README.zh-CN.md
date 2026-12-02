@@ -62,6 +62,7 @@ devinpp tui                     # 终端控制面
 devinpp policy                  # 查看成本策略
 devinpp watch <session-id>      # 记录 session ledger
 devinpp queue list              # 查看恢复队列
+devinpp queue cancel --all      # 取消尚未发送的恢复 prompt
 devinpp probe                   # 查看 probe 会做什么
 devinpp probe --yes             # 发送一次最小 probe prompt
 devinpp compact <session-id>    # 查看官方压缩命令
