@@ -1,5 +1,24 @@
 import type { NormalizedEvent } from './events.ts';
 import { stoppedStats, usageFrom } from './events.ts';
+import { detectCooldown } from './detectors.ts';
+
+export interface ContextHealth {
+  compactionStarted: number;
+  compactionCompleted: number;
+  compactionFailed: number;
+  lastCompactionStatus: string | null;
+  lastCompactionAt: string | null;
+  latestCtxUsed: number;
+  latestCtxPct: number | null;
+  maxCtxUsed: number;
+  maxCtxPct: number | null;
+  preCompactionTokens: number | null;
+  postCompactionTokens: number | null;
+  reclaimedTokens: number | null;
+  reclaimedPct: number | null;
+  postCompactionCompleteTurns: number;
+  cooldownEvents: number;
+}
 
 export interface UsageAggregation {
   input: number;
@@ -15,6 +34,7 @@ export interface UsageAggregation {
   ctxUsed: number;
   ctxSize: number | null;
   cost: { acu: number; credit: number } | null;
+  context: ContextHealth;
   days: Record<string, { turns: number; input: number; output: number; cache: number; acu: number | null }>;
 }
 
@@ -61,6 +81,54 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     if (cost) break;
   }
 
+  const usageEvents = events.filter((e) => e.type === 'usage').map((e) => ({ at: e.at, ...usageFrom(e) }));
+  const ctxSizes = usageEvents.filter((u) => Number(u.size) > 0);
+  const latestCtxUsed = Number(lastUsage?.used ?? 0);
+  const latestCtxSize = Number(lastUsage?.size ?? 0);
+  const maxUsage = usageEvents.reduce((best, u) => Number(u.used) > Number(best?.used ?? -1) ? u : best, null as any);
+  const compactionEvents = events.filter((e) => e.method === '_cognition.ai/compaction');
+  const statusOf = (e: NormalizedEvent) => String((e.data as any)?.status ?? '');
+  const lastCompaction = compactionEvents.at(-1);
+  let lastPreCompactionTokens: number | null = null;
+  let lastPostCompactionTokens: number | null = null;
+  let reclaimedTotal = 0;
+  let reclaimedBeforeTotal = 0;
+  let reclaimedSamples = 0;
+  for (let i = 0; i < events.length; i++) {
+    if (events[i].method !== '_cognition.ai/compaction' || statusOf(events[i]) !== 'started') continue;
+    const before = [...events.slice(0, i)].reverse().find((e) => e.type === 'usage');
+    const endIndex = events.findIndex((e, j) => j > i && e.method === '_cognition.ai/compaction' && ['completed', 'failed'].includes(statusOf(e)));
+    if (endIndex < 0 || statusOf(events[endIndex]) !== 'completed' || !before) continue;
+    const after = events.slice(endIndex + 1).find((e) => e.type === 'usage');
+    const beforeUsage = usageFrom(before);
+    const afterUsage = after ? usageFrom(after) : null;
+    lastPreCompactionTokens = Number(beforeUsage.used);
+    lastPostCompactionTokens = afterUsage ? Number(afterUsage.used) : null;
+    if (afterUsage && Number(beforeUsage.used) > Number(afterUsage.used)) {
+      reclaimedTotal += Number(beforeUsage.used) - Number(afterUsage.used);
+      reclaimedBeforeTotal += Number(beforeUsage.used);
+      reclaimedSamples += 1;
+    }
+  }
+  const lastCompletedCompactionAt = compactionEvents.filter((e) => statusOf(e) === 'completed').at(-1)?.at;
+  const cooldownEvents = new Set(detectCooldown(events).map((a) => `${a.at ?? ''}|${a.message}|${a.evidence?.resetSeconds ?? ''}`)).size;
+  const context: ContextHealth = {
+    compactionStarted: compactionEvents.filter((e) => statusOf(e) === 'started').length,
+    compactionCompleted: compactionEvents.filter((e) => statusOf(e) === 'completed').length,
+    compactionFailed: compactionEvents.filter((e) => statusOf(e) === 'failed').length,
+    lastCompactionStatus: lastCompaction ? statusOf(lastCompaction) || null : null,
+    lastCompactionAt: lastCompaction?.at ?? null,
+    latestCtxUsed,
+    latestCtxPct: latestCtxSize > 0 ? (latestCtxUsed / latestCtxSize) * 100 : null,
+    maxCtxUsed: Number(maxUsage?.used ?? 0),
+    maxCtxPct: maxUsage && Number(maxUsage.size) > 0 ? (Number(maxUsage.used) / Number(maxUsage.size)) * 100 : null,
+    preCompactionTokens: lastPreCompactionTokens,
+    postCompactionTokens: lastPostCompactionTokens,
+    reclaimedTokens: reclaimedSamples ? reclaimedTotal : null,
+    reclaimedPct: reclaimedBeforeTotal > 0 ? (reclaimedTotal / reclaimedBeforeTotal) * 100 : null,
+    postCompactionCompleteTurns: lastCompletedCompactionAt ? stops.filter((s) => s.at > lastCompletedCompactionAt && s.cause === 'complete').length : 0,
+    cooldownEvents,
+  };
   const tpsStops = stops.filter((s) => Number(s.tokensPerSec) > 0);
   const weightedOutput = tpsStops.reduce((n, s) => n + Number(s.outputTokens ?? 0), 0);
   const weightedSeconds = tpsStops.reduce((n, s) => n + (Number(s.outputTokens ?? 0) / Number(s.tokensPerSec)), 0);
@@ -84,6 +152,7 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     ctxSize: lastUsage?.size ?? null,
     cost,
     days,
+    context,
   };
 }
 

@@ -604,6 +604,8 @@ async function renderDetail() {
       <div class="stat"><div class="k">平均 TPS</div><div class="v" title="按已完成回合 output tokens 加权的平均吞吐">${s.usage?.avgTps ? fmt(Math.round(s.usage.avgTps)) : '–'}</div></div>
       <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
       <div class="stat"><div class="k">压缩状态</div><div class="v" title="${esc(compactionText)}">${esc(compactionText)}</div></div>
+      <div class="stat"><div class="k">压缩 成/试</div><div class="v">${s.usage?.context ? `${s.usage.context.compactionCompleted}/${s.usage.context.compactionStarted}` : '–'}</div></div>
+      <div class="stat"><div class="k">压缩后完成轮</div><div class="v">${s.usage?.context?.postCompactionCompleteTurns ?? '–'}</div></div>
     </div>
     ${unfinished ? `<div class="banner">最后一条有效消息是用户输入，回合没有 assistant 完成记录。可先接管 watch 止损；恢复会消耗模型调用，命令在右侧可复制。</div>` : ''}
     ${cool ? `<div class="banner">检测到模型冷却 — CLI 已支持 --auto-queue 自动恢复；Web 一键恢复在下一迭代</div>` : ''}
@@ -976,6 +978,35 @@ async function renderUsage() {
   const quota = cloud?.quota;
   const sortedCloud = [...(cloud?.sessions || [])].sort((a, b) => (b.acuUsedIncludingChildren ?? b.acuUsed ?? 0) - (a.acuUsedIncludingChildren ?? a.acuUsed ?? 0));
   const visibleAcu = sortedCloud.reduce((n, c) => n + (c.acuUsedIncludingChildren ?? c.acuUsed ?? 0), 0);
+  const pctText = (value) => value == null ? '–' : value.toFixed(1) + '%';
+  const compactCount = (ctx) => `${ctx?.compactionCompleted ?? 0}/${ctx?.compactionStarted ?? 0}${ctx?.compactionFailed ? ` · 败 ${ctx.compactionFailed}` : ''}`;
+  const contextRows = sessions.map((s) => {
+    const ctx = s.context || {};
+    const reclaimed = ctx.reclaimedTokens == null ? '–' : `${fmt(ctx.reclaimedTokens)} (${pctText(ctx.reclaimedPct)})`;
+    const verdict = !ctx.compactionStarted && !ctx.compactionFailed
+      ? '未触发'
+      : ctx.compactionFailed && !ctx.compactionCompleted
+        ? '压缩失败'
+        : (ctx.postCompactionCompleteTurns ?? 0) > 0
+          ? '压缩后继续完成'
+          : ctx.compactionCompleted
+            ? '已压缩，待后续验证'
+            : '压缩未完成';
+    return `<tr>
+      <td><span style="font-family:var(--mono)">${esc(s.id)}</span></td>
+      <td>${compactCount(ctx)}</td>
+      <td>${esc(ctx.lastCompactionStatus || '–')}${ctx.lastCompactionAt ? `<div class="note">${esc(ctx.lastCompactionAt.slice(5, 16).replace('T', ' '))}</div>` : ''}${ctx.preCompactionTokens != null || ctx.postCompactionTokens != null ? `<div class="note">${ctx.preCompactionTokens ? fmt(ctx.preCompactionTokens) : '–'} → ${ctx.postCompactionTokens ? fmt(ctx.postCompactionTokens) : '–'}</div>` : ''}</td>
+      <td>${pctText(ctx.maxCtxPct)}<div class="note">${ctx.maxCtxUsed ? fmt(ctx.maxCtxUsed) + ' tok' : ''}</div></td>
+      <td>${pctText(ctx.latestCtxPct)}<div class="note">${ctx.latestCtxUsed ? fmt(ctx.latestCtxUsed) + ' tok' : ''}</div></td>
+      <td>${reclaimed}</td>
+      <td>${ctx.postCompactionCompleteTurns ?? 0}</td>
+      <td>${ctx.cooldownEvents ?? 0}</td>
+      <td>${verdict}</td>
+    </tr>`;
+  }).join('');
+  const totalCompactionCompleted = sessions.reduce((n, s) => n + (s.context?.compactionCompleted ?? 0), 0);
+  const totalCompactionStarted = sessions.reduce((n, s) => n + (s.context?.compactionStarted ?? 0), 0);
+  const totalPostCompactionTurns = sessions.reduce((n, s) => n + (s.context?.postCompactionCompleteTurns ?? 0), 0);
 
   const metric = (label, value, sub, pct, tone) => `<div class="metric-card">
     <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
@@ -1048,6 +1079,14 @@ async function renderUsage() {
       ${incomplete ? `<div class="banner" style="margin:0 0 14px">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；这些记录不参与消耗合计。</div>` : ''}
 
       <section class="usage-section">
+        <header><h3>上下文健康</h3><span>压缩 ${totalCompactionCompleted}/${totalCompactionStarted} · 压缩后完成 ${totalPostCompactionTurns} 轮</span></header>
+        <div class="section-body">
+          <div class="note" style="margin-bottom:10px">判断 context-guard 是否有效，关键不是“有没有压缩”，而是压缩是否成功、回收多少上下文、压缩后 session 是否继续完成回合。没有压缩后 usage 证据时回收量显示空值；“压缩后继续完成”是最直接的有效信号。</div>
+          ${contextRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>压缩 成/试</th><th>最近压缩</th><th>峰值 ctx</th><th>最新 ctx</th><th>回收</th><th>压缩后完成轮</th><th>限流信号</th><th>判断</th></tr>${contextRows}</table></div>` : `<div class="empty-block"><b>暂无上下文记录</b><span>watch 一个 session 后出现压缩与上下文健康数据。</span></div>`}
+        </div>
+      </section>
+
+      <section class="usage-section">
         <header><h3>趋势</h3><span>按天 · 唯一完成回合</span></header>
         <div class="section-body">
           ${renderUsageChart(dayEntries)}
@@ -1079,7 +1118,7 @@ async function renderUsage() {
         </section>
         <section class="usage-section" style="margin-bottom:0">
           <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
-          <div class="section-body note" style="line-height:1.8">input/output/cache 是唯一 requestId 的已完成回合合计；平均 TPS 按 output tokens 加权；最新 ACU 是事件原值，不按天分摊；重复 hydration 会按 requestId/统计指纹去重。</div>
+          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。</div>
         </section>
       </div>
     </div>`;

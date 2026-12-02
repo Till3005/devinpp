@@ -8,6 +8,7 @@ import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { analyzePassiveMessages } from './passive-metrics.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -193,6 +194,51 @@ test('usage aggregation marks event logs without stopped turns as incomplete cov
   assert.equal(usage.turns, 0);
   assert.equal(usage.incompleteCoverage, true);
   assert.deepEqual(mergeDailyUsage([{ days: usage.days }]), {});
+});
+
+test('passive sqlite metrics dedupe branches and measure compaction continuation', () => {
+  const assistant = (nodeId: number, messageId: string, inputTokens: number, outputTokens: number, tokensPerSec: number, summarizedFrom: number | null = null) => ({
+    node_id: nodeId,
+    created_at: nodeId,
+    chat_message: JSON.stringify({ message_id: messageId, role: 'assistant', content: 'OK', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: tokensPerSec } } }),
+    metadata: JSON.stringify({ summarized_from: summarizedFrom, num_tokens_preceding: inputTokens, is_system_prefix: null }),
+  });
+  const rows = [
+    assistant(10, 'a1', 180000, 10, 10),
+    assistant(11, 'a1', 180000, 10, 10),
+    assistant(12, 'a2', 180100, 30, 60),
+    assistant(13, 'summary', 5000, 100, 50, 12),
+    assistant(14, 'post', 60000, 20, 20),
+  ];
+  const metrics = analyzePassiveMessages(rows);
+  assert.equal(metrics.compactionRounds, 1);
+  assert.equal(metrics.preCompactionTokens, 180100);
+  assert.equal(metrics.postCompactionTokens, 60000);
+  assert.equal(metrics.reclaimedTokens, 120100);
+  assert.equal(metrics.postCompactionCompleteTurns, 1);
+  assert.equal(metrics.assistantTurns, 3);
+  assert(metrics.avgTps && metrics.avgTps > 0);
+});
+
+test('usage aggregation tracks compaction context health', () => {
+  const usage = (at: string, used: number) => ({ type: 'usage' as const, at, sessionId: 's', method: 'session/update', data: { used, size: 200000, _meta: {} } });
+  const compaction = (at: string, status: string) => ({ type: 'notification' as const, at, sessionId: 's', method: '_cognition.ai/compaction', data: { status } });
+  const stop = (at: string) => ({ type: 'agent_stopped' as const, at, sessionId: 's', method: '_cognition.ai/agent_stopped', data: { cause: 'complete', stats: { requestId: 'post-compact', inputTokens: 10, outputTokens: 5, tokensPerSec: 5, responseDimensions: [] } } });
+  const summary = aggregateUsageEvents([
+    usage('2026-12-01T00:00:00Z', 180000),
+    compaction('2026-12-01T00:01:00Z', 'started'),
+    compaction('2026-12-01T00:01:05Z', 'completed'),
+    usage('2026-12-01T00:01:06Z', 60000),
+    stop('2026-12-01T00:02:00Z'),
+  ]);
+  assert.equal(summary.context.compactionStarted, 1);
+  assert.equal(summary.context.compactionCompleted, 1);
+  assert.equal(summary.context.preCompactionTokens, 180000);
+  assert.equal(summary.context.postCompactionTokens, 60000);
+  assert.equal(summary.context.reclaimedTokens, 120000);
+  assert.equal(Math.round(Number(summary.context.reclaimedPct)), 67);
+  assert.equal(summary.context.postCompactionCompleteTurns, 1);
+  assert.equal(Math.round(Number(summary.context.maxCtxPct)), 90);
 });
 
 test('hud payload stays syntactically valid JavaScript', () => {

@@ -13,6 +13,7 @@ import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notifyOnce } from './notify.ts';
@@ -443,12 +444,38 @@ function readQuotaHistory() {
   }
 }
 
+function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, passive: PassiveMetrics | undefined) {
+  if (!passive) return usage;
+  if (passive.assistantTurns > usage.turns) {
+    usage.input = passive.inputTokens;
+    usage.output = passive.outputTokens;
+    usage.cache = passive.cacheReadTokens;
+    usage.turns = passive.assistantTurns;
+    usage.avgTps = passive.avgTps;
+    usage.tps = passive.latestTps;
+    usage.incompleteCoverage = false;
+  }
+  usage.context.compactionCompleted = Math.max(usage.context.compactionCompleted, passive.compactionRounds);
+  usage.context.compactionStarted = Math.max(usage.context.compactionStarted, passive.compactionRounds);
+  usage.context.maxCtxUsed = Math.max(usage.context.maxCtxUsed, passive.maxContextTokens ?? 0);
+  usage.context.preCompactionTokens ??= passive.preCompactionTokens;
+  usage.context.postCompactionTokens ??= passive.postCompactionTokens;
+  if (usage.context.reclaimedTokens == null && passive.reclaimedTokens != null) {
+    usage.context.reclaimedTokens = passive.reclaimedTokens;
+    usage.context.reclaimedPct = passive.preCompactionTokens ? (passive.reclaimedTokens / passive.preCompactionTokens) * 100 : null;
+  }
+  usage.context.postCompactionCompleteTurns = Math.max(usage.context.postCompactionCompleteTurns, passive.postCompactionCompleteTurns);
+  return usage;
+}
+
 function usageReport() {
   const sessions = [];
-  for (const id of ledgerSessions()) {
+  const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
+  const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
+  for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
-    const events = readEvents(path);
-    sessions.push({ id, ...aggregateUsageEvents(events) });
+    const events = existsSync(path) ? readEvents(path) : [];
+    sessions.push({ id, ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
   }
   return { sessions, days: mergeDailyUsage(sessions), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
 }
