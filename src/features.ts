@@ -9,6 +9,7 @@ export interface Features {
   extensionHost: boolean;
   notifications: boolean;
   probeBeforeRescue: boolean;
+  officialDaemon: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -18,6 +19,7 @@ export const DEFAULT_FEATURES: Features = {
   extensionHost: true,
   notifications: true,
   probeBeforeRescue: true,
+  officialDaemon: false,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');

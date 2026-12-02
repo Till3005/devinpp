@@ -415,6 +415,48 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   }
 });
 
+test('steer endpoint sends prompt through cost-guarded ACP and records evidence', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-steer-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const promptFile = join(dir, 'prompt.txt');
+  const port = String(4300 + Math.floor(Math.random() * 400));
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 5000;
+    let ok = false;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/steer`, { method: 'POST', body: JSON.stringify({ sessionId: 'fake-session', text: 'steer now' }) });
+        if (r.ok) { ok = true; break; }
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(ok, true, output);
+    assert.equal(readFileSync(promptFile, 'utf8'), 'steer now');
+    const ledger = readFileSync(join(ledgerDir, 'fake-session.jsonl'), 'utf8');
+    assert.match(ledger, /steer_sent/);
+    assert.match(ledger, /steer now/);
+  } finally {
+    child.kill();
+  }
+});
+
 test('probeBeforeRescue can disable probing without disabling dispatch', { timeout: 10_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-disabled-'));
   const ledgerDir = join(dir, 'ledger');

@@ -598,20 +598,20 @@ export const HUD_PAYLOAD = `
             const steer = document.createElement('div');
             steer.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
             const input = document.createElement('input');
-            input.placeholder = '转向/补充指令（排队，不直接打断）';
+            input.placeholder = '转向/补充指令（活动回合下一歩读取）';
             input.style.cssText = 'flex:1;min-width:0;height:26px;box-sizing:border-box;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;color:rgba(255,255,255,0.9);font-size:12px;padding:0 8px;outline:none;';
             const send = document.createElement('button');
             send.type = 'button';
-            send.textContent = '排队插话';
-            send.title = '写入 Devin++ 队列。当前 ACP 没有无损注入进行中的 turn 的能力；队列派发会经过 cost-guard。';
+            send.textContent = '转向/发送';
+            send.title = '使用官方 steering：活动回合会在下一步读取；若 session 未运行，则作为下一条 prompt 发送。发送前会经过 cost-guard。';
             send.style.cssText = 'height:26px;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.9);font-size:11px;font-weight:500;padding:0 8px;cursor:pointer;';
             send.onclick = (ev) => {
               ev.stopPropagation();
               const text = input.value.trim();
               if (!text) return;
               send.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: l.id, text }) })
-                .then(() => { send.textContent = '已排队'; input.value = ''; })
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: l.id, text }) })
+                .then(() => { send.textContent = '已发送'; input.value = ''; })
                 .catch(() => { send.textContent = '失败'; send.disabled = false; });
             };
             steer.appendChild(input); steer.appendChild(send);

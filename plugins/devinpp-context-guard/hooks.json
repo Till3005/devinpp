@@ -1,0 +1,13 @@
+{
+  "PostCompaction": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'line=$(cat); printf \"%s\\n\" \"$line\" >> \"$HOME/.config/devinpp/official-compaction-hooks.jsonl\"'"
+        }
+      ]
+    }
+  ]
+}

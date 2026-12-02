@@ -974,13 +974,17 @@ async function renderDetail() {
         <h3>救援 Recovery</h3>
         <div class="side-note">
           <div><b>消耗</b><span>恢复会发送一次 prompt；daemon 先套用 cost-guard enforce。</span></div>
-          <div><b>边界</b><span>ACP 没有可用 fork/import API；「从第 N 轮分叉」只能导出审计。</span></div>
+          <div><b>转向</b><span>官方 steering 已可用：活动回合会在下一步读取补充指令；冷却/失败仍走恢复队列。</span></div>
         </div>
         ${state.features?.rescueQueue === false ? '<div style="color:var(--amber);font-size:11px;margin-top:8px">救援队列功能已在设置中关闭</div>' : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
         </div>`}
+        <div style="margin-top:10px;display:flex;gap:6px;align-items:center">
+          <input id="steer-text" placeholder="转向/补充指令；活动回合会在下一步读取" style="flex:1;min-width:0;height:28px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:0 8px;font-size:12px;outline:none">
+          <button class="btn" onclick="steerSession()">转向/发送</button>
+        </div>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
           ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
@@ -1069,6 +1073,20 @@ window.queueRescue = async () => {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert('排队失败：' + (body.error || r.status));
   renderDetail();
+};
+window.steerSession = async () => {
+  const input = $('#steer-text');
+  const text = (input?.value || '').trim();
+  if (!text) return;
+  if (!confirm('发送转向/补充指令会占用一次 session prompt；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;
+  const r = await fetch('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: selected, text }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('转向失败：' + (body.error || r.status));
+  else {
+    showToast('转向/补充指令已发送');
+    if (input) input.value = '';
+  }
+  setTimeout(renderDetail, 800);
 };
 window.backupSession = async () => {
   const r = await fetch('/api/session/export?session=' + encodeURIComponent(selected), { method: 'POST' });
@@ -1552,6 +1570,7 @@ async function renderSettings() {
     ['hud', 'Desktop 状态条', '在 Devin Desktop 里显示上下文、额度和防护状态；关闭后下一次注入检查会移除。'],
     ['rescueQueue', '救援队列', '把中断 session 的恢复动作排队，到点后由 daemon 统一发送，避免手动盯冷却。'],
     ['probeBeforeRescue', '救援前限流探针', '恢复发送前先用最小 OK prompt 验证限流是否解除；更准确，但每次探测也会占用一次免费模型调用。'],
+    ['officialDaemon', '官方后台 daemon', '使用 Devin 官方 process-model daemon：session 可跨 CLI/Desktop 客户端存活并共享；关闭后回到旧 in-process ACP。'],
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],
     ['notifications', '系统通知', '出现救援需求、成本风险或额度高位时发送 macOS 通知。'],
@@ -1647,6 +1666,7 @@ async function renderPlugins() {
     return;
   }
   const d = await fetch('/api/plugins').then((r) => r.json()).catch(() => null);
+  const official = await fetch('/api/official').then((r) => r.json()).catch(() => null);
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const kindLabel = (kind) => kind === 'desktop-localization' ? '界面语言' : kind === 'agent-workflow' ? '工作流' : kind;
   const pluginIcon = (id) => id === 'devin-desktop-zh' ? '中' : id === 'devin-pstack' ? 'P' : (id || '?').slice(0, 1).toUpperCase();
@@ -1668,7 +1688,7 @@ async function renderPlugins() {
           <a href="${esc(p.issueUrl)}" target="_blank" title="遇到问题反馈给作者">问题反馈</a>
         </div>
         <div class="plugin-action">${installed
-          ? `<button class="mini-btn danger" onclick="pluginAction('${esc(p.id)}','remove')">移除</button>`
+          ? `<button class="mini-btn" onclick="pluginAction('${esc(p.id)}','update')">更新</button><button class="mini-btn danger" onclick="pluginAction('${esc(p.id)}','remove')">移除</button>`
           : `<button class="mini-btn primary" onclick="pluginAction('${esc(p.id)}','install')">一键安装</button>`}</div>
       </div>
     </article>`;
@@ -1684,6 +1704,16 @@ async function renderPlugins() {
         ${metricCardHtml({ label: '界面增强', value: (d.plugins || []).filter((p) => p.kind === 'desktop-localization').length, sub: '不改核心逻辑，可恢复' })}
         ${metricCardHtml({ label: '安装通道', value: '官方', sub: '调用 devin plugins，不重写插件内容' })}
       </div>
+      ${official ? `<section class="usage-section"><header><h3>官方能力面</h3><span>直接使用 Devin CLI 新增能力，不重新造轮子</span></header><div class="section-body">
+        <div class="metric-grid plugin-metrics" style="margin-bottom:12px">
+          ${metricCardHtml({ label: 'CLI doctor', value: official.doctor?.total ? `${official.doctor.pass}/${official.doctor.total}` : '–', sub: official.doctor?.ok === true ? '官方检查通过' : '需要查看官方 doctor', tone: official.doctor?.ok === true ? 'var(--green)' : official.doctor?.ok === false ? 'var(--amber)' : null })}
+          ${metricCardHtml({ label: '官方 daemon', value: official.daemon?.running === true ? '运行中' : official.daemon?.running === false ? '未运行' : '未知', sub: 'Devin 官方后台 agent daemon', tone: official.daemon?.running === true ? 'var(--green)' : null })}
+          ${metricCardHtml({ label: 'sandbox', value: official.sandbox?.supported === true ? '可用' : '待确认', sub: 'macOS Seatbelt / Linux bwrap+seccomp', tone: official.sandbox?.supported === true ? 'var(--green)' : null })}
+          ${metricCardHtml({ label: '官方 skills/plugins', value: `${official.skills?.count ?? 0}/${official.plugins?.count ?? 0}`, sub: '本机官方 loader 可见数量' })}
+        </div>
+        <div class="detail-actions" style="justify-content:flex-start;margin-bottom:10px"><button class="mini-btn" onclick="pluginAction(null,'update-all')">更新全部插件</button><button class="mini-btn" onclick="pluginAction(null,'prune')">清理失效依赖</button></div>
+        <div class="note">官方新增能力已接入：插件 update/prune、doctor --json、daemon status、sandbox setup、skills/plugins list。CLI 版本：${esc(official.version || '未知')}</div>
+      </div></section>` : ''}
       ${d.error ? `<div class="banner">${esc(d.error)}</div>` : ''}
       <div class="plugin-grid">${cards}</div>
       <div class="plugin-note">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
@@ -1707,12 +1737,13 @@ window.showToast = (text) => {
 };
 
 window.pluginAction = async (id, action) => {
-  const verb = action === 'remove' ? '移除' : '安装';
-  if (!confirm(`${verb} ${id} 会调用官方 devin plugins ${action}。高风险/高 fanout 插件可能增加模型消耗。确认继续？`)) return;
+  const verb = action === 'remove' ? '移除' : action === 'update' ? '更新' : action === 'update-all' ? '更新全部插件' : action === 'prune' ? '清理失效依赖' : '安装';
+  const target = id || action;
+  if (!confirm(`${verb}${id ? ' ' + id : ''} 会调用官方 devin plugins ${action}。高风险/高 fanout 插件可能增加模型消耗。确认继续？`)) return;
   const r = await fetch('/api/plugins', { method: 'POST', body: JSON.stringify({ id, action }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert(`${verb}失败：` + (body.stderr || body.error || r.status));
-  else showToast(`${id} ${action === 'remove' ? '已移除' : '已安装'}`);
+  else showToast(`${target} ${action === 'remove' ? '已移除' : action === 'install' ? '已安装' : '已完成'}`);
   renderPlugins();
 };
 

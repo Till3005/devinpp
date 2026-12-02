@@ -1,6 +1,6 @@
 {
   "name": "devinpp-context-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Prevents context-pressure warnings and compaction from causing premature task abandonment.",
   "author": {
     "name": "Devin++"

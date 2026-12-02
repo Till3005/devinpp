@@ -3,13 +3,14 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem } from './actions.ts';
-import { readEvents } from './ledger.ts';
+import { addQueueItem, assertPromptCompleted, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem } from './actions.ts';
+import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
-import { loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
+import { applyPolicy, loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
 import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
+import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
@@ -534,6 +535,18 @@ async function proofsReport() {
   };
 }
 
+function sessionWorkingDirectory(id: string) {
+  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const row = db.prepare('SELECT working_directory FROM sessions WHERE id = ?').get(id) as { working_directory?: string } | undefined;
+    db.close();
+    return row?.working_directory || repoRoot;
+  } catch {
+    return repoRoot;
+  }
+}
+
 function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
@@ -657,7 +670,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -721,11 +734,18 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          const plugin = pluginCatalog.find((p) => p.id === patch.id);
-          if (!plugin) return json(res, { error: 'unknown curated plugin' }, 404);
-          const args = patch.action === 'remove'
-            ? ['remove', plugin.id, '--local', '--yes']
-            : ['install', plugin.source, '--local', '--yes'];
+          let args;
+          if (patch.action === 'update-all') args = ['update'];
+          else if (patch.action === 'prune') args = ['prune'];
+          else {
+            const plugin = pluginCatalog.find((p) => p.id === patch.id);
+            if (!plugin) return json(res, { error: 'unknown curated plugin' }, 404);
+            args = patch.action === 'remove'
+              ? ['remove', plugin.id, '--local', '--yes']
+              : patch.action === 'update'
+                ? ['update', plugin.id]
+                : ['install', plugin.source, '--local', '--yes'];
+          }
           const result = runDevinPlugins(args);
           return json(res, { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr }, result.status === 0 ? 200 : 500);
         }
@@ -734,6 +754,33 @@ export function serve() {
           return json(res, { plugins: pluginCatalog.map((p) => ({ ...p, installed: installed.has(p.id) })) });
         } catch (e) {
           return json(res, { error: e instanceof Error ? e.message : String(e), plugins: pluginCatalog.map((p) => ({ ...p, installed: null })) }, 500);
+        }
+      }
+
+      if (url.pathname === '/api/official') {
+        return json(res, officialCapabilities());
+      }
+
+      if (url.pathname === '/api/steer' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = String(patch.sessionId ?? '');
+        const text = String(patch.text ?? '').trim();
+        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        if (!text) return json(res, { error: 'missing text' }, 400);
+        if (text.length > 4000) return json(res, { error: 'text too long' }, 400);
+        const client = await connectAuthed({});
+        try {
+          const cwd = sessionWorkingDirectory(id);
+          const session = await client.sessionLoad(id, cwd, []);
+          await applyPolicy(client, id, session, loadPolicy(), () => {});
+          const result = assertPromptCompleted(await client.prompt(id, text), 'steer prompt');
+          appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'steer_sent', at: new Date().toISOString(), data: { text: text.slice(0, 500), stopReason: result.stopReason, outputTokens: result.usage?.outputTokens ?? null, userMessageId: result?._meta?.['cognition.ai/userMessageId'] ?? null } });
+          publishSse('change', { kind: 'steer', sessionId: id });
+          return json(res, { ok: true, result });
+        } finally {
+          client.dispose();
         }
       }
 

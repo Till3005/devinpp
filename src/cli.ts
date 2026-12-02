@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { emitKeypressEvents } from 'node:readline';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
@@ -15,12 +17,46 @@ import { MiddlewareHost } from './middleware.ts';
 import { installService, serviceStatus, uninstallService } from './service.ts';
 import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
 import { readProbeState, runRateLimitProbe } from './probe.ts';
+import { loadFeatures, saveFeatures } from './features.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
 const verbose = args.includes('--verbose');
 const cwd = process.cwd();
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
+
+const OFFICIAL_COMPACTION_THRESHOLD = 180_000;
+
+function devinUserConfigPath() {
+  return join(homedir(), '.config', 'devin', 'config.json');
+}
+
+function readDevinUserConfig() {
+  try {
+    return JSON.parse(readFileSync(devinUserConfigPath(), 'utf8'));
+  } catch {
+    return { version: 1 };
+  }
+}
+
+function configureOfficialRuntime(bin: string) {
+  const configPath = devinUserConfigPath();
+  const config = readDevinUserConfig();
+  const agent = { ...(config.agent ?? {}), compaction_threshold_tokens: OFFICIAL_COMPACTION_THRESHOLD };
+  const next = { ...config, agent };
+  mkdirSync(dirname(configPath), { recursive: true });
+  const tmp = `${configPath}.devinpp-tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
+  renameSync(tmp, configPath);
+
+  const daemonProbe = spawnSync(bin, ['daemon', 'status'], { encoding: 'utf8', timeout: 8000 });
+  const features = loadFeatures();
+  if (daemonProbe.status === 0) {
+    features.officialDaemon = true;
+    saveFeatures(features);
+  }
+  return { compactionThreshold: OFFICIAL_COMPACTION_THRESHOLD, officialDaemon: daemonProbe.status === 0 };
+}
 
 function flag(name: string) {
   const prefix = `--${name}=`;
@@ -301,6 +337,9 @@ async function main() {
       add(plugins.status === 0 && plugins.stdout.includes('devinpp-context-guard') ? 'ok' : 'warn', 'context-guard 官方插件', plugins.status === 0 && plugins.stdout.includes('devinpp-context-guard') ? '已安装' : '未确认；运行 devinpp setup');
       const rule = spawnSync(bin, ['rules', 'show', 'context-pressure'], { encoding: 'utf8', timeout: 8000 });
       add(rule.status === 0 ? 'ok' : 'warn', 'context-pressure 全局规则', rule.status === 0 ? '官方 rule loader 可读' : '未加载；运行 devinpp setup');
+      const officialConfig = readDevinUserConfig();
+      add(officialConfig?.agent?.compaction_threshold_tokens === OFFICIAL_COMPACTION_THRESHOLD ? 'ok' : 'warn', '官方压缩阈值', officialConfig?.agent?.compaction_threshold_tokens === OFFICIAL_COMPACTION_THRESHOLD ? `${OFFICIAL_COMPACTION_THRESHOLD} tokens` : '未配置；运行 devinpp setup');
+      add(loadFeatures().officialDaemon ? 'ok' : 'warn', '官方后台 daemon', loadFeatures().officialDaemon ? 'ACP 使用 --process-model daemon' : '未启用；运行 devinpp setup');
     }
     add(service.installed ? 'ok' : 'missing', 'daemon launchd', service.installed ? `installed running=${service.running}` : '未安装；运行 devinpp service install 或 devinpp setup');
     add(service.running ? 'ok' : 'warn', 'daemon 运行', service.running ? 'launchd 已启动' : '已安装但未运行');
@@ -324,6 +363,11 @@ async function main() {
     process.stdout.write(context.stdout);
     process.stderr.write(context.stderr);
     if (context.status !== 0) throw new Error('context-guard plugin setup failed');
+    const bin = firstDevinBin();
+    if (bin) {
+      const official = configureOfficialRuntime(bin);
+      console.log(`official runtime: compaction_threshold_tokens=${official.compactionThreshold}; officialDaemon=${official.officialDaemon}`);
+    }
     if (!args.includes('--no-launcher')) {
       const launcherScript = new URL('../scripts/install-devinpp-launcher.sh', import.meta.url).pathname;
       const launcher = spawnSync('sh', [launcherScript], { encoding: 'utf8' });

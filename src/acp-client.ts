@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadFeatures } from './features.ts';
 
 export type Json = any;
 
@@ -47,7 +48,8 @@ export class AcpClient {
 
   connect(bin?: string): this {
     const resolved = this.#findBin(bin ? [bin] : BIN_CANDIDATES);
-    this.#proc = spawn(resolved, ['acp'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const args = loadFeatures().officialDaemon ? ['--process-model=daemon', 'acp'] : ['acp'];
+    this.#proc = spawn(resolved, args, { stdio: ['pipe', 'pipe', 'pipe'] });
 
     this.#proc.stdout.on('data', (d) => this.#onData(d));
     let errBuf = '';
