@@ -88,7 +88,7 @@ usage:
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
   devinpp serve
-  devinpp service install|uninstall|status
+  devinpp service install|restart|uninstall|status
   devinpp tui [--once] [--port=3426]
   devinpp desktop
   devinpp install-launcher
@@ -215,6 +215,11 @@ async function main() {
       console.log(`installed ${installed.label}: ${installed.path}`);
       return;
     }
+    if (sub === 'restart') {
+      const installed = installService();
+      console.log(`restarted ${installed.label}: ${installed.path}`);
+      return;
+    }
     if (sub === 'uninstall') {
       const removed = uninstallService();
       console.log(`uninstalled ${removed.label}: ${removed.path}`);
@@ -225,7 +230,7 @@ async function main() {
       console.log(`${status.label}: installed=${status.installed} running=${status.running} path=${status.path}`);
       return;
     }
-    throw new Error('usage: service install|uninstall|status');
+    throw new Error('usage: service install|restart|uninstall|status');
   }
 
   if (cmd === 'desktop') {
