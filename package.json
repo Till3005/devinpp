@@ -39,5 +39,11 @@
     "docs",
     "examples"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Till3005/devinpp.git"
+  },
+  "bugs": "https://github.com/Till3005/devinpp/issues",
+  "homepage": "https://github.com/Till3005/devinpp#readme"
 }
