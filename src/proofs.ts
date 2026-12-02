@@ -25,6 +25,7 @@ export function buildProofs(input: {
   service?: { installed?: boolean; running?: boolean };
   notificationKeys?: number;
   cloudActions?: any[];
+  exports?: any[];
   ruleLoaded?: boolean | null;
 }): ProofItem[] {
   const items: ProofItem[] = [];
@@ -126,6 +127,15 @@ export function buildProofs(input: {
     status: doneActions.length ? 'pass' : (input.cloudActions ?? []).some((a) => a.status === 'failed') ? 'fail' : 'unknown',
     evidence: doneActions.length ? `已有 ${doneActions.length} 条写动作完成` : '尚无完成的云端写动作',
     boundary: '写动作必须经 injected renderer 且响应白名单化；未覆盖官方未暴露的 bots 全量写操作。',
+  });
+
+  const validExports = (input.exports ?? []).filter((e) => e.valid);
+  items.push({
+    id: 'backup-inventory',
+    title: '备份/恢复清单',
+    status: validExports.length ? 'pass' : (input.exports ?? []).length ? 'fail' : 'unknown',
+    evidence: validExports.length ? `${validExports.length} 个有效备份可检索；最新 ${validExports[0].sessionId ?? validExports[0].file}` : (input.exports ?? []).length ? '发现备份但都不可解析/不完整' : '尚无备份',
+    boundary: '清单只承诺可检索、可导出、可审计；官方无 import/fork API 时不宣称一键恢复。',
   });
 
   if (input.ruleLoaded != null) {

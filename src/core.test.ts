@@ -305,6 +305,7 @@ test('proof matrix requires behavior evidence rather than configuration presence
     service: { installed: true, running: true },
     notificationKeys: 1,
     cloudActions: [{ status: 'done' }],
+    exports: [{ valid: true, sessionId: 's', exportedAt: new Date().toISOString(), ledger: 1 }],
     ruleLoaded: true,
   });
   assert.equal(proofs.every((p) => p.status === 'pass'), true, JSON.stringify(proofs, null, 2));

@@ -190,7 +190,7 @@ function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
   if (running) return { already: true, item, pid: running };
   const logPath = join(ledgerDir, `${id}.dispatch.log`);
   const logFd = openSync(logPath, 'w');
-  const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
+  const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, `--out=${join(ledgerDir, `${id}.jsonl`)}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
   closeSync(logFd);
   if (child.pid) writeFileSync(dispatchPidPath(id), String(child.pid));
   child.on('exit', () => {
@@ -408,6 +408,32 @@ function writeExport(id: string) {
   return path;
 }
 
+function listExports() {
+  const dir = join(ledgerDir, 'exports');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith('.json')).map((file) => {
+    const path = join(dir, file);
+    try {
+      const raw = JSON.parse(readFileSync(path, 'utf8'));
+      const messages = Array.isArray(raw.messages) ? raw.messages.length : 0;
+      const ledger = Array.isArray(raw.ledger) ? raw.ledger.length : 0;
+      return {
+        file,
+        path,
+        sessionId: raw.sessionId ?? null,
+        exportedAt: raw.exportedAt ?? null,
+        messages,
+        ledger,
+        valid: Boolean(raw.sessionId) && (messages > 0 || ledger > 0),
+        restorable: false,
+        restoreBoundary: '官方 ACP 暂无 session import/fork API；备份用于审计、导出和人工重建，不伪装一键恢复。',
+      };
+    } catch {
+      return { file, path, valid: false, restorable: false, restoreBoundary: '备份文件不可解析' };
+    }
+  }).sort((a, b) => String(b.exportedAt ?? b.file).localeCompare(String(a.exportedAt ?? a.file)));
+}
+
 
 function quotaHistoryPath() {
   return join(ledgerDir, 'quota-history.jsonl');
@@ -502,6 +528,7 @@ async function proofsReport() {
       service: serviceStatus(),
       notificationKeys: notificationKeys(),
       cloudActions: readCloudActions(),
+      exports: listExports(),
       ruleLoaded: contextRuleLoaded(),
     }),
   };
@@ -662,8 +689,10 @@ export function serve() {
       if (url.pathname === '/api/session/export') {
         const id = url.searchParams.get('session') ?? '';
         if (!id) return json(res, { error: 'missing session' }, 400);
+        if (req.method === 'POST') return json(res, { ok: true, exportPath: writeExport(id) });
         return json(res, exportSession(id));
       }
+      if (url.pathname === '/api/exports') return json(res, { exports: listExports() });
 
       if (url.pathname === '/api/session/delete' && req.method === 'POST') {
         let body = '';

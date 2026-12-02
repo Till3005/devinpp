@@ -581,6 +581,8 @@ async function renderDetail() {
   };
   const evr = await fetch('/api/events?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({events: []}));
   const qr = await fetch('/api/queue').then(r => r.json()).catch(() => ({items: []}));
+  const exr = await fetch('/api/exports').then(r => r.json()).catch(() => ({exports: []}));
+  const backups = (exr.exports || []).filter((x) => x.sessionId === selected);
   const queueItems = (qr.items || []).filter((q) => q.sessionId === selected).slice().reverse();
   const pendingQueue = queueItems.find((q) => q.state === 'pending');
   const [cls, label] = local ? sidebarStatus({ ...local, live }) : statusOf(s);
@@ -650,6 +652,15 @@ async function renderDetail() {
           ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
+        <h3 style="margin-top:14px">备份恢复清单</h3>
+        <div class="side-note">
+          <div><b>用途</b><span>删除前/手动备份，可审计、导出和人工重建。</span></div>
+          <div><b>边界</b><span>官方暂无 import/fork API，不伪装一键恢复。</span></div>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn" onclick="backupSession()">立即备份</button></div>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px">
+          ${backups.slice(0, 4).map((b) => `<div style="font-size:10px;font-family:var(--mono);color:${b.valid ? 'var(--green)' : 'var(--red)'}" title="${esc(b.path)}">${b.valid ? '有效' : '损坏'} · ${esc((b.exportedAt || '').slice(0, 19).replace('T', ' ') || b.file)} · ${b.ledger ?? 0} events</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无备份</div>'}
+        </div>
       </div>
     </div>`;
 }
@@ -724,6 +735,13 @@ window.queueRescue = async () => {
   const r = await fetch('/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert('排队失败：' + (body.error || r.status));
+  renderDetail();
+};
+window.backupSession = async () => {
+  const r = await fetch('/api/session/export?session=' + encodeURIComponent(selected), { method: 'POST' });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('备份失败：' + (body.error || r.status));
+  else alert('备份完成：' + body.exportPath);
   renderDetail();
 };
 window.exportSession = async () => {
@@ -1347,6 +1365,12 @@ document.addEventListener('keydown', (event) => {
 
 window.addEventListener('hashchange', () => {
   const tab = location.hash.slice(1);
+  if (tab.startsWith('session-')) {
+    const sessionId = decodeURIComponent(tab.slice('session-'.length));
+    if ((state.sessions || []).length || (state.locals || []).length) select(sessionId);
+    else load().then(() => select(sessionId));
+    return;
+  }
   if (['sessions', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
 });
 
