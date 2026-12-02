@@ -164,10 +164,20 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
 
 function probeLockPath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.lock'); }
 
+function processAlive(pid: number) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 async function acquireProbeLock(ledgerDir: string) {
   mkdirSync(ledgerDir, { recursive: true });
   const path = probeLockPath(ledgerDir);
-  const token = `${process.pid}-${Date.now()}-${Math.random()}`;
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
   for (let attempt = 0; attempt < 900; attempt += 1) {
     try {
       const fd = openSync(path, 'wx');
@@ -182,7 +192,9 @@ async function acquireProbeLock(ledgerDir: string) {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       try {
-        if (Date.now() - statSync(path).mtimeMs > 120_000) unlinkSync(path);
+        const ageMs = Date.now() - statSync(path).mtimeMs;
+        const ownerPid = Number(readFileSync(path, 'utf8').split(':')[0]);
+        if (ageMs > 30_000 && !processAlive(ownerPid)) unlinkSync(path);
       } catch {
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

@@ -11,7 +11,7 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages } from './passive-metrics.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,7 +20,7 @@ import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
-import { probeBackoffAt, probeFreshness, runRateLimitProbe, writeProbeState } from './probe.ts';
+import { probeBackoffAt, probeFreshness, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
@@ -455,6 +455,18 @@ test('lifecycle notification candidates cover active rate-limit waits and only f
   assert.equal(candidates.filter((c) => c.key.startsWith('probe-limited:')).length, 1);
   assert.equal(candidates.filter((c) => c.key.startsWith('queue-sent:sent-1:')).length, 1);
   assert.equal(candidates.some((c) => c.key.includes('old-sent')), false);
+});
+
+
+test('probe reclaims a stale lock only when its owner process is dead', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-stale-lock-'));
+  const lockPath = join(dir, 'rate-limit-probe.lock');
+  writeFileSync(lockPath, '999999:0:test');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lockPath, old, old);
+  const probe = await runRateLimitProbeExclusive({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+  assert.equal(probe.state, 'available');
+  assert.equal(existsSync(lockPath), false);
 });
 
 test('probe rotates its internal session after twenty probes to bound context growth', async () => {
