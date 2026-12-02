@@ -288,9 +288,9 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
     const deadline = Date.now() + 7000;
-    while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    while (!readQueue(queuePath).some((q) => q.id === 'q-due-test' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1, output);
     assert.equal(existsSync(promptFile), true, output);
-    assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1);
   } finally {
     child.kill();
   }

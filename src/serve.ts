@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt } from './actions.ts';
+import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem } from './actions.ts';
 import { readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -16,6 +16,7 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { notifyOnce } from './notify.ts';
+import { probeBackoffAt, readProbeState, runRateLimitProbe } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -329,7 +330,7 @@ async function state() {
       evidence: uncappedAutomations,
     });
   }
-  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures() };
+  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), probe: readProbeState(ledgerDir) };
 }
 
 
@@ -744,7 +745,22 @@ export function serve() {
     const queuePath = join(ledgerDir, 'queue.json');
     for (const item of readQueue(queuePath)) {
       if (item.state !== 'pending' || !item.dueAt || !queueItemDue(item)) continue;
-      try { startQueueDispatch(item.sessionId, queuePath); } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
+      void (async () => {
+        try {
+          const probe = await runRateLimitProbe({ ledgerDir, cwd: repoRoot });
+          if (probe.state === 'limited') {
+            updateQueueItem(queuePath, item.id, { dueAt: probeBackoffAt(probe) });
+            console.error(`auto-rescue probe still rate-limited; rescheduled ${item.id}`);
+            return;
+          }
+          if (probe.state === 'error') {
+            updateQueueItem(queuePath, item.id, { dueAt: probeBackoffAt(probe, 5 * 60_000) });
+            console.error(`auto-rescue probe failed; rescheduled ${item.id}: ${probe.error}`);
+            return;
+          }
+          startQueueDispatch(item.sessionId, queuePath);
+        } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
+      })();
     }
   }, rescueScanMs);
   rescueScheduler.unref();

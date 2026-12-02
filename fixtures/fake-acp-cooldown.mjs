@@ -25,7 +25,9 @@ process.stdin.on('data', (chunk) => {
     if (!message.method) continue;
     if (message.method === 'initialize') reply(message, { protocolVersion: 1 });
     else if (message.method === 'authenticate') reply(message, {});
-    else if (message.method === 'session/load') {
+    else if (message.method === 'session/new') {
+      reply(message, { sessionId: 'fake-probe', configOptions: configOptions() });
+    } else if (message.method === 'session/load') {
       reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
       setTimeout(() => send({
         jsonrpc: '2.0',
@@ -41,7 +43,9 @@ process.stdin.on('data', (chunk) => {
     } else if (message.method === 'session/prompt') {
       const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
       if (promptFile) writeFileSync(promptFile, text);
-      reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
+      if (process.env.DEVINPP_FAKE_LIMITED === '1') {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
+      } else reply(message, { stopReason: 'end_turn', usage: { totalTokens: 1 } });
     } else if (message.id !== undefined) reply(message, {});
   }
 });
