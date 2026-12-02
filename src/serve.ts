@@ -189,8 +189,11 @@ function summarizeData(events: NormalizedEvent[]) {
   const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
   const lastUsage = usages.at(-1);
   const lastStop = stops.at(-1);
+  const compactionEvent = events.filter((e) => e.method === '_cognition.ai/compaction').at(-1);
+  const compactionStatus = compactionEvent?.data && typeof compactionEvent.data === 'object' ? String((compactionEvent.data as any).status ?? '') : '';
   return {
     events: events.length,
+    compaction: compactionEvent ? { lastResult: compactionStatus || undefined, lastAttemptAt: compactionEvent.at } : undefined,
     ctx: lastUsage ? { used: lastUsage.used, size: lastUsage.size, input: lastUsage.inputTokens, output: lastUsage.outputTokens, cache: lastUsage.cachedReadTokens ?? lastStop?.cachedInputTokens ?? 0 } : null,
     turn: lastStop ? { model: lastStop.modelLabel, ttftMs: lastStop.ttftMs, tps: lastStop.tokensPerSec, cause: lastStop.cause } : null,
     alerts: detectAlerts(events).map((a) => ({ severity: a.severity, kind: a.kind, message: a.message, at: a.at, resetSeconds: a.evidence?.resetSeconds })),
@@ -263,13 +266,15 @@ async function state() {
   const sessions = [...ids].filter(Boolean).map((id) => {
     const path = join(ledgerDir, `${id}.jsonl`);
     const events = existsSync(path) ? readEvents(path) : [];
+    const summary = summarizeData(events);
+    const compactState = readCompactState(compactStatePath(path));
     return {
       id,
       watching: liveWatcherPid(id) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
-      ...summarizeData(events),
+      ...summary,
       usage: aggregateUsageEvents(events),
-      compaction: readCompactState(compactStatePath(path)),
+      compaction: compactState.lastResult ? compactState : summary.compaction,
     };
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
