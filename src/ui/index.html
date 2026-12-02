@@ -205,6 +205,36 @@
   .mini-btn.danger { color: var(--red); border-color: var(--line); background: transparent; }
   .lane-empty { color: var(--faint); font-size: 12px; padding: 18px 6px; text-align: center; }
 
+
+  .plugin-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;max-width:980px; }
+  .plugin-card {
+    position:relative;display:flex;flex-direction:column;min-height:188px;padding:14px;border-radius:10px;
+    background:rgba(255,255,255,.018);border:1px solid var(--line);
+    transition:background-color .16s ease,border-color .16s ease,transform .16s ease;
+  }
+  .plugin-card:hover { background:rgba(255,255,255,.028);border-color:var(--line-strong);transform:translateY(-1px); }
+  .plugin-top { display:flex;align-items:flex-start;gap:10px;min-width:0; }
+  .plugin-icon {
+    width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+    background:rgba(255,255,255,.045);border:1px solid var(--line);color:rgba(255,255,255,.78);font-size:13px;font-weight:600;
+  }
+  .plugin-title { min-width:0;flex:1; }
+  .plugin-title b { display:block;font-size:14px;line-height:20px;font-weight:550;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .plugin-title span { display:block;margin-top:1px;font-size:11px;line-height:16px;color:var(--faint);font-family:var(--mono); }
+  .plugin-state { flex-shrink:0;font-size:11px;line-height:18px;color:var(--dim);display:inline-flex;align-items:center;gap:5px; }
+  .plugin-state i { width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.25); }
+  .plugin-state.installed i { background:var(--green); }
+  .plugin-summary { margin-top:11px;font-size:13px;line-height:20px;color:var(--text);letter-spacing:-.01em; }
+  .plugin-risk { margin-top:8px;font-size:12px;line-height:18px;color:var(--dim); }
+  .plugin-risk.cost { color:var(--faint);margin-top:3px; }
+  .plugin-bottom { margin-top:auto;padding-top:13px;display:flex;align-items:center;justify-content:space-between;gap:10px; }
+  .plugin-links { display:flex;align-items:center;gap:10px;font-size:11px;color:var(--faint);min-width:0; }
+  .plugin-links a { color:var(--faint);text-decoration:none;transition:color .12s ease;white-space:nowrap; }
+  .plugin-links a:hover { color:var(--text); }
+  .plugin-links .star { color:rgba(255,255,255,.42); }
+  .plugin-action { flex-shrink:0;display:flex;align-items:center;gap:6px; }
+  @media (max-width: 760px) { .plugin-grid { grid-template-columns:1fr; } }
+
   .side-note { display:flex;flex-direction:column;gap:8px;margin-top:2px; }
   .side-note > div { display:grid;grid-template-columns:42px 1fr;gap:8px;font-size:12px;line-height:18px;color:var(--dim); }
   .side-note b { color:var(--text);font-weight:500; }
@@ -989,26 +1019,37 @@ async function renderPlugins() {
   }
   const d = await fetch('/api/plugins').then((r) => r.json()).catch(() => null);
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
-  const rows = (d.plugins || []).map((p) => `
-    <tr>
-      <td>${esc(p.id)}</td>
-      <td>${p.installed === null ? '未知' : p.installed ? '已安装' : '可安装'}</td>
-      <td>${esc(p.kind)}</td>
-      <td>${esc(p.summary)}<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><a href="${esc(p.repoUrl)}" target="_blank" style="color:var(--accent);text-decoration:none">GitHub</a><a href="${esc(p.starUrl)}" target="_blank" style="color:var(--faint);text-decoration:none">点 Star</a><a href="${esc(p.issueUrl)}" target="_blank" style="color:var(--faint);text-decoration:none">报 Issue</a></div></td>
-      <td style="max-width:280px;white-space:normal">${esc(p.risk)}<br><span style="color:var(--faint)">${esc(p.costNote)}</span></td>
-      <td>${p.installed
-        ? `<button class="mini-btn danger" onclick="pluginAction('${esc(p.id)}','remove')">移除</button>`
-        : `<button class="mini-btn primary" onclick="pluginAction('${esc(p.id)}','install')">一键安装</button>`}</td>
-    </tr>`).join('');
+  const kindLabel = (kind) => kind === 'desktop-localization' ? '界面语言' : kind === 'agent-workflow' ? '工作流' : kind;
+  const pluginIcon = (id) => id === 'devin-desktop-zh' ? '中' : id === 'devin-pstack' ? 'P' : (id || '?').slice(0, 1).toUpperCase();
+  const cards = (d.plugins || []).map((p) => {
+    const installed = p.installed === true;
+    return `<article class="plugin-card">
+      <div class="plugin-top">
+        <div class="plugin-icon">${esc(pluginIcon(p.id))}</div>
+        <div class="plugin-title"><b>${esc(p.id)}</b><span>${esc(kindLabel(p.kind))}</span></div>
+        <div class="plugin-state ${installed ? 'installed' : ''}"><i></i>${p.installed === null ? '状态未知' : installed ? '已安装' : '未安装'}</div>
+      </div>
+      <div class="plugin-summary">${esc(p.summary)}</div>
+      <div class="plugin-risk">${esc(p.risk)}</div>
+      <div class="plugin-risk cost">${esc(p.costNote)}</div>
+      <div class="plugin-bottom">
+        <div class="plugin-links">
+          <a href="${esc(p.repoUrl)}" target="_blank" title="打开 GitHub 仓库">GitHub ↗</a>
+          <a class="star" href="${esc(p.starUrl)}" target="_blank" title="觉得有用可以支持一下">★ 支持</a>
+          <a href="${esc(p.issueUrl)}" target="_blank" title="遇到问题反馈给作者">问题反馈</a>
+        </div>
+        <div class="plugin-action">${installed
+          ? `<button class="mini-btn danger" onclick="pluginAction('${esc(p.id)}','remove')">移除</button>`
+          : `<button class="mini-btn primary" onclick="pluginAction('${esc(p.id)}','install')">一键安装</button>`}</div>
+      </div>
+    </article>`;
+  }).join('');
   $('#content').innerHTML = `
     <div class="usage-wrap">
-      <div class="usage-head"><h2>插件目录</h2><span>官方插件安装器 · 先看状态，再一键安装</span></div>
+      <div class="usage-head"><h2>插件目录</h2><span>选择能增强当前工作的插件；其余保持关闭</span></div>
       ${d.error ? `<div class="banner">${esc(d.error)}</div>` : ''}
-      <table class="utable">
-        <tr><th>插件</th><th>状态</th><th>类型</th><th>说明/社区</th><th>风险/成本</th><th>操作</th></tr>
-        ${rows}
-      </table>
-      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
+      <div class="plugin-grid">${cards}</div>
+      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7;max-width:760px">安装/移除调用官方 devin plugins，Devin++ 不改写插件内容。中文语言包安装后还需要其 setup/patch 并重启 Desktop；agent-workflow 类插件可能放大模型消耗，使用前建议开启 cost-guard enforce。</div>
     </div>`;
 }
 
