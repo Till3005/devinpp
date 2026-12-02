@@ -1192,9 +1192,14 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-load();
 const initialTab = location.hash.slice(1);
-if (['usage', 'plugins', 'settings', 'sessions'].includes(initialTab)) switchTab(initialTab);
+if (initialTab.startsWith('session-')) {
+  const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
+  load().then(() => select(sessionId));
+} else {
+  load();
+  if (['usage', 'plugins', 'settings', 'sessions'].includes(initialTab)) switchTab(initialTab);
+}
 setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
 try {
   const devinppEvents = new EventSource('/api/events/stream');

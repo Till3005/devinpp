@@ -312,13 +312,47 @@ export const HUD_PAYLOAD = `
       if (title) el.title = title;
       return el;
     }
+    function stripAction(label, title, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.title = title;
+      btn.style.cssText = 'height:20px;padding:0 6px;border:0;border-radius:5px;background:transparent;color:rgba(255,255,255,0.52);font:11px/18px Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;';
+      btn.onmouseenter = () => { btn.style.background = 'rgba(255,255,255,0.045)'; btn.style.color = 'rgba(255,255,255,0.86)'; };
+      btn.onmouseleave = () => { btn.style.background = 'transparent'; btn.style.color = 'rgba(255,255,255,0.52)'; };
+      btn.onclick = (event) => { event.stopPropagation(); onClick(); };
+      return btn;
+    }
     if (prime) {
       const live = ledgerMap[prime.id] || {};
       const a = prime.assessment || {};
       const ctx = live.ctx && live.ctx.used != null ? ' · ctx ' + fmtStatusNum(live.ctx.used) + '/' + fmtStatusNum(live.ctx.size || prime.contextWindow || 262000) : '';
+      const perf = [];
+      if (live.turn && live.turn.tps != null) perf.push('TPS ' + fmtStatusNum(Math.round(live.turn.tps)));
+      if (live.usage && live.usage.input > 0) perf.push('cache ' + Math.round((live.usage.cache / live.usage.input) * 100) + '%');
       const dotColor = a.status === 'needs_rescue' ? '#ff9f0a' : a.status === 'at_risk' ? '#ff9f0a' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
-      strip.appendChild(stripChip((a.label || '空闲') + ctx + ' · ' + (prime.model || 'model?'), dotColor));
+      strip.appendChild(stripChip((a.label || '空闲') + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
+      const port = state && state.port || 3426;
+      if (!prime.watching) {
+        strip.appendChild(stripAction('观察', '让 Devin++ 观察这个 session，记录用量并在上下文危险时自动压缩', () => {
+          if (!confirm('让 Devin++ watch ' + prime.id + '？这会接管本地 ACP 观察，不会发送新 prompt。')) return;
+          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(prime.id), { method: 'POST' })
+            .then((r) => { if (!r.ok) throw new Error('watch failed'); })
+            .catch((e) => alert('watch 失败：' + (e && e.message || e)));
+        }));
+      }
+      if (a.status === 'needs_rescue') {
+        strip.appendChild(stripAction('排队救援', '把恢复 prompt 放进持久队列；不会立刻额外发送，daemon 到安全时间后统一处理', () => {
+          if (!confirm('把 ' + prime.id + ' 加入救援队列？daemon 会在安全时间发送恢复 prompt；这不是无损 turn 内 steering。')) return;
+          fetch('http://127.0.0.1:' + port + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: prime.id }) })
+            .then((r) => { if (!r.ok) throw new Error('queue failed'); window.open('http://127.0.0.1:' + port + '/', '_blank'); })
+            .catch((e) => alert('排队救援失败：' + (e && e.message || e)));
+        }));
+      }
+      strip.appendChild(stripAction('详情', '打开 Devin++ 控制台查看 session 明细和用量归因', () => {
+        window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(prime.id), '_blank');
+      }));
     } else {
       const empty = document.createElement('span');
       empty.textContent = '本地无 session';
