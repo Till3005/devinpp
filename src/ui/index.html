@@ -877,8 +877,11 @@ async function renderUsage() {
     </tr>`).join('');
   const totalAcu = (d.sessions || []).reduce((n, s) => n + (s.cost?.acu || 0), 0);
   const incomplete = (d.sessions || []).filter((s) => s.incompleteCoverage).length;
-  const cloudRows = (cloud?.sessions || []).map((c) => `
-    <tr><td>${esc(c.title || c.uuid)}</td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.childSessionCount ?? '–'}</td><td>${c.overageDollars ?? '–'}</td></tr>`).join('');
+  const sortedCloud = [...(cloud?.sessions || [])].sort((a, b) => (b.acuUsedIncludingChildren ?? b.acuUsed ?? 0) - (a.acuUsedIncludingChildren ?? a.acuUsed ?? 0));
+  const cloudRows = sortedCloud.map((c) => `
+    <tr><td>${esc(c.title || c.uuid)}</td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`).join('');
+  const visibleAcu = sortedCloud.reduce((n, c) => n + (c.acuUsedIncludingChildren ?? c.acuUsed ?? 0), 0);
+  const quotaRows = (d?.quotaHistory || []).slice(-8).reverse().map((q) => `<tr><td>${esc((q.at || '').slice(5, 16).replace('T', ' '))}</td><td>${q.quota?.weekly_percentage ?? '–'}%</td><td>${q.quota?.daily_percentage ?? '–'}%</td><td>${q.quota?.overage_balance ?? '–'}</td></tr>`).join('');
   const latestActions = new Map();
   for (const action of cloudActions?.actions || []) {
     if (!latestActions.has(action.automationId)) latestActions.set(action.automationId, action);
@@ -897,14 +900,14 @@ async function renderUsage() {
       <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 观测最新 ACU 合计 ${totalAcu}</span></div>
       <div class="usage-head" style="margin-top:4px"><h2>云端治理面</h2><span>${cloud?.at ? '同步 ' + esc(cloud.at.slice(11, 19)) : '等待 Desktop HUD 同步'}</span></div>
       ${cloud?.quota ? `<div class="banner" style="margin:0 0 10px;color:${cloud.quota.weekly_percentage >= 80 ? 'var(--red)' : 'var(--amber)'}">组织周额度 ${cloud.quota.weekly_percentage}% · 今日 ${cloud.quota.daily_percentage}% · 透支余额 ${cloud.quota.overage_balance ?? '未知'}</div>` : '<div style="color:var(--faint);font-size:11px;margin-bottom:10px">云端数据由 Desktop HUD 在本地回传；未打开带注入的 Desktop 时为空。写入动作通过 HUD 在已登录 renderer 内执行。</div>'}
-      ${cloudRows ? `<table class="utable" style="margin-bottom:16px"><tr><th>Cloud session</th><th>状态</th><th>ACU</th><th>子会话</th><th>透支$</th></tr>${cloudRows}</table>` : ''}
+      ${cloudRows ? `<div style="color:var(--faint);font-size:11px;margin-bottom:6px">可见 session 归因合计 ${visibleAcu} ACU；按包含子会话消耗降序。若周额度高但此处全是 0，说明消耗来自未出现在 sidebar 的旧/隐藏 session 或官方未暴露账单明细，不伪造归因。</div><table class="utable" style="margin-bottom:16px"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table>` : ''}
       ${automationRows ? `<div class="usage-head" style="margin-top:4px"><h2>Cloud automations</h2><span>写入口已验证 · 已剔除 webhook_secret/actions/prompt</span></div><table class="utable" style="margin-bottom:16px"><tr><th>Automation</th><th>状态</th><th>触发器</th><th>ACU 上限</th><th>并发上限</th><th>最近调用</th><th>操作</th></tr>${automationRows}</table>` : ''}
       ${incomplete ? `<div class="banner">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；input/output 不按完整消耗合计。</div>` : ''}
       <table class="utable">
         <tr><th>Session</th><th>模型</th><th>观测 Input</th><th>观测 Output</th><th>Cache read</th><th>完成轮次</th><th>覆盖</th><th>TTFT</th><th>TPS</th><th>最新费用</th></tr>
         ${rows || '<tr><td colspan="10" style="color:var(--faint)">暂无数据</td></tr>'}
       </table>
-      <div class="usage-head" style="margin-top:18px"><h2>按天趋势</h2><span>只统计唯一 agent_stopped 事件</span></div>
+      ${quotaRows ? `<div class="usage-head" style="margin-top:18px"><h2>Quota 变化历史</h2><span>本地被动记录，不消耗额外 session</span></div><table class="utable"><tr><th>时间</th><th>周</th><th>日</th><th>透支余额</th></tr>${quotaRows}</table>` : ''}<div class="usage-head" style="margin-top:18px"><h2>按天趋势</h2><span>只统计唯一 agent_stopped 事件</span></div>
       ${renderUsageChart(dayEntries)}
       <table class="utable">
         <tr><th>日期</th><th>完成轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>相对量</th></tr>

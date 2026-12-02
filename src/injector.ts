@@ -188,9 +188,13 @@ export const HUD_PAYLOAD = `
           sidebarStatus: p.status,
           open: r.uuid === openUuid,
           acuUsed: c.billing ? c.billing.acu_used : null,
+          acuUsedIncludingChildren: c.billing ? c.billing.acu_used_including_child_sessions : null,
+          acuSinceReset: c.billing ? c.billing.acu_used_since_last_reset : null,
           acuLimit: c.billing ? c.billing.max_acu_limit : null,
           childSessionCount: c.billing ? c.billing.child_session_count : null,
+          descendantSessions: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.length : null,
           overageDollars: c.billing ? c.billing.overage_dollars : null,
+          overageIncludingChildren: c.billing ? c.billing.overage_dollars_including_child_sessions : null,
         };
       }),
     };

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync } from 'node:fs';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -362,6 +362,45 @@ function writeExport(id: string) {
   return path;
 }
 
+
+function quotaHistoryPath() {
+  return join(ledgerDir, 'quota-history.jsonl');
+}
+
+function recordQuotaSnapshot(snapshot: any) {
+  if (!snapshot?.quota) return;
+  const path = quotaHistoryPath();
+  let last: any = null;
+  try {
+    const lines = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean);
+    if (lines.length) last = JSON.parse(lines[lines.length - 1]);
+  } catch {
+  }
+  const now = Date.parse(snapshot.at ?? new Date().toISOString());
+  const samePercent = last?.quota?.weekly_percentage === snapshot.quota.weekly_percentage && last?.quota?.daily_percentage === snapshot.quota.daily_percentage;
+  if (samePercent && now - Date.parse(last.at) < 30 * 60 * 1000) return;
+  const sessions = (Array.isArray(snapshot.sessions) ? snapshot.sessions : []).map((s: any) => ({
+    uuid: s.uuid,
+    title: s.title,
+    acuUsed: s.acuUsed,
+    acuUsedIncludingChildren: s.acuUsedIncludingChildren,
+    acuSinceReset: s.acuSinceReset,
+    childSessionCount: s.childSessionCount,
+    overageDollars: s.overageDollars,
+    overageIncludingChildren: s.overageIncludingChildren,
+  }));
+  mkdirSync(ledgerDir, { recursive: true });
+  appendFileSync(path, JSON.stringify({ at: snapshot.at ?? new Date().toISOString(), quota: snapshot.quota, sessions }) + '\n');
+}
+
+function readQuotaHistory() {
+  try {
+    return readFileSync(quotaHistoryPath(), 'utf8').trim().split('\n').filter(Boolean).slice(-200).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
 function usageReport() {
   const sessions = [];
   for (const id of ledgerSessions()) {
@@ -369,7 +408,7 @@ function usageReport() {
     const events = readEvents(path);
     sessions.push({ id, ...aggregateUsageEvents(events) });
   }
-  return { sessions, days: mergeDailyUsage(sessions), generatedAt: new Date().toISOString() };
+  return { sessions, days: mergeDailyUsage(sessions), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
@@ -396,6 +435,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           cloudSnapshot = { quota: patch.quota ?? null, sessions: Array.isArray(patch.sessions) ? patch.sessions : [], automations: Array.isArray(patch.automations) ? patch.automations : [], at: patch.at ?? new Date().toISOString() };
+          recordQuotaSnapshot(cloudSnapshot);
           publishSse('change', { kind: 'cloud' });
           return json(res, { ok: true });
         }
