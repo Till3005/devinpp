@@ -141,10 +141,10 @@ function liveDispatchPid(id: string): number | null {
   return null;
 }
 
-function startQueueDispatch(id: string, queuePath: string) {
+function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
   const item = readQueue(queuePath).find((q) => q.sessionId === id && q.state === 'pending');
   if (!item) throw new Error('no pending queue item');
-  if (!queueItemDue(item)) throw new Error(`queue item is not due until ${item.dueAt}`);
+  if (!ignoreDue && !queueItemDue(item)) throw new Error(`queue item is not due until ${item.dueAt}`);
   const running = liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
   const logPath = join(ledgerDir, `${id}.dispatch.log`);
@@ -551,7 +551,7 @@ export function serve() {
         if (!id) return json(res, { error: 'missing sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         try {
-          const started = startQueueDispatch(id, queuePath);
+          const started = startQueueDispatch(id, queuePath, true);
           return json(res, { ok: true, already: started.already, pending: !started.already, item: started.item });
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
