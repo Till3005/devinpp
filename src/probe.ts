@@ -1,6 +1,6 @@
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { assertPromptCompleted, connectAuthed } from './actions.ts';
+import { assertPromptCompleted, connectAuthed, withTimeout } from './actions.ts';
 import { applyPolicy, loadPolicy } from './policy.ts';
 import { detectCooldown } from './detectors.ts';
 import { parseResetAtFromText } from './reset-time.ts';
@@ -40,6 +40,8 @@ export function decorateProbeState(state: ProbeState, nowMs = Date.now()): Probe
 
 
 const PROBE_SESSION_MAX_TURNS = 20;
+const PROBE_CONTROL_TIMEOUT_MS = 15_000;
+function probePromptTimeoutMs() { return Number(process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS ?? 60_000); }
 
 export function probeSessionIds(state: ProbeState) {
   return new Set([state.sessionId, ...(Array.isArray(state.retiredSessionIds) ? state.retiredSessionIds : [])].filter(Boolean) as string[]);
@@ -114,26 +116,26 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
     });
     if (sessionId && probesBefore >= PROBE_SESSION_MAX_TURNS) {
       retiredSessionIds.push(sessionId);
-      try { await client.closeSession(sessionId); } catch {
+      try { await withTimeout(client.closeSession(sessionId), PROBE_CONTROL_TIMEOUT_MS, 'probe session close timed out'); } catch {
       }
       sessionId = undefined;
       probesBefore = 0;
     }
     let loaded: any = null;
     if (sessionId) {
-      try { loaded = await client.sessionLoad(sessionId, opts.cwd); } catch { loaded = null; }
+      try { loaded = await withTimeout(client.sessionLoad(sessionId, opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session load timed out'); } catch { loaded = null; }
     }
     if (!loaded) {
-      loaded = await client.sessionNew(opts.cwd);
+      loaded = await withTimeout(client.sessionNew(opts.cwd), PROBE_CONTROL_TIMEOUT_MS, 'probe session creation timed out');
       sessionId = String((loaded as any).sessionId ?? (loaded as any).id);
     }
     if (!sessionId) throw new Error('probe session id missing');
-    const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy(), () => {});
+    const appliedPolicy = await withTimeout(applyPolicy(client, sessionId, loaded, loadPolicy(), () => {}), PROBE_CONTROL_TIMEOUT_MS, 'probe policy application timed out');
     const policyEvidence = { ...(appliedPolicy.model ? { model: appliedPolicy.model } : {}), ...(appliedPolicy.speed ? { speed: appliedPolicy.speed } : {}) };
     const probesInSession = probesBefore + 1;
     try {
       prompting = true;
-      const res = await client.prompt(sessionId, 'Reply with exactly: OK');
+      const res = await withTimeout(client.prompt(sessionId, 'Reply with exactly: OK'), probePromptTimeoutMs(), 'probe prompt timed out');
       assertPromptCompleted(res, 'rate-limit probe');
       await new Promise((resolve) => setTimeout(resolve, 500));
       const cooldown = observed.map(cooldownEvidence).find(Boolean);
@@ -167,15 +169,6 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
 
 function probeLockPath(ledgerDir: string) { return join(ledgerDir, 'rate-limit-probe.lock'); }
 
-function processAlive(pid: number) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
 
 async function acquireProbeLock(ledgerDir: string) {
   mkdirSync(ledgerDir, { recursive: true });
@@ -186,7 +179,15 @@ async function acquireProbeLock(ledgerDir: string) {
       const fd = openSync(path, 'wx');
       writeSync(fd, token);
       closeSync(fd);
+      const heartbeat = setInterval(() => {
+        try {
+          if (readFileSync(path, 'utf8') === token) utimesSync(path, new Date(), new Date());
+        } catch {
+        }
+      }, 5_000);
+      heartbeat.unref();
       return () => {
+        clearInterval(heartbeat);
         try {
           if (readFileSync(path, 'utf8') === token) unlinkSync(path);
         } catch {
@@ -195,9 +196,7 @@ async function acquireProbeLock(ledgerDir: string) {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       try {
-        const ageMs = Date.now() - statSync(path).mtimeMs;
-        const ownerPid = Number(readFileSync(path, 'utf8').split(':')[0]);
-        if (ageMs > 30_000 && !processAlive(ownerPid)) unlinkSync(path);
+        if (Date.now() - statSync(path).mtimeMs > 30_000) unlinkSync(path);
       } catch {
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

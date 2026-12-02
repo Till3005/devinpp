@@ -46,7 +46,9 @@ process.stdin.on('data', (chunk) => {
       const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
       if (promptFile) writeFileSync(promptFile, text);
       if (process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE) appendFileSync(process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE, 'x\n');
-      if (process.env.DEVINPP_FAKE_LIMITED === '1') {
+      if (process.env.DEVINPP_FAKE_HANG_PROMPT === '1') {
+        // Leave the request unanswered to exercise probe deadlines.
+      } else if (process.env.DEVINPP_FAKE_LIMITED === '1') {
         send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
       } else {
         if (process.env.DEVINPP_FAKE_LIMITED === 'notify') setTimeout(() => send({

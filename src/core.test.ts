@@ -461,6 +461,26 @@ test('lifecycle notification candidates cover active rate-limit waits and only f
 
 
 
+
+test('probe prompt deadline bounds a hung probe and releases its lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-hung-'));
+  const priorHang = process.env.DEVINPP_FAKE_HANG_PROMPT;
+  const priorTimeout = process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS;
+  process.env.DEVINPP_FAKE_HANG_PROMPT = '1';
+  process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS = '100';
+  try {
+    const probe = await runRateLimitProbeExclusive({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'error');
+    assert.match(probe.error ?? '', /probe prompt timed out/);
+    assert.equal(existsSync(join(dir, 'rate-limit-probe.lock')), false);
+  } finally {
+    if (priorHang == null) delete process.env.DEVINPP_FAKE_HANG_PROMPT;
+    else process.env.DEVINPP_FAKE_HANG_PROMPT = priorHang;
+    if (priorTimeout == null) delete process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS;
+    else process.env.DEVINPP_PROBE_PROMPT_TIMEOUT_MS = priorTimeout;
+  }
+});
+
 test('probe preserves async cooldown evidence when the prompt does not complete cleanly', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-cooldown-cancelled-'));
   const priorLimited = process.env.DEVINPP_FAKE_LIMITED;
