@@ -1073,6 +1073,24 @@ window.unwatchSession = async (id) => {
 window.watch = (force) => watchSession(selected, force);
 window.unwatch = () => unwatchSession(selected);
 window.backToBoard = () => { selected = null; document.body.classList.remove('has-selection'); renderSidebar(); renderBoard(); };
+window.runSessionAction = async (encoded, sessionId) => {
+  let action;
+  try { action = JSON.parse(decodeURIComponent(encoded)); } catch { return; }
+  if (action.type === 'open') { select(sessionId); return; }
+  if (action.type === 'watch') return watchSession(sessionId, false);
+  if (action.type === 'unwatch') return unwatchSession(sessionId);
+  if (action.type === 'priority') return setPriority(sessionId, action.priority ?? 50);
+  if (action.type === 'queue') {
+    const text = String(action.text || '').trim();
+    if (!text) return alert('这个拓展动作没有 queue 文本');
+    if (!confirm(`拓展动作会把下面文本排入 ${sessionId} 的恢复队列；发送前仍会经过探针和成本控制。\n\n${text.slice(0, 500)}`)) return;
+    const r = await fetch('/api/queue', { method: 'POST', body: JSON.stringify({ sessionId, text, reason: 'extension-action' }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) alert('排队失败：' + (body.error || r.status));
+    else showToast('拓展动作已排队');
+    setTimeout(load, 300);
+  }
+};
 window.copyRescueCommand = (id) => {
   const cmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${id} --yes` : `devinpp rescue ${id} --yes`;
   navigator.clipboard?.writeText(cmd);
@@ -1162,7 +1180,7 @@ window.dispatchQueue = async () => {
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 let currentTab = 'sessions';
-let uiRegistry = { statusItems: [], panels: [], pages: [] };
+let uiRegistry = { statusItems: [], panels: [], pages: [], sessionActions: [] };
 async function postUiItem(kind, item, remove) {
   const r = await fetch('/api/ui-registry', { method: 'POST', body: JSON.stringify({ kind, item, remove }) });
   const body = await r.json();
@@ -1176,9 +1194,11 @@ window.devinPlus = {
   registerStatusItem: (item) => postUiItem('statusItems', item),
   registerPanel: (item) => postUiItem('panels', item),
   registerPage: (item) => postUiItem('pages', item),
+  registerSessionAction: (item) => postUiItem('sessionActions', item),
   unregisterStatusItem: (id) => postUiItem('statusItems', {}, id),
   unregisterPanel: (id) => postUiItem('panels', {}, id),
   unregisterPage: (id) => postUiItem('pages', {}, id),
+  unregisterSessionAction: (id) => postUiItem('sessionActions', {}, id),
 };
 async function loadUiRegistry() {
   const d = await fetch('/api/ui-registry').then((r) => r.json()).catch(() => null);
@@ -1353,6 +1373,10 @@ function renderSessionCard(item) {
         : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
       ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
       ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
+      ${(uiRegistry.sessionActions || []).map((a) => {
+        const encoded = encodeURIComponent(JSON.stringify(a.action || { type: 'open' })).replace(/'/g, '%27');
+        return `<button class="mini-btn" title="${esc(a.title || a.label || a.id)}" onclick="event.stopPropagation();runSessionAction('${encoded}',${esc(qid)})">${esc(a.label || a.id)}</button>`;
+      }).join('')}
     </div>
   </article>`;
 }

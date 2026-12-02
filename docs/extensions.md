@@ -14,6 +14,7 @@ export default {
       statusItems: [{ id: 'mine', text: 'mine', title: 'shown in Desktop HUD and web console' }],
       panels: [{ id: 'mine-panel', title: 'Mine', lines: ['plain text only'] }],
       pages: [{ id: 'mine-page', title: 'Mine', lines: ['plain text only'] }],
+      sessionActions: [{ id: 'mine-action', label: 'Open', action: { type: 'open' } }],
     };
   },
   async onPrompt(input, context) {
@@ -48,6 +49,7 @@ Current API version: `1` (`context.apiVersion`).
 - They are not persisted into `ui-registry.json`; persistent registrations belong to `window.devinPlus` clients.
 - UI must be plain data. HTML, scripts, styles and arbitrary DOM injection are intentionally unsupported.
 - Status items also appear in the Desktop HUD when the injector is live.
+- Session actions are declarative only. Supported action types are `open`, `watch`, `unwatch`, `priority`, and `queue`; `queue` requires an explicit user click and still goes through probe/cost guard before dispatch.
 
 ### Safety and permissions
 
@@ -71,6 +73,7 @@ The web console exposes a persistent UI registry:
 await devinPlus.registerStatusItem({ id: 'demo', text: 'demo', title: 'safe status text' });
 await devinPlus.registerPanel({ id: 'demo-panel', title: 'Demo', lines: ['plain text'] });
 await devinPlus.registerPage({ id: 'demo-page', title: 'Demo', lines: ['plain text'] });
+await devinPlus.registerSessionAction({ id: 'demo-open', label: 'Open', action: { type: 'open' } });
 await devinPlus.unregisterPanel('demo-panel');
 ```
 

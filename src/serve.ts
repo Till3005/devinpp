@@ -39,14 +39,14 @@ let activeInjector: CdpInjector | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
 function readUiRegistry() {
-  try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [] }; }
+  try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [], sessionActions: [] }; }
 }
 function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
 function mergeMiddlewareUi(middleware: MiddlewareHost) {
-  const registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
+  const registry = { statusItems: [], panels: [], pages: [], sessionActions: [], ...readUiRegistry() } as any;
   for (const mw of middleware.list()) {
     if (!mw.enabled || mw.error || !mw.ui) continue;
-    for (const kind of ['statusItems', 'panels', 'pages'] as const) {
+    for (const kind of ['statusItems', 'panels', 'pages', 'sessionActions'] as const) {
       for (const item of (mw.ui[kind] ?? []) as any[]) {
         const id = cleanText(item?.id, 80);
         if (!id) continue;
@@ -57,11 +57,19 @@ function mergeMiddlewareUi(middleware: MiddlewareHost) {
   }
   return registry;
 }
-function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages', input: any) {
-  const registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;
+function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages' | 'sessionActions', input: any) {
+  const registry = { statusItems: [], panels: [], pages: [], sessionActions: [], ...readUiRegistry() } as any;
   const item: any = { id: cleanText(input?.id, 80) };
   if (!item.id) throw new Error('ui item id required');
   if (kind === 'statusItems') Object.assign(item, { text: cleanText(input?.text, 160), title: cleanText(input?.title, 240) });
+  else if (kind === 'sessionActions') {
+    const rawAction = typeof input?.action === 'object' && input.action ? input.action : {};
+    const type = ['watch', 'unwatch', 'queue', 'priority', 'open'].includes(rawAction.type) ? rawAction.type : 'open';
+    const action: any = { type };
+    if (type === 'queue') action.text = cleanText(rawAction.text, 1000);
+    if (type === 'priority') action.priority = Math.max(0, Math.min(100, Math.round(Number(rawAction.priority ?? 50) || 50)));
+    Object.assign(item, { label: cleanText(input?.label, 80) || cleanText(input?.title, 80), title: cleanText(input?.title, 240), action });
+  }
   else Object.assign(item, { title: cleanText(input?.title, 120), lines: Array.isArray(input?.lines) ? input.lines.slice(0, 80).map((line: unknown) => cleanText(line, 500)) : [] });
   registry[kind] = registry[kind].filter((old: any) => old.id !== item.id).concat(item);
   mkdirSync(dirname(uiRegistryFile), { recursive: true });
@@ -693,7 +701,7 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          const kind = patch.kind === 'panels' || patch.kind === 'pages' ? patch.kind : 'statusItems';
+          const kind = ['panels', 'pages', 'sessionActions'].includes(patch.kind) ? patch.kind : 'statusItems';
           let registry;
           if (patch.remove) {
             registry = { statusItems: [], panels: [], pages: [], ...readUiRegistry() } as any;

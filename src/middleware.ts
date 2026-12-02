@@ -24,6 +24,7 @@ export interface UiContribution {
   statusItems?: { id: string; text: string; title?: string; color?: string }[];
   panels?: { id: string; title: string; lines?: string[] }[];
   pages?: { id: string; title: string; lines?: string[] }[];
+  sessionActions?: { id: string; label?: string; title?: string; action?: { type?: string; text?: string; priority?: number } }[];
 }
 
 export interface MiddlewareHooks {

@@ -26,7 +26,7 @@ Codex++ 2.9.1 的新增重点仍是供应商路由、请求避震、拓扑/请�
 | 救援队列 / cooldown 恢复 | 已有且是差异化核心 | 持久队列、dueAt、daemon 调度已证 | 补 UI 快捷动作和状态解释 |
 | 上下文压缩保护 | 已有且是差异化核心 | 自动 `/compact` + 官方 always-on rule 已证 | P0 把 compaction 状态可见化 |
 | 万物皆拓展 / extension host | 部分 | `window.devinPlus` + middleware 已有雏形 | P0 补开发文档、示例、权限边界、热重载说明 |
-| 拓展 UI 插槽 | 部分 | statusItems/panels/pages 已有；row action、message action、输入区按钮、slash command 缺失 | P1 先做 session row/action，不做 message DOM 深注入 |
+| 拓展 UI 插槽 | 部分 | statusItems/panels/pages/sessionActions 已有；message action、输入区按钮、slash command 缺失 | P2 再评估输入区/slash，不做 message DOM 深注入 |
 | 拓展配置自动生成设置表单 | 缺失 | 目前只能手写 middleware | P1 设计 manifest schema 后实现 |
 | 拓展后台进程 / 定时任务 | 部分 | middleware `onTick` 已由 daemon 受控调用；仍不开放任意常驻进程 | P2 增加任务状态可见性和更细调度 |
 | 拓展间服务 | 缺失 | 当前没有服务发现 | P2，先证明真实需求再做 |
