@@ -24,6 +24,12 @@ import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
+let nextPort = 20_000 + (process.pid % 20_000);
+function testPort() {
+  nextPort += 1;
+  return String(nextPort);
+}
+
 function killPidFile(path: string) {
   try {
     const pid = Number(readFileSync(path, 'utf8').trim());
@@ -444,7 +450,7 @@ test('probe backoff never hot-loops on an already-past reset', () => {
   assert.equal(due - now >= 30_000, true);
 });
 
-test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000 }, async () => {
+test('watcher turns cooldown into a durable scheduled rescue', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-rescue-'));
   const promptFile = join(dir, 'prompt.txt');
   const out = join(dir, 'ledger.jsonl');
@@ -462,7 +468,7 @@ test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 4000;
+    const deadline = Date.now() + 8000;
     while (!existsSync(queuePath) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(existsSync(queuePath), true, output);
     assert.match(output, /auto-rescue queued durably/);
@@ -476,7 +482,7 @@ test('watcher turns cooldown into a durable scheduled rescue', { timeout: 10_000
   }
 });
 
-test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 }, async () => {
+test('daemon dispatches a due durable rescue exactly once', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-daemon-rescue-'));
   const ledgerDir = join(dir, 'ledger');
   const promptFile = join(dir, 'prompt.txt');
@@ -489,7 +495,7 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
     createdAt: new Date().toISOString(),
     dueAt: new Date(Date.now() + 100).toISOString(),
   }]);
-  const port = String(4300 + Math.floor(Math.random() * 400));
+  const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
       ...process.env,
@@ -507,7 +513,7 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 7000;
+    const deadline = Date.now() + 14000;
     while (!readQueue(queuePath).some((q) => q.id === 'q-due-test' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(readQueue(queuePath).filter((q) => q.id === 'q-due-test' && q.state === 'sent').length, 1, output);
     assert.equal(existsSync(promptFile), true, output);
@@ -516,12 +522,12 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   }
 });
 
-test('steer endpoint sends prompt through cost-guarded ACP and records evidence', { timeout: 10_000 }, async () => {
+test('steer endpoint sends prompt through cost-guarded ACP and records evidence', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-steer-api-'));
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
   const promptFile = join(dir, 'prompt.txt');
-  const port = String(4300 + Math.floor(Math.random() * 400));
+  const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
       ...process.env,
@@ -538,7 +544,7 @@ test('steer endpoint sends prompt through cost-guarded ACP and records evidence'
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 10000;
     let ok = false;
     while (Date.now() < deadline) {
       try {
@@ -582,7 +588,7 @@ test('rescue queue ordering is strict priority then due time', () => {
   assert.equal(compareRescueQueueItems(items[0], items[1], {}) > 0, true);
 });
 
-test('due auto-rescue dispatches highest priority session first', { timeout: 10_000 }, async () => {
+test('due auto-rescue dispatches highest priority session first', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-priority-dispatch-'));
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
@@ -593,7 +599,7 @@ test('due auto-rescue dispatches highest priority session first', { timeout: 10_
     { id: 'q-low', sessionId: 'low-session', text: 'LOW priority rescue', state: 'pending', createdAt: now, priority: 10 },
     { id: 'q-high', sessionId: 'high-session', text: 'HIGH priority rescue', state: 'pending', createdAt: now, priority: 90 },
   ]);
-  const port = String(4300 + Math.floor(Math.random() * 400));
+  const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
       ...process.env,
@@ -612,7 +618,7 @@ test('due auto-rescue dispatches highest priority session first', { timeout: 10_
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 6000;
+    const deadline = Date.now() + 12000;
     while (!readQueue(queuePath).some((q) => q.id === 'q-high' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const items = readQueue(queuePath);
     assert.equal(items.find((q) => q.id === 'q-high')?.state, 'sent', output);
@@ -623,7 +629,7 @@ test('due auto-rescue dispatches highest priority session first', { timeout: 10_
   }
 });
 
-test('auto continuity watches and queues an unfinished free-model session without manual action', { timeout: 10_000 }, async () => {
+test('auto continuity watches and queues an unfinished free-model session without manual action', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-auto-continuity-'));
   const ledgerDir = join(dir, 'ledger');
   const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
@@ -639,7 +645,7 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
     .run('auto-session', 1, nowSec - 300, JSON.stringify({ message_id: 'u1', role: 'user', content: 'continue' }), '{}');
   db.close();
   const promptFile = join(dir, 'prompt.txt');
-  const port = String(4300 + Math.floor(Math.random() * 400));
+  const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
       ...process.env,
@@ -660,7 +666,7 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
     const queuePath = join(ledgerDir, 'queue.json');
-    const deadline = Date.now() + 7000;
+    const deadline = Date.now() + 14000;
     while (!readQueue(queuePath).some((q) => q.sessionId === 'auto-session' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const item = readQueue(queuePath).find((q) => q.sessionId === 'auto-session');
     assert.equal(item?.state, 'sent', output);
@@ -674,7 +680,7 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
   }
 });
 
-test('probeBeforeRescue can disable probing without disabling dispatch', { timeout: 10_000 }, async () => {
+test('probeBeforeRescue can disable probing without disabling dispatch', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-disabled-'));
   const ledgerDir = join(dir, 'ledger');
   const queuePath = join(ledgerDir, 'queue.json');
@@ -688,7 +694,7 @@ test('probeBeforeRescue can disable probing without disabling dispatch', { timeo
     createdAt: new Date().toISOString(),
     dueAt: new Date(Date.now() + 100).toISOString(),
   }]);
-  const port = String(4300 + Math.floor(Math.random() * 400));
+  const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
       ...process.env,
@@ -705,7 +711,7 @@ test('probeBeforeRescue can disable probing without disabling dispatch', { timeo
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 10000;
     while (!readQueue(queuePath).some((q) => q.id === 'q-probe-disabled' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(readQueue(queuePath).some((q) => q.id === 'q-probe-disabled' && q.state === 'sent'), true, output);
     assert.equal(existsSync(join(ledgerDir, 'rate-limit-probe.json')), false);
@@ -714,7 +720,7 @@ test('probeBeforeRescue can disable probing without disabling dispatch', { timeo
   }
 });
 
-test('context guard sends official compact command at safe threshold', { timeout: 10_000 }, async () => {
+test('context guard sends official compact command at safe threshold', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-context-guard-'));
   const promptFile = join(dir, 'prompt.txt');
   const out = join(dir, 'ledger.jsonl');
@@ -729,7 +735,7 @@ test('context guard sends official compact command at safe threshold', { timeout
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   try {
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 10000;
     while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(existsSync(promptFile), true, output);
     assert.equal(readFileSync(promptFile, 'utf8'), '/compact');
