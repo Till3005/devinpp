@@ -10,6 +10,7 @@ export interface UsageAggregation {
   duplicateStopsIgnored: number;
   ttftMs: number | null;
   tps: number | null;
+  avgTps: number | null;
   model: string | null;
   ctxUsed: number;
   ctxSize: number | null;
@@ -60,6 +61,14 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     if (cost) break;
   }
 
+  const tpsStops = stops.filter((s) => Number(s.tokensPerSec) > 0);
+  const weightedOutput = tpsStops.reduce((n, s) => n + Number(s.outputTokens ?? 0), 0);
+  const weightedSeconds = tpsStops.reduce((n, s) => n + (Number(s.outputTokens ?? 0) / Number(s.tokensPerSec)), 0);
+  const avgTps = weightedSeconds > 0 && weightedOutput > 0
+    ? weightedOutput / weightedSeconds
+    : tpsStops.length
+      ? tpsStops.reduce((n, s) => n + Number(s.tokensPerSec), 0) / tpsStops.length
+      : null;
   return {
     input: stops.reduce((n, s) => n + Number(s.inputTokens ?? 0), 0),
     output: stops.reduce((n, s) => n + Number(s.outputTokens ?? 0), 0),
@@ -69,6 +78,7 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     duplicateStopsIgnored,
     ttftMs: lastStop?.ttftMs ?? null,
     tps: lastStop?.tokensPerSec ?? null,
+    avgTps,
     model: lastStop?.modelLabel ?? null,
     ctxUsed: lastUsage?.used ?? 0,
     ctxSize: lastUsage?.size ?? null,

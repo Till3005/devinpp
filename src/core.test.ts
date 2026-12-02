@@ -171,8 +171,21 @@ test('usage aggregation sums only unique observed stopped turns', () => {
   assert.equal(usage.input, 100);
   assert.equal(usage.output, 10);
   assert.equal(usage.cache, 80);
+  assert.equal(usage.avgTps, 10);
   assert.equal(usage.days['2026-12-01'].turns, 1);
   assert.deepEqual(usage.cost, { acu: 0, credit: 0 });
+});
+
+test('usage aggregation reports output-weighted average TPS', () => {
+  const stop = (requestId: string, outputTokens: number, tokensPerSec: number) => ({
+    type: 'agent_stopped' as const,
+    at: '2026-12-01T01:00:00Z',
+    sessionId: 's',
+    method: '_cognition.ai/agent_stopped',
+    data: { cause: 'complete', stats: { requestId, inputTokens: 100, outputTokens, ttftMs: 1000, tokensPerSec, totalTimeMs: 2000, modelLabel: 'SWE-2 High', responseDimensions: [] } },
+  });
+  const usage = aggregateUsageEvents([stop('r1', 10, 10), stop('r2', 30, 60)]);
+  assert.equal(Math.round(Number(usage.avgTps)), 27);
 });
 
 test('usage aggregation marks event logs without stopped turns as incomplete coverage', () => {

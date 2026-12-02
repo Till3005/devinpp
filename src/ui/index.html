@@ -33,7 +33,11 @@
     font-feature-settings: "cv02", "cv03", "cv04";
     height: 100vh; display: flex; flex-direction: column;
     -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    text-autospace: normal;
   }
+  h1, h2, h3, .usage-head h2 { text-wrap: balance; }
+  p, .banner, .setting-copy span, .note { text-wrap: pretty; }
+  .utable, .stat .v, .quota, .metric-value, .ev { font-variant-numeric: tabular-nums; }
   ::selection { background: rgba(73,176,255,.28); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
@@ -158,6 +162,30 @@
   .usage-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
   .usage-head h2 { font-size: 15px; line-height: 22px; font-weight: 550; letter-spacing: -.01em; }
   .usage-head span { font-size: 11px; color: var(--faint); font-family: var(--mono); }
+  .usage-hero { max-width: 880px; margin-bottom: 16px; }
+  .usage-hero h2 { font-size: 21px; line-height: 28px; font-weight: 560; letter-spacing: -.02em; }
+  .usage-hero p { margin-top: 4px; max-width: 68em; font-size: 12px; line-height: 19px; color: var(--dim); }
+  .metric-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px; }
+  .metric-card { min-width:0;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.014);padding:12px 13px; }
+  .metric-label { display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;line-height:16px;color:var(--dim); }
+  .metric-value { margin-top:5px;font-family:var(--mono);font-size:20px;line-height:26px;letter-spacing:-.02em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  .metric-sub { margin-top:3px;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  .metric-bar { height:3px;margin-top:9px;border-radius:999px;background:rgba(255,255,255,.055);overflow:hidden; }
+  .metric-bar i { display:block;height:100%;border-radius:inherit;background:rgba(255,255,255,.46); }
+  .usage-section { margin:0 0 18px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.012);overflow:hidden; }
+  .usage-section > header { display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:13px 14px 10px;border-bottom:1px solid var(--line); }
+  .usage-section > header h3 { font-size:14px;line-height:20px;font-weight:560;letter-spacing:-.01em; }
+  .usage-section > header span { font-size:11px;line-height:16px;color:var(--faint);font-family:var(--mono);text-align:right; }
+  .usage-section .section-body { padding:12px 14px 14px; }
+  .usage-section .utable { border:0;border-radius:0;background:transparent; }
+  .usage-section .utable th { padding-left:0;padding-right:10px;background:transparent; }
+  .usage-section .utable td { padding-left:0;padding-right:10px; }
+  .table-scroll { overflow:auto;max-width:100%; }
+  .empty-block { min-height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;color:var(--dim); }
+  .empty-block b { font-size:13px;line-height:19px;font-weight:520;color:var(--dim); }
+  .empty-block span { max-width:44em;font-size:11px;line-height:17px;color:var(--faint); }
+  .note { font-size:11px;line-height:17px;color:var(--faint); }
+  .usage-grid-2 { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px; }
   .daybar { height: 4px; background: rgba(255,255,255,.06); border-radius: 999px; overflow: hidden; min-width: 120px; }
   .daybar i { display:block;height:100%;background:rgba(255,255,255,.45);border-radius:inherit; }
 
@@ -386,19 +414,20 @@
   .chart-summary > span.down { color: var(--red); }
   .chart-legend { display: flex; gap: 14px; color: var(--dim); font-size: 11px; margin-bottom: 8px; flex-wrap: wrap; }
   .chart-legend i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: 0; }
-  .halftone-scroll { overflow-x: auto; scrollbar-width: none; }
-  .halftone-scroll::-webkit-scrollbar { display: none; }
-  .halftone-svg { display: block; max-width: none; }
-  .halftone-dot { opacity: 0; animation: dot-in .42s ease forwards; }
-  .usage-line { fill: none; stroke: rgba(255,255,255,.7); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
-  .usage-single-point { fill: rgba(255,255,255,.88); }
-  .chart-baseline { stroke: var(--line-strong); stroke-width: 1; }
-  .chart-hit { fill: transparent; pointer-events: all; }
-  .chart-label { fill: var(--faint); font: 10px var(--mono); }
-  @keyframes dot-in { from { opacity: 0; } to { opacity: 1; } }
+
+  .bar-chart { height:158px;display:flex;align-items:end;gap:8px;padding:8px 2px 0;border-bottom:1px solid var(--line-strong);overflow-x:auto; }
+  .chart-day { min-width:44px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px; }
+  .chart-value { min-height:15px;font-family:var(--mono);font-size:10px;line-height:14px;color:var(--dim); }
+  .bar-stack { width:22px;min-height:2px;display:flex;flex-direction:column-reverse;justify-content:flex-start;border-radius:4px 4px 0 0;overflow:hidden;background:rgba(255,255,255,.035); }
+  .bar-stack .seg { display:block;width:100%;flex-shrink:0; }
+  .bar-stack .output { background:rgba(255,255,255,.86); }
+  .bar-stack .cache { background:rgba(255,255,255,.48); }
+  .bar-stack .input { background:rgba(255,255,255,.26); }
+  .chart-date { font-family:var(--mono);font-size:10px;line-height:14px;color:var(--faint); }
 
   @media (max-width: 1120px) {
     .stats { gap: 16px; }
+    .metric-grid, .usage-grid-2 { grid-template-columns: 1fr; }
   }
   @media (max-width: 820px) {
     .sidebar { width: 236px; }
@@ -571,7 +600,8 @@ async function renderDetail() {
       <div class="stat"><div class="k">Cache hit</div><div class="v">${cacheRate}</div></div>
       <div class="stat"><div class="k">Turns</div><div class="v">${s.usage?.turns ?? '–'}</div></div>
       <div class="stat"><div class="k">TTFT</div><div class="v">${s.turn?.ttftMs ? (s.turn.ttftMs/1000).toFixed(1)+'s' : '–'}</div></div>
-      <div class="stat"><div class="k">TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
+      <div class="stat"><div class="k">最新 TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
+      <div class="stat"><div class="k">平均 TPS</div><div class="v" title="按已完成回合 output tokens 加权的平均吞吐">${s.usage?.avgTps ? fmt(Math.round(s.usage.avgTps)) : '–'}</div></div>
       <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
       <div class="stat"><div class="k">压缩状态</div><div class="v" title="${esc(compactionText)}">${esc(compactionText)}</div></div>
     </div>
@@ -771,8 +801,7 @@ window.switchTab = (tab) => {
   else if (tab === 'settings') renderSettings();
   else if (tab === 'plugins') renderPlugins();
   else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
-  else { renderSidebar(); if (selected) renderDetail(); else location.reload(); }
-  if (tab === 'sessions') renderSessionsHome();
+  else renderSessionsHome();
 };
 
 function renderUiPage(id) {
@@ -861,6 +890,7 @@ function renderSessionCard(item) {
     confidence,
     item.watching ? 'watching' : '',
     item.model || '',
+    `平均 TPS ${live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '–'}`,
     item.tokens ? fmt(item.tokens) + ' 峰值前文' : '',
     item.turns ? item.turns + ' 轮' : '',
   ].filter(Boolean);
@@ -897,67 +927,34 @@ function renderUsageChart(dayEntries) {
     const input = row.input || 0, output = row.output || 0, cache = row.cache || 0;
     return { day, input, output, cache, total: input + output + cache };
   });
-  const width = Math.max(420, Math.min(920, rows.length * 54 + 56));
-  const height = 196, top = 16, bottom = 34, left = 14, right = 14;
-  const chartH = height - top - bottom;
-  const baseY = height - bottom;
   const maxTotal = Math.max(1, ...rows.map((row) => row.total));
-  const xAt = (i) => rows.length === 1 ? width / 2 : left + (i * (width - left - right)) / (rows.length - 1);
-  const yAt = (value) => top + chartH - (value / maxTotal) * chartH;
-  const points = rows.map((row, i) => [xAt(i), yAt(row.total), row]);
-  const totalAtX = (px) => {
-    if (rows.length === 1) return Math.abs(px - xAt(0)) <= 14 ? rows[0].total : 0;
-    const span = (width - left - right) / (rows.length - 1);
-    const pos = (px - left) / span;
-    const index = Math.max(0, Math.min(rows.length - 2, Math.floor(pos)));
-    const t = Math.max(0, Math.min(1, pos - index));
-    return rows[index].total * (1 - t) + rows[index + 1].total * t;
-  };
-  const dots = [];
-  let dotIndex = 0;
-  for (let px = left; px <= width - right; px += 13) {
-    const value = totalAtX(px);
-    if (!value) continue;
-    const ceiling = yAt(value);
-    const intensity = value / maxTotal;
-    for (let py = baseY - 5; py >= ceiling; py -= 9) {
-      const depth = (baseY - py) / Math.max(1, baseY - ceiling);
-      const radius = Math.max(1.1, 1.35 + intensity * 1.35 - depth * 0.35);
-      const opacity = 0.2 + intensity * 0.46 - depth * 0.05;
-      dots.push(`<circle class="halftone-dot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${radius.toFixed(2)}" fill="rgba(255,255,255,${Math.max(.14, opacity).toFixed(2)})" style="animation-delay:${Math.min(900, dotIndex * 5)}ms"/>`);
-      dotIndex += 1;
-    }
-  }
-  const line = rows.length > 1
-    ? `<path class="usage-line" d="M ${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L ')}"/>`
-    : `<circle class="usage-single-point" cx="${points[0][0].toFixed(1)}" cy="${points[0][1].toFixed(1)}" r="3.2"/>`;
-  const hitAreas = rows.map((row, i) => {
-    const x = xAt(i);
-    return `<g><title>${esc(`${row.day} · total ${fmt(row.total)} · input ${fmt(row.input)} · cache ${fmt(row.cache)} · output ${fmt(row.output)}`)}</title><rect class="chart-hit" x="${Math.max(0, x - 17).toFixed(1)}" y="${top}" width="34" height="${chartH}"/></g>`;
-  }).join('');
-  const labelEvery = Math.max(1, Math.ceil(rows.length / 8));
-  const labels = rows.map((row, i) => i % labelEvery === 0 || i === rows.length - 1
-    ? `<text class="chart-label" x="${xAt(i).toFixed(1)}" y="${height - 10}" text-anchor="middle">${esc(row.day.slice(5))}</text>`
-    : '').join('');
-  const strips = rows.map((row, i) => {
-    const x = xAt(i) - 13;
-    const total = Math.max(1, row.total);
-    const inputW = (row.input / total) * 26;
-    const cacheW = (row.cache / total) * 26;
-    const outputW = Math.max(0, 26 - inputW - cacheW);
-    return `<g class="mix-strip"><rect x="${x.toFixed(1)}" y="${baseY + 4}" width="${inputW.toFixed(1)}" height="3" fill="rgba(255,255,255,.24)"/><rect x="${(x + inputW).toFixed(1)}" y="${baseY + 4}" width="${cacheW.toFixed(1)}" height="3" fill="rgba(255,255,255,.46)"/><rect x="${(x + inputW + cacheW).toFixed(1)}" y="${baseY + 4}" width="${outputW.toFixed(1)}" height="3" fill="rgba(255,255,255,.86)"/></g>`;
-  }).join('');
   const latest = rows[rows.length - 1];
   const previous = rows.length > 1 ? rows[rows.length - 2] : null;
   const delta = previous && previous.total ? Math.round(((latest.total - previous.total) / previous.total) * 100) : null;
-  const deltaText = delta == null ? `<span>首日数据 · 无对比</span>` : `<span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta}% vs ${esc(previous.day.slice(5))}</span>`;
-  return `<div class="chart-box halftone-chart-box" role="img" aria-label="按天 token 半调趋势图，表格保留完整数据">
+  const today = new Date().toISOString().slice(0, 10);
+  const deltaText = latest.day === today && latest.total === 0
+    ? '<span>今日尚无完成回合</span>'
+    : delta == null
+      ? `<span>首日数据 · 无对比</span>`
+      : `<span class="${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta}% vs ${esc(previous.day.slice(5))}</span>`;
+  const bars = rows.map((row) => {
+    const scale = row.total / maxTotal;
+    const inputH = row.total ? Math.max(row.input ? 3 : 0, (row.input / maxTotal) * 112) : 0;
+    const cacheH = row.total ? Math.max(row.cache ? 3 : 0, (row.cache / maxTotal) * 112) : 0;
+    const outputH = row.total ? Math.max(row.output ? 3 : 0, (row.output / maxTotal) * 112) : 0;
+    const label = `${row.day}: input ${fmt(row.input)}, cache ${fmt(row.cache)}, output ${fmt(row.output)}`;
+    return `<div class="chart-day" title="${esc(label)}">
+      <div class="chart-value">${fmt(row.total)}</div>
+      <div class="bar-stack" style="opacity:${row.total ? .45 + scale * .55 : .28}">
+        <i class="seg output" style="height:${outputH.toFixed(1)}px"></i><i class="seg cache" style="height:${cacheH.toFixed(1)}px"></i><i class="seg input" style="height:${inputH.toFixed(1)}px"></i>
+      </div>
+      <div class="chart-date">${esc(row.day.slice(5))}</div>
+    </div>`;
+  }).join('');
+  return `<div class="chart-box simple-chart-box" role="img" aria-label="按天 token 堆叠柱状图，表格保留完整数据">
     <div class="chart-summary"><div><strong title="${latest.total} tokens">${fmt(latest.total)}</strong><span>tokens · ${esc(latest.day)}</span></div>${deltaText}</div>
-    <div class="chart-legend"><span><i style="background:rgba(255,255,255,.86)"></i>Output</span><span><i style="background:rgba(255,255,255,.48)"></i>Cache read</span><span><i style="background:rgba(255,255,255,.26)"></i>Input</span><span style="margin-left:auto">点阵面积 = 总 token · 底部细条 = 构成</span></div>
-    <div class="halftone-scroll"><svg class="halftone-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">
-      <line class="chart-baseline" x1="${left}" y1="${baseY}" x2="${width - right}" y2="${baseY}"/>
-      ${dots.join('')}${line}${strips}${hitAreas}${labels}
-    </svg></div>
+    <div class="chart-legend"><span><i style="background:rgba(255,255,255,.86)"></i>Output</span><span><i style="background:rgba(255,255,255,.48)"></i>Cache read</span><span><i style="background:rgba(255,255,255,.26)"></i>Input</span></div>
+    <div class="bar-chart">${bars}</div>
   </div>`;
 }
 
@@ -965,37 +962,51 @@ async function renderUsage() {
   const d = await fetch('/api/usage').then((r) => r.json()).catch(() => null);
   const cloud = await fetch('/api/cloud').then((r) => r.json()).catch(() => null);
   const cloudActions = await fetch('/api/cloud-actions').then((r) => r.json()).catch(() => null);
-  if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
-  const rows = (d.sessions || []).map((s) => `
-    <tr>
-      <td>${esc(s.id)}</td>
-      <td>${esc(s.model || '–')}</td>
+  if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开<div>刷新页面或重启 daemon 后重试</div></div>'; return; }
+
+  const sessions = d.sessions || [];
+  const totalInput = sessions.reduce((n, s) => n + (s.input || 0), 0);
+  const totalOutput = sessions.reduce((n, s) => n + (s.output || 0), 0);
+  const totalCache = sessions.reduce((n, s) => n + (s.cache || 0), 0);
+  const totalTurns = sessions.reduce((n, s) => n + (s.turns || 0), 0);
+  const totalAcu = sessions.reduce((n, s) => n + (s.cost?.acu || 0), 0);
+  const tpsWeight = sessions.reduce((n, s) => n + (s.avgTps ? s.output || 0 : 0), 0);
+  const avgTps = tpsWeight ? sessions.reduce((n, s) => n + ((s.avgTps || 0) * (s.output || 0)), 0) / tpsWeight : null;
+  const incomplete = sessions.filter((s) => s.incompleteCoverage).length;
+  const quota = cloud?.quota;
+  const sortedCloud = [...(cloud?.sessions || [])].sort((a, b) => (b.acuUsedIncludingChildren ?? b.acuUsed ?? 0) - (a.acuUsedIncludingChildren ?? a.acuUsed ?? 0));
+  const visibleAcu = sortedCloud.reduce((n, c) => n + (c.acuUsedIncludingChildren ?? c.acuUsed ?? 0), 0);
+
+  const metric = (label, value, sub, pct, tone) => `<div class="metric-card">
+    <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
+    <div class="metric-value">${esc(value)}</div>
+    <div class="metric-sub" title="${esc(sub)}">${esc(sub)}</div>
+    ${pct == null ? '' : `<div class="metric-bar"><i style="width:${Math.max(0, Math.min(100, pct))}%;background:${tone || 'rgba(255,255,255,.46)'}"></i></div>`}
+  </div>`;
+
+  const localRows = sessions.map((s) => {
+    const cacheHit = s.input > 0 ? Math.round((s.cache / s.input) * 100) + '%' : '–';
+    const coverage = s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整';
+    return `<tr>
+      <td><span style="font-family:var(--mono)">${esc(s.id)}</span><div class="note">${esc(s.model || '未知模型')}</div></td>
+      <td>${s.turns}</td>
       <td>${fmt(s.input)}</td>
       <td>${fmt(s.output)}</td>
-      <td>${fmt(s.cache)}</td>
-      <td>${s.turns}</td>
-      <td>${s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整流'}</td>
-      <td>${s.ttftMs ? (s.ttftMs/1000).toFixed(1)+'s' : '–'}</td>
+      <td>${cacheHit}</td>
+      <td>${s.avgTps ? fmt(Math.round(s.avgTps)) : '–'}</td>
       <td>${s.tps ? fmt(Math.round(s.tps)) : '–'}</td>
+      <td>${s.ttftMs ? (s.ttftMs/1000).toFixed(1)+'s' : '–'}</td>
       <td class="${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '未知'}</td>
-    </tr>`).join('');
-  const dayEntries = Object.entries(d.days || {});
-  const maxInput = Math.max(1, ...dayEntries.map(([, row]) => row.input || 0));
-  const dayRows = dayEntries.map(([day, row]) => `
-    <tr>
-      <td>${esc(day)}</td><td>${row.turns}</td><td>${fmt(row.input)}</td><td>${fmt(row.output)}</td><td>${fmt(row.cache)}</td>
-      <td><div class="daybar"><i style="width:${Math.max(2, Math.round((row.input / maxInput) * 100))}%"></i></div></td>
-    </tr>`).join('');
-  const totalAcu = (d.sessions || []).reduce((n, s) => n + (s.cost?.acu || 0), 0);
-  const incomplete = (d.sessions || []).filter((s) => s.incompleteCoverage).length;
-  const sortedCloud = [...(cloud?.sessions || [])].sort((a, b) => (b.acuUsedIncludingChildren ?? b.acuUsed ?? 0) - (a.acuUsedIncludingChildren ?? a.acuUsed ?? 0));
+      <td>${coverage}</td>
+    </tr>`;
+  }).join('');
+
   const cloudRows = sortedCloud.map((c) => {
-    const main = `<tr><td><a href="https://app.devin.ai/sessions/${esc(c.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(c.title || c.uuid)}</a><div style="color:var(--faint);font-size:10px">${esc(c.uuid)} · 官方 billing/usage/session</div></td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`;
-    const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div style="font-size:10px">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
+    const main = `<tr><td><a href="https://app.devin.ai/sessions/${esc(c.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(c.title || c.uuid)}</a><div class="note">${esc(c.uuid)}</div></td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`;
+    const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div class="note">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
     return main + children;
   }).join('');
-  const visibleAcu = sortedCloud.reduce((n, c) => n + (c.acuUsedIncludingChildren ?? c.acuUsed ?? 0), 0);
-  const quotaRows = (d?.quotaHistory || []).slice(-8).reverse().map((q) => `<tr><td>${esc((q.at || '').slice(5, 16).replace('T', ' '))}</td><td>${q.quota?.weekly_percentage ?? '–'}%</td><td>${q.quota?.daily_percentage ?? '–'}%</td><td>${q.quota?.overage_balance ?? '–'}</td></tr>`).join('');
+
   const latestActions = new Map();
   for (const action of cloudActions?.actions || []) {
     if (!latestActions.has(action.automationId)) latestActions.set(action.automationId, action);
@@ -1009,25 +1020,68 @@ async function renderUsage() {
       : `<button class="mini-btn" onclick="toggleAutomation('${esc(a.id)}',${!a.enabled})">${a.enabled ? '暂停' : '启用'}</button>`;
     return `<tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td><td>${control}${failed ? `<div style="color:var(--red);font-size:10px;max-width:180px;white-space:normal">${esc(action.error || '执行失败')}</div>` : ''}</td></tr>`;
   }).join('');
+
+  const quotaRows = (d?.quotaHistory || []).slice(-8).reverse().map((q) => `<tr><td>${esc((q.at || '').slice(5, 16).replace('T', ' '))}</td><td>${q.quota?.weekly_percentage ?? '–'}%</td><td>${q.quota?.daily_percentage ?? '–'}%</td><td>${q.quota?.overage_balance ?? '–'}</td></tr>`).join('');
+  const dayEntries = Object.entries(d.days || {});
+  const maxInput = Math.max(1, ...dayEntries.map(([, row]) => row.input || 0));
+  const dayRows = dayEntries.map(([day, row]) => `
+    <tr>
+      <td>${esc(day)}</td><td>${row.turns}</td><td>${fmt(row.input)}</td><td>${fmt(row.output)}</td><td>${fmt(row.cache)}</td>
+      <td><div class="daybar"><i style="width:${Math.max(2, Math.round((row.input / maxInput) * 100))}%"></i></div></td>
+    </tr>`).join('');
+  const emptyLocal = `<div class="empty-block"><b>还没有可统计的本地完成回合</b><span>先观察一个 session；没有 agent_stopped 的记录不会被拿来推断消耗。</span></div>`;
+  const quotaTone = quota?.weekly_percentage >= 80 ? 'var(--red)' : quota?.weekly_percentage >= 60 ? 'var(--amber)' : 'var(--green)';
+
   $('#content').innerHTML = `
     <div class="usage-wrap">
-      <div class="usage-head"><h2>用量与成本</h2><span>${esc((d.generatedAt || '').slice(0, 19).replace('T', ' '))} · 观测最新 ACU 合计 ${totalAcu}</span></div>
-      <div class="usage-head" style="margin-top:4px"><h2>云端治理面</h2><span>${cloud?.at ? '同步 ' + esc(cloud.at.slice(11, 19)) : '等待 Desktop HUD 同步'}</span></div>
-      ${cloud?.quota ? `<div class="banner" style="margin:0 0 10px;color:${cloud.quota.weekly_percentage >= 80 ? 'var(--red)' : 'var(--amber)'}">组织周额度 ${cloud.quota.weekly_percentage}% · 今日 ${cloud.quota.daily_percentage}% · 透支余额 ${cloud.quota.overage_balance ?? '未知'}</div>` : '<div style="color:var(--faint);font-size:11px;margin-bottom:10px">云端数据由 Desktop HUD 在本地回传；未打开带注入的 Desktop 时为空。写入动作通过 HUD 在已登录 renderer 内执行。</div>'}
-      ${cloudRows ? `<div style="color:var(--faint);font-size:11px;margin-bottom:6px">可见 session 归因合计 ${visibleAcu} ACU；按包含子会话消耗降序。标题可点开官方 session 对账；数值来源是官方 GET /api/billing/usage/session/{devin_id}。若周额度高但此处全是 0，说明消耗来自未出现在 sidebar 的旧/隐藏 session 或官方未暴露账单明细，不伪造归因。</div><table class="utable" style="margin-bottom:16px"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table>` : ''}
-      ${automationRows ? `<div class="usage-head" style="margin-top:4px"><h2>Cloud automations</h2><span>写入口已验证 · 已剔除 webhook_secret/actions/prompt</span></div><table class="utable" style="margin-bottom:16px"><tr><th>Automation</th><th>状态</th><th>触发器</th><th>ACU 上限</th><th>并发上限</th><th>最近调用</th><th>操作</th></tr>${automationRows}</table>` : ''}
-      ${incomplete ? `<div class="banner">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；input/output 不按完整消耗合计。</div>` : ''}
-      <table class="utable">
-        <tr><th>Session</th><th>模型</th><th>观测 Input</th><th>观测 Output</th><th>Cache read</th><th>完成轮次</th><th>覆盖</th><th>TTFT</th><th>TPS</th><th>最新费用</th></tr>
-        ${rows || '<tr><td colspan="10" style="color:var(--faint)">暂无数据</td></tr>'}
-      </table>
-      ${quotaRows ? `<div class="usage-head" style="margin-top:18px"><h2>Quota 变化历史</h2><span>本地被动记录，不消耗额外 session</span></div><table class="utable"><tr><th>时间</th><th>周</th><th>日</th><th>透支余额</th></tr>${quotaRows}</table>` : ''}<div class="usage-head" style="margin-top:18px"><h2>按天趋势</h2><span>只统计唯一 agent_stopped 事件</span></div>
-      ${renderUsageChart(dayEntries)}
-      <table class="utable">
-        <tr><th>日期</th><th>完成轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>相对量</th></tr>
-        ${dayRows || '<tr><td colspan="6" style="color:var(--faint)">暂无已完成回合数据</td></tr>'}
-      </table>
-      <div style="margin-top:14px;font-size:11px;color:var(--faint);line-height:1.7">数据源：本地 append-only ledger。input/output/cache 是唯一 requestId 的已完成回合合计；同一事件重复 hydration 会按 requestId/统计指纹去重。没有 agent_stopped 的 session 不做消耗推断；最新 ACU 是事件原值，不按天分摊。</div>
+      <div class="usage-hero">
+        <h2>用量与成本</h2>
+        <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p>
+      </div>
+      <div class="metric-grid">
+        ${metric('组织周额度', quota ? quota.weekly_percentage + '%' : '–', quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步', quota?.weekly_percentage ?? null, quotaTone)}
+        ${metric('可见云 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 含子会话`, null, null)}
+        ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
+        ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
+      </div>
+      ${!quota ? '<div class="banner" style="margin:0 0 14px">云端数据由 Desktop HUD 本地回传；未打开带注入的 Desktop 时为空。写入动作在已登录 renderer 内执行。</div>' : ''}
+      ${incomplete ? `<div class="banner" style="margin:0 0 14px">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；这些记录不参与消耗合计。</div>` : ''}
+
+      <section class="usage-section">
+        <header><h3>趋势</h3><span>按天 · 唯一完成回合</span></header>
+        <div class="section-body">
+          ${renderUsageChart(dayEntries)}
+          ${dayRows ? `<div class="table-scroll"><table class="utable"><tr><th>日期</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>相对量</th></tr>${dayRows}</table></div>` : `<div class="empty-block"><b>暂无趋势</b><span>完成第一轮受观测回合后出现。</span></div>`}
+        </div>
+      </section>
+
+      <section class="usage-section">
+        <header><h3>本地 session 吞吐</h3><span>${sessions.length} 个 ledger session · 观测 ACU ${fmt(totalAcu)}</span></header>
+        <div class="section-body">
+          ${localRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache hit</th><th>平均 TPS</th><th>最新 TPS</th><th>TTFT</th><th>费用</th><th>覆盖</th></tr>${localRows}</table></div>` : emptyLocal}
+        </div>
+      </section>
+
+      <section class="usage-section">
+        <header><h3>云端 session 对账</h3><span>官方 billing/usage/session · 按含子会话降序</span></header>
+        <div class="section-body">
+          <div class="note" style="margin-bottom:10px">标题可点开官方 session 对账。若周额度高但可见归因全是 0，消耗可能来自 sidebar 外、隐藏或官方未暴露明细；这里不伪造归因。</div>
+          ${cloudRows ? `<div class="table-scroll"><table class="utable"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table></div>` : `<div class="empty-block"><b>还没有云端归因</b><span>打开带注入的 Desktop 后会自动同步可见 session。</span></div>`}
+        </div>
+      </section>
+
+      ${automationRows ? `<section class="usage-section"><header><h3>Cloud automations</h3><span>写入口已验证 · secrets/actions 不落盘</span></header><div class="section-body"><div class="table-scroll"><table class="utable"><tr><th>Automation</th><th>状态</th><th>触发器</th><th>ACU 上限</th><th>并发上限</th><th>最近调用</th><th>操作</th></tr>${automationRows}</table></div></div></section>` : ''}
+
+      <div class="usage-grid-2">
+        <section class="usage-section" style="margin-bottom:0">
+          <header><h3>Quota 变化</h3><span>本地被动记录</span></header>
+          <div class="section-body">${quotaRows ? `<table class="utable"><tr><th>时间</th><th>周</th><th>日</th><th>透支</th></tr>${quotaRows}</table>` : `<div class="empty-block"><b>暂无 quota 历史</b><span>daemon 会在云端数据变化时被动记录。</span></div>`}</div>
+        </section>
+        <section class="usage-section" style="margin-bottom:0">
+          <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
+          <div class="section-body note" style="line-height:1.8">input/output/cache 是唯一 requestId 的已完成回合合计；平均 TPS 按 output tokens 加权；最新 ACU 是事件原值，不按天分摊；重复 hydration 会按 requestId/统计指纹去重。</div>
+        </section>
+      </div>
     </div>`;
 }
 
@@ -1225,9 +1279,13 @@ const initialTab = location.hash.slice(1);
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   load().then(() => select(sessionId));
+} else if (['usage', 'plugins', 'settings'].includes(initialTab)) {
+  load();
+  switchTab(initialTab);
+} else if (initialTab === 'sessions') {
+  load().then(() => switchTab(initialTab));
 } else {
   load();
-  if (['usage', 'plugins', 'settings', 'sessions'].includes(initialTab)) switchTab(initialTab);
 }
 setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
 try {
