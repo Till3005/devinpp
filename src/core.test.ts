@@ -458,6 +458,25 @@ test('lifecycle notification candidates cover active rate-limit waits and only f
 });
 
 
+
+test('probe preserves async cooldown evidence when the prompt does not complete cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-cooldown-cancelled-'));
+  const priorLimited = process.env.DEVINPP_FAKE_LIMITED;
+  const priorStop = process.env.DEVINPP_FAKE_STOP_REASON;
+  process.env.DEVINPP_FAKE_LIMITED = 'notify';
+  process.env.DEVINPP_FAKE_STOP_REASON = 'cancelled';
+  try {
+    const probe = await runRateLimitProbe({ ledgerDir: dir, cwd: process.cwd(), bin: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs') });
+    assert.equal(probe.state, 'limited');
+    assert.equal(Boolean(Date.parse(probe.resetAt ?? '')), true);
+  } finally {
+    if (priorLimited == null) delete process.env.DEVINPP_FAKE_LIMITED;
+    else process.env.DEVINPP_FAKE_LIMITED = priorLimited;
+    if (priorStop == null) delete process.env.DEVINPP_FAKE_STOP_REASON;
+    else process.env.DEVINPP_FAKE_STOP_REASON = priorStop;
+  }
+});
+
 test('probe reclaims a stale lock only when its owner process is dead', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-stale-lock-'));
   const lockPath = join(dir, 'rate-limit-probe.lock');

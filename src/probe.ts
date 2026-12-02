@@ -148,9 +148,12 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
           : withNextProbeAt({ sessionId, at: new Date().toISOString(), state: 'error', error: `probe output mismatch: expected exact OK, got ${JSON.stringify(output || '(no output)')}`, policy: policyEvidence, probesInSession }, 5 * 60_000);
       return persist(state);
     } catch (e) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
       const error = e instanceof Error ? e.message : String(e);
-      const limited = /cooldown|rate limit|429|model_cooldown/i.test(error);
-      const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: limited ? 'limited' : 'error', error, policy: policyEvidence, probesInSession, ...(limited ? { resetAt: cooldownResetAt(error) } : {}) }, limited ? 10 * 60_000 : 5 * 60_000);
+      const cooldown = observed.map(cooldownEvidence).find(Boolean);
+      const limited = Boolean(cooldown) || /cooldown|rate limit|429|model_cooldown/i.test(error);
+      const resetAt = cooldown?.resetSeconds ? new Date(Date.now() + cooldown.resetSeconds * 1000).toISOString() : limited ? cooldownResetAt(error) : undefined;
+      const state: ProbeState = withNextProbeAt({ sessionId, at: new Date().toISOString(), state: limited ? 'limited' : 'error', error, policy: policyEvidence, probesInSession, ...(resetAt ? { resetAt } : {}) }, limited ? 10 * 60_000 : 5 * 60_000);
       return persist(state);
     }
   } catch (e) {
