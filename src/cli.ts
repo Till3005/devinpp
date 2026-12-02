@@ -347,9 +347,9 @@ async function main() {
     add(service.running ? 'ok' : 'warn', 'daemon 运行', service.running ? 'launchd 已启动' : '已安装但未运行');
     add(await urlReachable('http://127.0.0.1:3426/api/state') ? 'ok' : 'warn', 'Web 控制台', 'http://127.0.0.1:3426');
     add(await urlReachable('http://127.0.0.1:9222/json/version') ? 'ok' : 'warn', 'Desktop CDP', '9222 不可达时用 devinpp desktop 启动');
-    add(existsSync('/Applications/Devin++.app') ? 'ok' : 'warn', 'Devin++ 启动器', existsSync('/Applications/Devin++.app') ? '/Applications/Devin++.app' : '未安装；运行 devinpp install-launcher');
+    add(existsSync('/Applications/Devin++.app/Contents/MacOS/Devin++') ? 'ok' : 'warn', 'Devin++ 启动器', existsSync('/Applications/Devin++.app/Contents/MacOS/Devin++') ? '原生 launcher 已安装' : '未安装；运行 devinpp install-launcher');
     add(existsSync(`${process.env.HOME}/Library/Application Support/xbar/plugins/devinpp-menubar.1m.sh`) ? 'ok' : 'warn', 'xbar 菜单栏', '可选组件');
-    add(existsSync('/Applications/Devin.app/Contents/Resources/app/.devin-zh-patched') ? 'ok' : 'warn', '中文语言补丁', '可选组件；OTA 后需重跑 devin-desktop-zh');
+    add(existsSync('/Applications/Devin.app/Contents/Resources/app/.devin-zh-patched') ? 'ok' : 'warn', '中文语言补丁', existsSync('/Applications/Devin.app/Contents/Resources/app/.devin-zh-patched') ? '已应用；OTA 后需重跑 devin-desktop-zh' : '未应用；可选组件');
     console.log(`devinpp doctor · v${VERSION}`);
     for (const [status, name, detail] of rows) console.log(`${status.padEnd(7)} ${name.padEnd(24)} ${detail}`);
     const missing = rows.some(([status, name]) => status === 'missing' && ['Node.js', 'Devin CLI'].includes(name));
