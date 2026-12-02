@@ -753,6 +753,7 @@ test('usage aggregation ignores shutdown lifecycle stops as model turns', () => 
 test('local session state flags repeated low-cache turns as cost risk with traceable ratio', () => {
   const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 1000 });
   assert.equal(risk.status, 'at_risk');
+  assert.equal(risk.label, '低效风险');
   assert.deepEqual(risk.risks, ['cache 命中率 10% 低于 20%']);
   const enoughCache = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 3000 });
   assert.equal(enoughCache.status, 'idle');

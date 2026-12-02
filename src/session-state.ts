@@ -26,11 +26,12 @@ export interface SessionAssessment {
 export function assessLocalSession(facts: SessionFacts): SessionAssessment {
   const evidence: string[] = [];
   const risks: string[] = [];
+  let structuralRisk = false;
   const ageSec = facts.lastNodeAt ? Math.max(0, facts.nowSec - facts.lastNodeAt) : null;
   const unfinished = facts.lastRole === 'user';
 
-  if (facts.model && !/swe-2/i.test(facts.model)) risks.push('非免费模型');
-  if (facts.tokens && facts.contextWindow && facts.tokens / facts.contextWindow >= 0.8) risks.push('上下文超过 80%');
+  if (facts.model && !/swe-2/i.test(facts.model)) { risks.push('非免费模型'); structuralRisk = true; }
+  if (facts.tokens && facts.contextWindow && facts.tokens / facts.contextWindow >= 0.8) { risks.push('上下文超过 80%'); structuralRisk = true; }
   if ((facts.stoppedTurns ?? 0) >= 2 && facts.inputTokens && facts.inputTokens > 1000) {
     const cacheRatio = (facts.cacheReadTokens ?? 0) / facts.inputTokens;
     if (cacheRatio < 0.2) risks.push(`cache 命中率 ${Math.round(cacheRatio * 100)}% 低于 20%`);
@@ -60,7 +61,7 @@ export function assessLocalSession(facts: SessionFacts): SessionAssessment {
 
   if (facts.lastRole === 'assistant') {
     evidence.push('最后一条有效消息是 assistant');
-    if (risks.length) return { status: 'at_risk', label: '有风险', confidence: 'observed', evidence, risks };
+    if (risks.length) return { status: 'at_risk', label: structuralRisk ? '有风险' : '低效风险', confidence: 'observed', evidence, risks };
     return { status: 'idle', label: '空闲', confidence: 'observed', evidence, risks };
   }
 
