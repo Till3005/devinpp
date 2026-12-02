@@ -1,0 +1,15 @@
+{
+  "name": "devinpp-context-guard",
+  "version": "0.1.0",
+  "description": "Prevents context-pressure warnings and compaction from causing premature task abandonment.",
+  "author": {
+    "name": "Devin++"
+  },
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "compaction",
+    "reliability",
+    "cost-guard"
+  ]
+}
