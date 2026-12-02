@@ -567,6 +567,129 @@
   .session-side { gap: 10px; font-size: 11px; }
   .mini-btn { height: 26px; padding: 0 9px; border-radius: 6px; font-size: 11px; }
 
+  .tabs { padding:3px;border-radius:10px;border:1px solid rgba(255,255,255,.065);background:rgba(255,255,255,.028);box-shadow:inset 0 1px 0 rgba(255,255,255,.025); }
+  .tab { height:28px;padding:0 11px;border-radius:7px;color:rgba(255,255,255,.48); }
+  .tab:hover { background:rgba(255,255,255,.04);color:rgba(255,255,255,.76); }
+  .tab.on { color:var(--text);background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.075);box-shadow:0 1px 0 rgba(255,255,255,.045) inset,0 2px 8px rgba(0,0,0,.14); }
+  .tab.on svg { opacity:.95; }
+
+  .board-hero { display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:18px; }
+  .board-title-block h1 { font-size:24px;line-height:30px;font-weight:640;letter-spacing:-.025em; }
+  .board-title-block p { margin-top:5px;font-size:12px;line-height:18px;color:rgba(255,255,255,.48); }
+  .board-toolbar { display:flex;align-items:center;gap:8px;flex-shrink:0; }
+  .board-search {
+    width:280px;height:34px;display:flex;align-items:center;gap:7px;padding:0 10px;border-radius:9px;
+    border:1px solid rgba(255,255,255,.075);background:rgba(255,255,255,.035);color:rgba(255,255,255,.42);
+    transition:border-color .15s ease,background-color .15s ease;
+  }
+  .board-search:focus-within { border-color:rgba(73,176,255,.38);background:rgba(255,255,255,.05);color:rgba(255,255,255,.65); }
+  .board-search svg { width:14px;height:14px;flex-shrink:0; }
+  .board-search input { flex:1;min-width:0;height:100%;border:0 !important;background:transparent !important;color:var(--text);outline:none;box-shadow:none;padding:0; }
+  .board-kpis { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px; }
+  .board-kpi {
+    padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.065);
+    background:linear-gradient(180deg,rgba(255,255,255,.034),rgba(255,255,255,.016));
+  }
+  .board-kpi span,.board-kpi small { display:block;font-size:11px;line-height:16px;color:rgba(255,255,255,.44); }
+  .board-kpi b { display:block;margin:3px 0 2px;font-size:23px;line-height:28px;font-weight:590;letter-spacing:-.025em;font-variant-numeric:tabular-nums; }
+  .board-kpi.danger b { color:var(--amber); }
+  .board-kpi.warn b { color:var(--red); }
+  .probe-strip {
+    display:flex;align-items:center;gap:8px;min-height:32px;margin:0 0 12px;padding:7px 10px;border-radius:9px;
+    border:1px solid rgba(255,255,255,.055);background:rgba(255,255,255,.018);font-size:12px;color:rgba(255,255,255,.6);
+  }
+  .probe-dot { width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.32);flex-shrink:0; }
+  .probe-strip.available .probe-dot { background:var(--green); }
+  .probe-strip.limited .probe-dot { background:var(--amber); }
+  .probe-strip.error .probe-dot { background:var(--red); }
+  .risk-banner { margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(255,69,58,.07);border:1px solid rgba(255,69,58,.16);color:rgba(255,255,255,.78);font-size:12px;line-height:18px; }
+  .empty-state { min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1px dashed rgba(255,255,255,.09);border-radius:14px;color:var(--dim); }
+  .empty-state b { font-size:14px; }
+  .empty-state span { font-size:12px;color:var(--faint); }
+  .lane-head { justify-content:space-between;padding:0 2px; }
+  .lane-title { display:flex;align-items:center;gap:7px;text-transform:uppercase;letter-spacing:.04em;font-size:11px;color:rgba(255,255,255,.48); }
+  .lane-count { min-width:22px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.045);font-size:11px;color:rgba(255,255,255,.52); }
+  .session-card { align-items:flex-start;padding:15px 16px;gap:16px; }
+  .session-card.rescue { border-color:rgba(255,159,10,.18);background:linear-gradient(180deg,rgba(255,159,10,.055),rgba(255,255,255,.018)); }
+  .session-card.risk { border-color:rgba(255,69,58,.16); }
+  .session-title-row { display:flex;align-items:center;gap:8px;min-width:0; }
+  .session-title-row h3 { margin:0;font-size:15px;line-height:21px;font-weight:570;letter-spacing:-.012em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .session-status { flex-shrink:0;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10px;line-height:14px;background:rgba(255,255,255,.045);color:rgba(255,255,255,.55); }
+  .session-status.cool { color:var(--amber);background:rgba(255,159,10,.09); }
+  .session-status.run { color:var(--green);background:rgba(52,199,89,.08); }
+  .session-meta { margin-top:4px;font-size:11px;line-height:17px;color:rgba(255,255,255,.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .session-chip-row { display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px; }
+  .session-chip { display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border-radius:6px;background:rgba(255,255,255,.04);font-size:11px;color:rgba(255,255,255,.73);font-variant-numeric:tabular-nums; }
+  .session-chip small { font-size:10px;color:rgba(255,255,255,.38); }
+  .session-chip.good { color:var(--green); }
+  .session-chip.subtle { color:rgba(255,255,255,.5); }
+  .session-context { position:relative;height:17px;margin-top:9px;border-radius:999px;background:rgba(255,255,255,.045);overflow:hidden; }
+  .session-context i { position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,rgba(73,176,255,.35),rgba(73,176,255,.65)); }
+  .session-context span { position:relative;z-index:1;display:block;padding:0 8px;font-size:10px;line-height:17px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums; }
+  .session-reason { margin-top:8px;font-size:12px;line-height:18px;color:rgba(255,255,255,.48); }
+  .session-card > .session-actions { opacity:1;margin-left:0;padding-top:2px;flex-direction:column;align-items:flex-end; }
+  @media (max-width: 920px) {
+    .board-hero { align-items:flex-start;flex-direction:column; }
+    .board-toolbar,.board-search { width:100%; }
+    .board-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .session-card > .session-actions { flex-direction:row; }
+  }
+
+  .quota-card-body { display:flex;align-items:center;gap:14px;min-height:78px; }
+  .quota-ring,.proof-score {
+    --size:76px;width:var(--size);height:var(--size);border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;position:relative;
+    background:conic-gradient(var(--tone) var(--pct),rgba(255,255,255,.075) 0);
+  }
+  .quota-ring::before,.proof-score::before { content:'';position:absolute;inset:6px;border-radius:50%;background:#111214;box-shadow:inset 0 0 0 1px rgba(255,255,255,.035); }
+  .quota-ring > div,.proof-score > b,.proof-score > span { position:relative;z-index:1; }
+  .quota-ring > div { display:flex;flex-direction:column;align-items:center; }
+  .quota-ring b { font-size:18px;line-height:22px;font-weight:590;font-variant-numeric:tabular-nums; }
+  .quota-ring span { font-size:9px;color:var(--faint); }
+  .metric-note { margin-top:5px;font-size:10px;line-height:15px;color:rgba(255,255,255,.34); }
+  .context-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px;margin:0 0 14px; }
+  .context-card { padding:13px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.032),rgba(255,255,255,.016)); }
+  .context-card-head { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:11px; }
+  .context-card-head b { font-family:var(--mono);font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .context-card-head span { flex-shrink:0;font-size:10px;padding:3px 7px;border-radius:999px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.52); }
+  .context-card-head span.good { color:var(--green);background:rgba(52,199,89,.08); }
+  .context-card-head span.watch { color:var(--amber);background:rgba(255,159,10,.08); }
+  .context-card-head span.bad { color:var(--red);background:rgba(255,69,58,.08); }
+  .context-meter-row { display:grid;grid-template-columns:48px minmax(0,1fr) 54px;align-items:center;gap:8px;margin:7px 0; }
+  .context-meter-row small { font-size:10px;color:rgba(255,255,255,.38); }
+  .context-meter-row > span { font-size:11px;color:rgba(255,255,255,.72);font-variant-numeric:tabular-nums;text-align:right; }
+  .context-meter { height:7px;border-radius:999px;background:rgba(255,255,255,.05);overflow:hidden; }
+  .context-meter i { display:block;height:100%;border-radius:inherit;background:rgba(255,159,10,.65); }
+  .context-meter-row.post .context-meter i { background:rgba(52,199,89,.62); }
+  .context-card-foot { display:flex;justify-content:space-between;gap:8px;margin-top:10px;font-size:10px;line-height:15px;color:rgba(255,255,255,.43);font-variant-numeric:tabular-nums; }
+  .proof-overview { display:flex;align-items:center;gap:18px;margin:-2px 0 18px;padding:14px 16px;border-radius:14px;border:1px solid rgba(255,255,255,.065);background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.016)); }
+  .proof-score { --size:82px;flex-direction:column; }
+  .proof-score b { font-size:20px;line-height:24px;font-weight:590;font-variant-numeric:tabular-nums; }
+  .proof-score span { font-size:10px;color:var(--faint); }
+  .proof-overview-main { flex:1;min-width:0; }
+  .proof-overview-copy { display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px; }
+  .proof-overview-copy b { font-size:14px;font-weight:560; }
+  .proof-overview-copy span { font-size:11px;color:var(--faint); }
+  .proof-overview .proof-spectrum { margin:0; }
+
+  .detail-hero { display:flex;align-items:flex-start;justify-content:space-between;gap:18px; }
+  .detail-title-block { min-width:0; }
+  .back-link { height:24px;padding:0;margin:0 0 5px;border:0;background:transparent;color:rgba(255,255,255,.48);font-size:12px;cursor:pointer; }
+  .back-link:hover { color:var(--text); }
+  .detail-title-block p { margin-top:4px;font-size:12px;line-height:18px;color:rgba(255,255,255,.46); }
+  .detail-actions { margin-top:0;justify-content:flex-end;flex-shrink:0; }
+  .btn.quiet-danger { color:var(--red);border-color:rgba(255,69,58,.12);background:rgba(255,69,58,.035); }
+  .btn.quiet-danger:hover { background:rgba(255,69,58,.07); }
+  .mini-meter { height:4px;margin-top:8px;border-radius:999px;background:rgba(255,255,255,.055);overflow:hidden; }
+  .mini-meter i { display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,rgba(73,176,255,.48),rgba(73,176,255,.78)); }
+  .timeline-empty { padding:28px 0;text-align:center;color:var(--faint);font-size:12px; }
+  @media (max-width: 1200px) {
+    body[data-tab="sessions"].has-selection .sidebar { display:none; }
+  }
+  @media (max-width: 760px) {
+    .detail-hero { flex-direction:column; }
+    .detail-actions { justify-content:flex-start; }
+  }
+
   /* Detail and settings as application surfaces, not document sections. */
   .panels { display:flex;flex-wrap:wrap;gap:16px;padding:18px 30px 30px;align-items:flex-start;background:transparent; }
   .timeline, .queue {
@@ -771,21 +894,25 @@ async function renderDetail() {
   const compactionText = s.compaction?.lastResult
     ? `${s.compaction.lastResult}${s.compaction.lastError ? ' · ' + s.compaction.lastError : ''}`
     : '–';
+  const ctxPct = s.ctx?.used && s.ctx?.size ? Math.min(100, Math.round((s.ctx.used / s.ctx.size) * 100)) : null;
   $('#content').innerHTML = `
-    <div class="detail-head">
-      <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
-      <div class="actions">
-        <button class="btn" onclick="backToBoard()">返回控制板</button>
+    <div class="detail-head detail-hero">
+      <div class="detail-title-block">
+        <button class="back-link" onclick="backToBoard()" aria-label="返回控制板">← 控制板</button>
+        <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
+        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}</p>
+      </div>
+      <div class="actions detail-actions">
         ${s.watching
           ? `<button class="btn danger" onclick="unwatch()">停止观察</button>`
           : `<button class="btn primary" onclick="watch(false)">开始观察</button>
              <button class="btn danger" onclick="watch(true)">强制接管</button>`}
         <button class="btn" onclick="exportSession()">导出</button>
-        <button class="btn danger" onclick="deleteSession()">删除</button>
+        <button class="btn quiet-danger" onclick="deleteSession()">删除</button>
       </div>
     </div>
     <div class="stats">
-      <div class="stat"><div class="k">Context</div><div class="v">${fmt(s.ctx?.used)} <small>/ ${fmt(s.ctx?.size)}</small></div></div>
+      <div class="stat context-stat"><div class="k">Context</div><div class="v">${fmt(s.ctx?.used)} <small>/ ${fmt(s.ctx?.size)}</small></div>${ctxPct != null ? `<div class="mini-meter"><i style="width:${ctxPct}%"></i></div>` : ''}</div>
       <div class="stat"><div class="k">Input / Output</div><div class="v">${fmt(s.ctx?.input)} <small>/ ${fmt(s.ctx?.output)}</small></div></div>
       <div class="stat"><div class="k">Cache hit</div><div class="v">${cacheRate}</div></div>
       <div class="stat"><div class="k">Turns</div><div class="v">${s.usage?.turns ?? '–'}</div></div>
@@ -804,16 +931,25 @@ async function renderDetail() {
         <h3>事件时间线 (append-only ledger)</h3>
         ${(() => {
           const rows = [];
-          let lastKey = '';
-          for (const e of (evr.events || []).slice().reverse()) {
+          const events = (evr.events || []).slice().reverse();
+          for (let i = 0; i < events.length; i++) {
+            const e = events[i];
             const summary = summarizeEv(e);
-            const key = e.type + '|' + summary;
-            if (key === lastKey) continue;
-            lastKey = key;
-            rows.push(`<div class="ev"><span class="t">${(e.at || '').slice(11, 19)}</span><span class="tag ${e.type}">${e.type}</span><span class="msg">${esc(summary)}</span></div>`);
+            let count = 1;
+            const updateKind = e.data?.update?.sessionUpdate;
+            const streamKind = updateKind === 'agent_message_chunk' || updateKind === 'agent_thought_chunk' ? updateKind : null;
+            if (e.type === 'notification' && e.method === 'session/update' && streamKind) {
+              while (events[i + count]?.type === 'notification' && events[i + count]?.method === 'session/update' && events[i + count]?.data?.update?.sessionUpdate === streamKind) count++;
+            } else {
+              const key = e.type + '|' + summary;
+              while (events[i + count] && (events[i + count].type + '|' + summarizeEv(events[i + count])) === key) count++;
+            }
+            i += count - 1;
+            const display = count > 1 ? `${summary} · 连续 ${count} 条` : summary;
+            rows.push(`<div class="ev"><span class="t">${(e.at || '').slice(11, 19)}</span><span class="tag ${e.type}">${e.type}</span><span class="msg">${esc(display)}</span></div>`);
           }
           return rows.join('');
-        })() || '<div style="color:var(--faint);font-size:12px">暂无事件</div>'}
+        })() || '<div class="timeline-empty">暂无事件</div>'}
       </div>
       <div class="queue">
         <h3>救援 Recovery</h3>
@@ -1051,32 +1187,52 @@ function renderBoard() {
     ['idle', '空闲', 'var(--faint)'],
   ];
   const items = visibleBoardItems();
+  const allItems = boardItems();
   const grouped = Object.fromEntries(lanes.map(([id]) => [id, []]));
   for (const item of items) grouped[laneOf(item)].push(item);
   grouped.rescue.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
   grouped.active.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
   for (const lane of ['risk', 'idle']) grouped[lane].sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
+  const laneCount = (lane) => allItems.filter((item) => laneOf(item) === lane).length;
+  const watchingCount = allItems.filter((item) => item.watching).length;
+  const tpsWeight = allItems.reduce((n, item) => n + (item.live?.usage?.avgTps ? item.live?.usage?.output || 0 : 0), 0);
+  const avgTps = tpsWeight ? Math.round(allItems.reduce((n, item) => n + ((item.live?.usage?.avgTps || 0) * (item.live?.usage?.output || 0)), 0) / tpsWeight) : null;
+  const kpi = (label, value, sub, tone = '') => `<div class="board-kpi ${tone}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
+  const p = state.probe || {};
+  const probeText = p.state === 'limited'
+    ? `限流中 · ${p.resetAt ? '预计 ' + new Date(p.resetAt).toLocaleTimeString() + ' 重置' : '重置时间未知'}`
+    : p.state === 'available'
+      ? `可用 · ${p.at ? new Date(p.at).toLocaleTimeString() + ' 验证' : '刚刚验证'}`
+      : p.state === 'error'
+        ? `探针异常 · ${p.error || '未知错误'}`
+        : '尚未探测 · 到期救援会自动探测';
   $('#content').innerHTML = `
     <div class="board-wrap">
-      <div class="board-head"><h2>本地成本/救援控制面</h2><span>${items.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</span></div>
-      ${(state.globalRisks || []).map((r) => `<div class="banner" title="${esc((r.evidence || []).join('\n'))}">${esc(r.message)}</div>`).join('')}
-      ${(() => {
-        const p = state.probe || {};
-        const color = p.state === 'limited' ? 'var(--amber)' : p.state === 'error' ? 'var(--red)' : 'var(--faint)';
-        const text = p.state === 'limited'
-          ? `限流探针：仍被限流 · 下次重置 ${p.resetAt ? new Date(p.resetAt).toLocaleTimeString() : '未知'}`
-          : p.state === 'available'
-            ? `限流探针：可用 · 最近验证 ${p.at ? new Date(p.at).toLocaleTimeString() : '未知'}`
-            : p.state === 'error'
-              ? `限流探针失败：${p.error || '未知错误'}`
-              : '限流探针尚未运行；到期救援会自动先探测';
-        return `<div class="banner" style="color:${color};display:flex;justify-content:space-between;gap:12px;align-items:center"><span>${esc(text)}</span><button class="btn" style="flex-shrink:0" onclick="runProbe()">探测</button></div>`;
-      })()}
-      ${items.length ? '' : `<div class="empty" style="min-height:180px"><div>没有匹配结果</div><div style="font-size:11px">试试 session id、模型或状态关键词</div></div>`}
+      <header class="board-hero">
+        <div class="board-title-block">
+          <h1>本地成本/救援控制面</h1>
+          <p>${items.length} / ${allItems.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</p>
+        </div>
+        <div class="board-toolbar">
+          <label class="board-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="board-search" type="search" aria-label="搜索 session" placeholder="搜索 session、模型或状态" value="${esc(sessionQuery)}" oninput="setSessionQuery(this.value)"></label>
+          <button class="btn" onclick="runProbe()" title="发送一次最小免费模型 prompt，验证限流是否解除">探测限流</button>
+        </div>
+      </header>
+      <div class="board-kpis">
+        ${kpi('要救', laneCount('rescue'), '需要立即处理', laneCount('rescue') ? 'danger' : '')}
+        ${kpi('风险', laneCount('risk'), 'cache/成本/上下文风险', laneCount('risk') ? 'warn' : '')}
+        ${kpi('观察中', watchingCount, 'devin++ watcher 已接管')}
+        ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '真实完成回合吞吐')}
+      </div>
+      <div class="probe-strip ${p.state || 'idle'}">
+        <span class="probe-dot"></span><span>${esc(probeText)}</span>
+      </div>
+      ${(state.globalRisks || []).map((r) => `<div class="risk-banner" title="${esc((r.evidence || []).join('\n'))}">${esc(r.message)}</div>`).join('')}
+      ${items.length ? '' : `<div class="empty-state"><b>没有匹配结果</b><span>试试 session id、模型、状态，或清空搜索。</span></div>`}
       <div class="board-grid">
         ${lanes.map(([lane, title, color]) => `
-          <section class="lane">
-            <div class="lane-head"><i class="dot" style="background:${color}"></i>${title}<span class="lane-count">${grouped[lane].length}</span></div>
+          <section class="lane lane-${lane}">
+            <div class="lane-head"><span class="lane-title"><i class="dot" style="background:${color}"></i>${title}</span><span class="lane-count">${grouped[lane].length}</span></div>
             <div class="lane-body">
               ${grouped[lane].map((item) => renderSessionCard(item)).join('') || '<div class="lane-empty">没有需要处理的 session</div>'}
             </div>
@@ -1089,38 +1245,38 @@ function renderBoard() {
 function renderSessionCard(item) {
   const live = item.live;
   const lane = laneOf(item);
-  const alert = live?.alerts?.[0];
   const assessment = item.assessment;
   const qid = JSON.stringify(item.id);
-  const reason = assessment?.label || (alert ? alert.kind : '状态未知');
+  const [cls, statusLabel] = sidebarStatus(item);
+  const reason = assessment?.label || '状态未知';
   const confidence = assessment?.confidence === 'observed' ? '观测' : assessment?.confidence === 'inferred' ? '推断' : '';
-  const bits = [
-    item.id,
-    reason,
-    confidence,
-    item.watching ? 'watching' : '',
-    item.model || '',
-    `平均 TPS ${live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '–'}`,
-    item.tokens ? fmt(item.tokens) + ' 峰值前文' : '',
-    item.turns ? item.turns + ' 轮' : '',
-  ].filter(Boolean);
   const risks = (assessment?.risks || []).join(' · ');
   const evidence = (assessment?.evidence || []).slice(0, 4).join('\n');
+  const ctxPct = item.contextWindow && item.tokens ? Math.min(100, Math.round((item.tokens / item.contextWindow) * 100)) : null;
+  const metaBits = [item.model || '未知模型', item.id, item.turns ? `${item.turns} 轮` : '', `${relTime(item.last_node_at)}更新`].filter(Boolean);
+  const metricChip = (label, value, tone = '') => value ? `<span class="session-chip ${tone}"><small>${label}</small>${value}</span>` : '';
   return `<article class="session-card ${lane}" onclick="select(${esc(qid)})" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select(${esc(qid)})}" title="${esc(evidence)}">
     <div class="session-main">
-      <div class="session-title">${esc(item.title || item.id)}</div>
-      <div class="session-sub">${esc(bits.join(' · '))}</div>
-      ${risks ? `<div class="session-risk">${esc(risks)}</div>` : ''}
+      <div class="session-title-row">
+        <h3>${esc(item.title || item.id)}</h3>
+        <span class="session-status ${cls}">${esc(statusLabel)}</span>
+      </div>
+      <div class="session-meta">${esc(metaBits.join(' · '))}</div>
+      <div class="session-chip-row">
+        ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
+        ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
+        ${metricChip('watch', live?.events ? live.events + ' events' : '', item.watching ? 'good' : '')}
+        ${confidence ? `<span class="session-chip subtle"><small>证据</small>${confidence}</span>` : ''}
+      </div>
+      ${ctxPct != null ? `<div class="session-context"><i style="width:${ctxPct}%"></i><span>${ctxPct}% 上下文</span></div>` : ''}
+      ${risks ? `<div class="session-risk">${esc(risks)}</div>` : `<div class="session-reason">${esc(reason)}</div>`}
     </div>
-    <div class="session-side">
-      <span>${relTime(item.last_node_at)} · ${live?.events ? live.events + ' events' : '未 watch'}</span>
-      <span class="session-actions">
-        ${item.watching
-          ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
-          : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
-        ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
-        ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
-      </span>
+    <div class="session-actions">
+      ${item.watching
+        ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
+        : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
+      ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
+      ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
     </div>
   </article>`;
 }
@@ -1215,6 +1371,22 @@ async function renderUsage() {
   const totalCompactionCompleted = sessions.reduce((n, s) => n + (s.context?.compactionCompleted ?? 0), 0);
   const totalCompactionStarted = sessions.reduce((n, s) => n + (s.context?.compactionStarted ?? 0), 0);
   const totalPostCompactionTurns = sessions.reduce((n, s) => n + (s.context?.postCompactionCompleteTurns ?? 0), 0);
+  const contextCards = sessions.filter((s) => s.context && ((s.context.compactionStarted ?? 0) || (s.context.compactionFailed ?? 0))).map((s) => {
+    const ctx = s.context;
+    const pre = ctx.preCompactionTokens ?? 0;
+    const post = ctx.postCompactionTokens ?? 0;
+    const max = Math.max(pre, post, 1);
+    const strong = (ctx.postCompactionCompleteTurns ?? 0) > 0 && (ctx.postCompactionOutputTokens ?? 0) >= 100;
+    const verdict = strong ? '已验证继续完成' : ctx.compactionCompleted ? '已压缩待验证' : ctx.compactionFailed ? '压缩失败' : '压缩未完成';
+    const cls = strong ? 'good' : ctx.compactionFailed ? 'bad' : 'watch';
+    return `<div class="context-card">
+      <div class="context-card-head"><b>${esc(s.id)}</b><span class="${cls}">${verdict}</span></div>
+      <div class="context-meter-row"><small>压缩前</small><div class="context-meter"><i style="width:${pre ? Math.max(2, Math.round((pre / max) * 100)) : 0}%"></i></div><span>${pre ? fmt(pre) : '–'}</span></div>
+      <div class="context-meter-row post"><small>压缩后</small><div class="context-meter"><i style="width:${post ? Math.max(2, Math.round((post / max) * 100)) : 0}%"></i></div><span>${post ? fmt(post) : '–'}</span></div>
+      <div class="context-card-foot"><span>回收 ${ctx.reclaimedTokens == null ? '–' : fmt(ctx.reclaimedTokens)}</span><span>后续 ${ctx.postCompactionCompleteTurns ?? 0} 轮 · ${ctx.postCompactionOutputTokens ? fmt(ctx.postCompactionOutputTokens) + ' out' : '无产出证据'}</span></div>
+    </div>`;
+  }).join('');
+  const quotaRing = quota?.weekly_percentage == null ? '' : `<div class="quota-ring" style="--pct:${Math.max(0, Math.min(100, quota.weekly_percentage))}%;--tone:${quotaTone}"><div><b>${quota.weekly_percentage}%</b><span>周额度</span></div></div>`;
 
   const metric = (label, value, sub, pct, tone) => `<div class="metric-card">
     <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
@@ -1278,7 +1450,7 @@ async function renderUsage() {
         <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p>
       </div>
       <div class="metric-grid">
-        ${metric('组织周额度', quota ? quota.weekly_percentage + '%' : '–', quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步', quota?.weekly_percentage ?? null, quotaTone)}
+        <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? '官方 quota API 被动同步' : '打开带注入的 Desktop 后显示'}</div></div></div></div>
         ${metric('可见云 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 含子会话`, null, null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
@@ -1290,6 +1462,7 @@ async function renderUsage() {
         <header><h3>上下文健康</h3><span>压缩 ${totalCompactionCompleted}/${totalCompactionStarted} · 压缩后完成 ${totalPostCompactionTurns} 轮</span></header>
         <div class="section-body">
           <div class="note" style="margin-bottom:10px">判断 context-guard 是否有效，关键不是“有没有压缩”，而是压缩是否成功、回收多少上下文、压缩后 session 是否继续完成回合。没有压缩后 usage 证据时回收量显示空值；“压缩后继续完成”是最直接的有效信号。</div>
+          ${contextCards ? `<div class="context-grid">${contextCards}</div>` : ''}
           ${contextRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>压缩 成/试</th><th>最近压缩</th><th>峰值 ctx</th><th>最新 ctx</th><th>回收</th><th>压缩后完成轮</th><th>限流信号</th><th>判断</th></tr>${contextRows}</table></div>` : `<div class="empty-block"><b>暂无上下文记录</b><span>watch 一个 session 后出现压缩与上下文健康数据。</span></div>`}
         </div>
       </section>
@@ -1338,6 +1511,8 @@ async function renderProofs() {
   const items = d.items || [];
   const count = (status) => items.filter((item) => item.status === status).length;
   const statusText = { pass: '已验证', warn: '部分验证', fail: '失败', unknown: '待证据' };
+  const score = items.length ? Math.round((count('pass') / items.length) * 100) : 0;
+  const scoreTone = count('fail') ? 'var(--red)' : count('warn') ? 'var(--amber)' : 'var(--green)';
   $('#content').innerHTML = `<div class="usage-wrap">
     <div class="usage-hero"><h2>行为验证</h2><p>每个能力都必须用真实行为证明，不用“配置存在”或“请求发出”冒充成功。绿色是已验证，黄色是部分验证，灰色是还没有真实证据。</p></div>
     <div class="metric-grid">
@@ -1346,7 +1521,7 @@ async function renderProofs() {
       <div class="metric-card"><div class="metric-label">失败</div><div class="metric-value" style="color:var(--red)">${count('fail')}</div><div class="metric-sub">需要立即处理</div></div>
       <div class="metric-card"><div class="metric-label">待证据</div><div class="metric-value">${count('unknown')}</div><div class="metric-sub">不伪造成功</div></div>
     </div>
-    <div class="proof-spectrum" aria-label="验证状态分布">${items.map((item) => `<i class="${esc(item.status)}" title="${esc(item.title)}"></i>`).join('')}</div>
+    <div class="proof-overview"><div class="proof-score" style="--pct:${score}%;--tone:${scoreTone}"><b>${score}%</b><span>验收完成度</span></div><div class="proof-overview-main"><div class="proof-overview-copy"><b>${count('fail') ? '有失败项需要处理' : count('warn') ? '主体可用，仍有边界未闭环' : '当前证据全部通过'}</b><span>${items.length} 项能力 · 每次 daemon 状态变化会重新评估</span></div><div class="proof-spectrum" aria-label="验证状态分布">${items.map((item) => `<i class="${esc(item.status)}" title="${esc(item.title)}"></i>`).join('')}</div></div></div>
     <section class="usage-section"><header><h3>验收矩阵</h3><span>更新于 ${esc((d.generatedAt || '').slice(11, 19) || '–')}</span></header><div class="section-body"><div class="proof-grid">
       ${items.map((item) => `<div class="proof-card"><div class="proof-top"><div class="proof-title">${esc(item.title)}</div><div class="proof-status ${esc(item.status)}">${esc(statusText[item.status] || item.status)}</div></div><div class="proof-evidence">${esc(item.evidence)}</div><div class="proof-boundary">${esc(item.boundary)}</div></div>`).join('')}
     </div></div></section>
@@ -1523,12 +1698,13 @@ document.addEventListener('keydown', (event) => {
   const editing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
   if (event.key === '/' && !editing) {
     event.preventDefault();
-    $('#session-search')?.focus();
+    ($('#board-search') || $('#session-search'))?.focus();
     return;
   }
-  if (event.key === 'Escape' && document.activeElement === $('#session-search')) {
+  if (event.key === 'Escape' && [$('#session-search'), $('#board-search')].includes(document.activeElement)) {
     setSessionQuery('');
-    $('#session-search').value = '';
+    if ($('#session-search')) $('#session-search').value = '';
+    if ($('#board-search')) $('#board-search').value = '';
     document.activeElement.blur();
     return;
   }
