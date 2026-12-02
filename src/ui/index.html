@@ -948,10 +948,10 @@ async function renderSettings() {
       </div>
       <div class="policy-note">hud 关闭后注入器会在下一次 tick 移除 Desktop HUD；rescueQueue 关闭后详情页不再允许排队；pluginManager 关闭后插件页只读禁用。配置持久化在 ~/.config/devinpp/config.json。</div>
       <h3 style="margin-top:18px">拓展宿主 Middleware</h3>
-      <div class="policy-note" style="margin-bottom:8px">apiVersion ${mw?.apiVersion ?? '?'} · 用户目录 <span style="font-family:var(--mono)">${esc(mw?.directory || '~/.config/devinpp/middleware')}</span>。钩子：onEvent/onPrompt/onResponse/onAction；cost-guard 是内建第一条 middleware。</div>
+      <div class="policy-note" style="margin-bottom:8px">apiVersion ${mw?.apiVersion ?? '?'} · 用户目录 <span style="font-family:var(--mono)">${esc(mw?.directory || '~/.config/devinpp/middleware')}</span>。钩子：onEvent/onPrompt/onResponse/onAction；内建 cost-guard 控制成本，内建 context-guard 在 70% 上下文主动执行官方 /compact 并给长任务加入防仓促收尾约束。</div>
       <table class="utable">
         <tr><th>id</th><th>状态</th><th>类型</th><th>说明/错误</th><th>操作</th></tr>
-        ${(mw?.middleware || []).map((m) => `<tr><td>${esc(m.id)}</td><td>${m.error ? '加载失败' : m.enabled ? '启用' : '停用'}</td><td>${m.builtin ? '内建' : '用户'}</td><td style="white-space:normal;max-width:360px">${esc(m.error || m.description || m.path || '')}</td><td>${m.builtin ? '始终加载' : `<button class="mini-btn" onclick="toggleMiddleware('${esc(m.id)}',${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>`}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--faint)">middleware API 不可用</td></tr>'}
+        ${(mw?.middleware || []).map((m) => `<tr><td>${esc(m.id)}</td><td>${m.error ? '加载失败' : m.enabled ? '启用' : '停用'}</td><td>${m.builtin ? '内建' : '用户'}</td><td style="white-space:normal;max-width:360px">${esc(m.error || m.description || m.path || '')}</td><td><button class="mini-btn" onclick="toggleMiddleware('${esc(m.id)}',${!m.enabled})">${m.enabled ? '停用' : '启用'}</button></td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--faint)">middleware API 不可用</td></tr>'}
       </table>
     </div>`;
 }

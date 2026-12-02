@@ -296,6 +296,32 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 10_000 },
   }
 });
 
+test('context guard sends official compact command at safe threshold', { timeout: 10_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-context-guard-'));
+  const promptFile = join(dir, 'prompt.txt');
+  const out = join(dir, 'ledger.jsonl');
+  const child = spawn(process.execPath, [
+    join(process.cwd(), 'src/cli.ts'),
+    'watch',
+    'fake-context-session',
+    `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-context.mjs')}`,
+    `--out=${out}`,
+  ], { env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(existsSync(promptFile), true, output);
+    assert.equal(readFileSync(promptFile, 'utf8'), '/compact');
+    assert.match(output, /context-guard: auto-compact at 72\.0% context/);
+    assert.match(output, /context-guard: compact completed: status=completed stop=end_turn/);
+  } finally {
+    child.kill();
+  }
+});
+
 test('local session state flags repeated low-cache turns as cost risk with traceable ratio', () => {
   const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 1000 });
   assert.equal(risk.status, 'at_risk');

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { judgeModel, loadPolicy } from './policy.ts';
+import { CONTEXT_PRESSURE_INSTRUCTION } from './context-guard.ts';
 
 export const DEVINPLUS_API_VERSION = 1;
 
@@ -88,6 +89,24 @@ function costGuardMiddleware(): MiddlewareHooks & { description: string } {
   };
 }
 
+function contextGuardMiddleware(): MiddlewareHooks & { description: string } {
+  return {
+    description: 'prevents context-pressure warnings from causing premature task abandonment; watcher also auto-compacts at safe thresholds',
+    ui() {
+      return {
+        statusItems: [{ id: 'context-guard', text: 'ctx guard', title: 'Auto-compact watched sessions before panic context warnings; substantive prompts get an anti-premature-finish invariant', color: '#3fb970' }],
+      };
+    },
+    onPrompt(input) {
+      const text = input.text.trim();
+      if (text.startsWith('/') || text.includes('Context-pressure invariant:') || text.length < 240) return;
+      return { text: `${input.text}
+
+${CONTEXT_PRESSURE_INSTRUCTION}` };
+    },
+  };
+}
+
 export class MiddlewareHost {
   #dir: string;
   #configPath: string;
@@ -106,6 +125,7 @@ export class MiddlewareHost {
     this.#errors.clear();
     this.#paths.clear();
     this.#hooks.set('cost-guard', costGuardMiddleware());
+    this.#hooks.set('context-guard', contextGuardMiddleware());
     mkdirSync(this.#dir, { recursive: true });
     for (const file of readdirSync(this.#dir).filter((f) => f.endsWith('.js') || f.endsWith('.mjs'))) {
       const id = file.replace(/\.m?js$/, '');
@@ -128,7 +148,7 @@ export class MiddlewareHost {
     return [...ids].sort().map((id) => ({
       id,
       enabled: enabled[id] ?? true,
-      builtin: id === 'cost-guard',
+      builtin: id === 'cost-guard' || id === 'context-guard',
       apiVersion: DEVINPLUS_API_VERSION,
       description: String((this.#hooks.get(id) as any)?.description ?? ''),
       path: this.#paths.get(id),

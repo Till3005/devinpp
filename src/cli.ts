@@ -13,6 +13,7 @@ import { installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts
 import { applyPolicy, DEFAULT_POLICY, loadPolicy, savePolicy } from './policy.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { installService, serviceStatus, uninstallService } from './service.ts';
+import { compactStatePath, readCompactState, shouldAutoCompact, usageFingerprint, writeCompactState } from './context-guard.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -35,8 +36,9 @@ usage:
   devinpp new [--cwd=DIR]
   devinpp list [--cwd=DIR]
   devinpp log <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--force]
-  devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--force]
+  devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--compact-threshold=0.7] [--force]
   devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
+  devinpp compact <sessionId> [--cwd=DIR] [--yes] [--force]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
   devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
@@ -107,6 +109,33 @@ async function loadSession(client: AcpClient, sessionId: string, sessionCwd: str
     }
     throw e;
   }
+}
+
+function compactionTerminal(params: any) {
+  const status = String(params?.status ?? '').toLowerCase();
+  return status !== 'started' && status !== 'in_progress' && status !== 'running';
+}
+
+function compactionFailed(params: any) {
+  return params?.success === false || String(params?.status ?? '').toLowerCase() === 'failed';
+}
+
+async function waitForCompaction(client: AcpClient, sessionId: string, timeoutMs = 60_000) {
+  return await new Promise<any>((resolve, reject) => {
+    let done = false;
+    const finish = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      off();
+      fn();
+    };
+    const off = client.tap((method, params) => {
+      if (method !== '_cognition.ai/compaction' || params?.sessionId !== sessionId || !compactionTerminal(params)) return;
+      finish(() => resolve(params));
+    });
+    const timer = setTimeout(() => finish(() => reject(new Error('timed out waiting for compaction completion event'))), timeoutMs);
+  });
 }
 
 async function main() {
@@ -309,6 +338,32 @@ async function main() {
     throw new Error('usage: queue add|list|dispatch');
   }
 
+  if (cmd === 'compact') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: compact <sessionId> [--yes]');
+    if (!args.includes('--yes')) {
+      console.log(`dry run: would load ${sessionId} and send the official /compact command`);
+      console.log('rerun with --yes to execute; compaction may use the session model');
+      return;
+    }
+    const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
+    const compactClient = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
+    try {
+      const loaded = await loadSession(compactClient, sessionId, flag('cwd') ?? cwd);
+      await applyPolicy(compactClient, sessionId, loaded, loadPolicy());
+      const promptInput = await middleware.beforePrompt({ sessionId, text: '/compact' }, 'manual-compact');
+      const completion = waitForCompaction(compactClient, sessionId);
+      const res = await compactClient.prompt(sessionId, promptInput.text);
+      const result = await completion;
+      middleware.emitResponse(res, sessionId, 'manual-compact');
+      if (compactionFailed(result)) throw new Error('official compaction reported failure');
+      console.log(`compacted ${sessionId}: status=${result.status ?? 'success'} stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+    } finally {
+      compactClient.dispose();
+    }
+    return;
+  }
+
   if (cmd === 'rescue') {
     const sessionId = args[1];
     if (!sessionId) throw new Error('usage: rescue <sessionId> [--yes]');
@@ -382,6 +437,43 @@ async function main() {
     const out = flag('out') ?? '.devinpp/ledger.jsonl';
     const queuePath = flag('queue') ?? '.devinpp/queue.json';
     let cooldownHandled = false;
+    let latestUsage: ReturnType<typeof usageFrom> | null = null;
+    let compactInFlight = false;
+    let client: AcpClient;
+    const compactPath = compactStatePath(out);
+    const autoCompactFlag = !args.includes('--no-auto-compact');
+    const compactThreshold = Number(flag('compact-threshold') ?? 0.7);
+    if (!Number.isFinite(compactThreshold) || compactThreshold <= 0 || compactThreshold >= 1) throw new Error('--compact-threshold must be between 0 and 1');
+    const maybeAutoCompact = () => {
+      const contextGuardEnabled = middleware.active().some(([id]) => id === 'context-guard');
+      if (!autoCompactFlag || !contextGuardEnabled || compactInFlight) return;
+      const state = readCompactState(compactPath);
+      const decision = shouldAutoCompact(latestUsage, state, Date.now(), compactThreshold);
+      if (!decision.compact) return;
+      compactInFlight = true;
+      const fingerprint = decision.fingerprint ?? usageFingerprint(latestUsage);
+      writeCompactState(compactPath, { lastAttemptAt: new Date().toISOString(), lastFingerprint: fingerprint, lastResult: 'attempting' });
+      console.log(`context-guard: auto-compact at ${(decision.ratio * 100).toFixed(1)}% context using official /compact command`);
+      void (async () => {
+        try {
+          await applyPolicy(client, sessionId, {}, loadPolicy());
+          const promptInput = await middleware.beforePrompt({ sessionId, text: '/compact' }, 'context-guard');
+          const completion = waitForCompaction(client, sessionId);
+          const res = await client.prompt(sessionId, promptInput.text);
+          const result = await completion;
+          middleware.emitResponse(res, sessionId, 'context-guard');
+          if (compactionFailed(result)) throw new Error('official compaction reported failure');
+          writeCompactState(compactPath, { lastAttemptAt: new Date().toISOString(), lastFingerprint: fingerprint, lastResult: 'completed' });
+          console.log(`context-guard: compact completed: status=${result.status ?? 'success'} stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          writeCompactState(compactPath, { lastAttemptAt: new Date().toISOString(), lastFingerprint: fingerprint, lastResult: 'failed', lastError: message });
+          console.log(`context-guard: compact failed: ${message}`);
+        } finally {
+          compactInFlight = false;
+        }
+      })();
+    };
     const record = (message: any) => {
       const event = normalizeRpcLine(JSON.stringify(message));
       if (!event) return;
@@ -389,11 +481,13 @@ async function main() {
       middleware.emitEvent(event, sessionId, 'watch');
       if (event.type === 'usage') {
         const u = usageFrom(event);
+        latestUsage = u;
         console.log(`ctx ${u.used}/${u.size} · in ${u.inputTokens} · out ${u.outputTokens}`);
       }
       if (event.type === 'agent_stopped') {
         const st = stoppedStats(event);
         console.log(`stopped: ${st.cause} · ${st.modelLabel ?? 'unknown model'} · TTFT ${st.ttftMs}ms · TPS ${st.tokensPerSec}`);
+        maybeAutoCompact();
       }
       for (const alert of detectCooldown([event])) {
         console.log(`${alert.severity}	${alert.kind}	${alert.message}`);
@@ -417,7 +511,7 @@ async function main() {
         }
       }
     };
-    const client = await connectAuthed({
+    client = await connectAuthed({
       bin: flag('bin'),
       auth: flag('auth'),
       onMessage: record,
