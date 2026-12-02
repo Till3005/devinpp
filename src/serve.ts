@@ -17,12 +17,15 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
-import { notificationStatePath, notifyOnce } from './notify.ts';
+import { notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { probeBackoffAt, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
+import { checkForUpdate } from './update.ts';
+import { readLocalSessions } from './local-sessions.ts';
+import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -310,22 +313,7 @@ function localSessions(): any[] {
   try {
     const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
     if (!existsSync(dbPath)) return [];
-    const db = new DatabaseSync(dbPath, { readOnly: true });
-    const rows = db.prepare(
-      `SELECT s.id, s.title, s.model, s.created_at, s.last_activity_at, s.hidden,
-              (SELECT MAX(CAST(json_extract(m.metadata, '$.num_tokens_preceding') AS INTEGER)) FROM message_nodes m WHERE m.session_id = s.id) AS tokens,
-              (SELECT COUNT(DISTINCT json_extract(m2.chat_message, '$.message_id')) FROM message_nodes m2 WHERE m2.session_id = s.id AND json_extract(m2.metadata, '$.is_system_prefix') IS NOT 1) AS turns,
-              (SELECT MIN(m3.created_at) FROM message_nodes m3 WHERE m3.session_id = s.id) AS first_at,
-              (SELECT MAX(m4.created_at) FROM message_nodes m4 WHERE m4.session_id = s.id) AS last_node_at,
-              (SELECT json_extract(m5.chat_message, '$.role') FROM message_nodes m5 WHERE m5.session_id = s.id AND json_extract(m5.chat_message, '$.role') IN ('user', 'assistant') ORDER BY m5.created_at DESC, m5.node_id DESC LIMIT 1) AS last_role
-       FROM sessions s WHERE s.hidden = 0 ORDER BY s.last_activity_at DESC LIMIT 20`
-    ).all() as any[];
-    db.close();
-    return rows.map((r) => {
-      const spanSec = Math.max(1, (r.last_node_at ?? r.created_at) - (r.first_at ?? r.created_at));
-      const tokensPerMin = r.tokens && spanSec > 30 ? Math.round((r.tokens / spanSec) * 60) : null;
-      return { ...r, kind: 'local', tokensPerMin, durationSec: spanSec, unfinished: r.last_role === 'user' };
-    });
+    return readLocalSessions(dbPath);
   } catch {
     return [];
   }
@@ -437,7 +425,7 @@ async function scanNotifications() {
   const current = await state();
   for (const local of current.locals) {
     if (local.assessment?.status !== 'needs_rescue') continue;
-    notifyOnce(
+    await notifyOnce(
       `rescue:${local.id}:${local.assessment.label}`,
       'Devin++ 需要救援',
       `${local.id}：${local.assessment.label}。打开菜单栏或控制面处理。`,
@@ -446,7 +434,7 @@ async function scanNotifications() {
   }
   for (const risk of current.globalRisks) {
     const critical = risk.severity === 'critical';
-    notifyOnce(
+    await notifyOnce(
       `risk:${risk.kind}:${risk.message}`,
       critical ? 'Devin++ 成本告警' : 'Devin++ 成本风险',
       risk.message,
@@ -754,6 +742,42 @@ export function serve() {
         return json(res, loadFeatures());
       }
 
+      if (url.pathname === '/api/update') {
+        if (req.method === 'POST') return json(res, await checkForUpdate(repoRoot, true));
+        return json(res, await checkForUpdate(repoRoot));
+      }
+      if (url.pathname === '/api/notification-webhook') {
+        if (req.method === 'GET') {
+          const config = readWebhookConfig();
+          return json(res, { configured: Boolean(config.url), kind: config.kind ?? 'generic', redactedUrl: redactWebhookUrl(config.url) });
+        }
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          try {
+            const patch = JSON.parse(body || '{}');
+            if (patch.test === true) {
+              const result = await sendWebhookNotification('Devin++ webhook 测试', '如果你收到这条消息，通知通道已经连通。', { key: 'manual-test', kind: 'test' });
+              return json(res, result, result.sent ? 200 : 502);
+            }
+            const update: any = {};
+            if (typeof patch.url === 'string' && patch.url.trim()) {
+              const parsed = new URL(patch.url.trim());
+              if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('webhook URL must be http(s)');
+              update.url = patch.url.trim();
+            }
+            if (typeof patch.kind === 'string') {
+              if (!['generic', 'slack', 'wecom', 'dingtalk', 'feishu'].includes(patch.kind)) throw new Error('unsupported webhook kind');
+              update.kind = patch.kind;
+            }
+            if (patch.clear === true) update.url = '';
+            const saved = saveWebhookConfig(update);
+            return json(res, { ok: true, configured: Boolean(saved.url), kind: saved.kind ?? 'generic', redactedUrl: redactWebhookUrl(saved.url) });
+          } catch (e) {
+            return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+          }
+        }
+      }
       if (url.pathname === '/api/policy') {
         if (req.method === 'POST') {
           let body = '';
@@ -773,6 +797,30 @@ export function serve() {
         return json(res, loadPolicy());
       }
 
+      if (url.pathname === '/api/bookmarks') {
+        if (req.method === 'GET') {
+          const sessionId = url.searchParams.get('session');
+          const items = readBookmarks().filter((b) => !sessionId || b.sessionId === sessionId);
+          return json(res, { items });
+        }
+        if (req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          try {
+            const patch = JSON.parse(body || '{}');
+            const bookmark = addBookmark(String(patch.sessionId ?? ''), String(patch.note ?? ''), patch.messageId ? String(patch.messageId) : undefined);
+            return json(res, { ok: true, bookmark });
+          } catch (e) {
+            return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+          }
+        }
+        if (req.method === 'DELETE') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          return json(res, { ok: removeBookmark(String(patch.id ?? '')) });
+        }
+      }
       if (url.pathname === '/api/session/export') {
         const id = url.searchParams.get('session') ?? '';
         if (!id) return json(res, { error: 'missing session' }, 400);

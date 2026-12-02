@@ -17,6 +17,9 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
+import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
+import { createServer } from 'node:http';
 import { probeBackoffAt, runRateLimitProbe } from './probe.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 
@@ -289,6 +292,43 @@ test('middleware can be disabled persistently without deleting the module', asyn
   assert.equal(result.text, 'original');
 });
 
+
+test('bookmarks are durable and removable without touching sessions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-bookmarks-'));
+  const path = join(dir, 'bookmarks.json');
+  const bookmark = addBookmark('s1', '中断前完成 1-30', undefined, path);
+  assert.equal(readBookmarks(path).length, 1);
+  assert.equal(readBookmarks(path)[0].note, '中断前完成 1-30');
+  assert.equal(removeBookmark(bookmark.id, path), true);
+  assert.equal(readBookmarks(path).length, 0);
+});
+
+test('webhook posts platform-shaped text without exposing the secret URL', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-webhook-'));
+  const configPath = join(dir, 'config.json');
+  saveWebhookConfig({ kind: 'wecom' }, configPath);
+  const received: any[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      received.push(JSON.parse(body));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address() as any;
+  const url = `http://127.0.0.1:${address.port}/secret-token-path`;
+  saveWebhookConfig({ kind: 'wecom', url }, configPath);
+  const result = await sendWebhookNotification('成本告警', '周额度 80%', { key: 'test' }, configPath);
+  server.close();
+  assert.equal(result.sent, true);
+  assert.equal(received[0].msgtype, 'text');
+  assert.match(received[0].text.content, /成本告警/);
+  assert.equal(readWebhookConfig(configPath).kind, 'wecom');
+  assert.equal(redactWebhookUrl(url)?.includes('secret-token-path'), false);
+});
 
 test('rescue queue is idempotent for the same pending session prompt', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-'));

@@ -17,6 +17,77 @@ export function notifyUser(title: string, body: string, subtitle = '') {
   }
 }
 
+export interface WebhookConfig {
+  url?: string;
+  kind?: 'generic' | 'slack' | 'wecom' | 'dingtalk' | 'feishu';
+}
+
+const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
+
+function readConfig(path = configPath) {
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return {}; }
+}
+
+export function readWebhookConfig(path = configPath): WebhookConfig {
+  const raw = readConfig(path).webhook ?? {};
+  const kind = ['generic', 'slack', 'wecom', 'dingtalk', 'feishu'].includes(raw.kind) ? raw.kind : 'generic';
+  return { url: typeof raw.url === 'string' ? raw.url : undefined, kind };
+}
+
+export function saveWebhookConfig(patch: WebhookConfig, path = configPath) {
+  const config = readConfig(path);
+  const current = readWebhookConfig(path);
+  const next = { ...current, ...patch };
+  if (!next.url) delete next.url;
+  config.webhook = next;
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(config, null, 2));
+  renameSync(tmp, path);
+  return next;
+}
+
+export function redactWebhookUrl(url?: string) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.pathname && u.pathname !== '/' ? `${u.origin}/…` : u.origin;
+  } catch {
+    return 'configured';
+  }
+}
+
+function webhookPayload(kind: WebhookConfig['kind'], title: string, body: string, extra: Record<string, unknown>) {
+  const text = `${title}\n${body}`.slice(0, 1800);
+  if (kind === 'slack') return { text };
+  if (kind === 'wecom' || kind === 'dingtalk') return { msgtype: 'text', text: { content: text } };
+  if (kind === 'feishu') return { msg_type: 'text', content: { text } };
+  return { title, body, text, ...extra };
+}
+
+export async function sendWebhookNotification(title: string, body: string, extra: Record<string, unknown> = {}, path = configPath) {
+  const config = readWebhookConfig(path);
+  if (!config.url) return { sent: false, reason: 'not-configured' };
+  let url: URL;
+  try {
+    url = new URL(config.url);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('webhook must be http(s)');
+  } catch (e) {
+    return { sent: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(webhookPayload(config.kind, title, body, extra)),
+      signal: AbortSignal.timeout(5000),
+    });
+    return { sent: response.ok, status: response.status, reason: response.ok ? undefined : await response.text().then((t) => t.slice(0, 200)).catch(() => 'webhook failed') };
+  } catch (e) {
+    return { sent: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export function notificationStatePath() {
   return join(homedir(), '.config', 'devinpp', 'notifications.json');
 }
@@ -32,12 +103,14 @@ function writeNotificationState(state: Record<string, string>, path = notificati
   renameSync(tmp, path);
 }
 
-export function notifyOnce(key: string, title: string, body: string, repeatMs: number, path = notificationStatePath()) {
+export async function notifyOnce(key: string, title: string, body: string, repeatMs: number, path = notificationStatePath()) {
   const state = readNotificationState(path);
   const last = Date.parse(state[key] ?? '');
   const now = Date.now();
   if (Number.isFinite(last) && now - last < repeatMs) return false;
-  if (!notifyUser(title, body)) return false;
+  const local = notifyUser(title, body);
+  const webhook = await sendWebhookNotification(title, body, { key, kind: 'devinpp-notification' });
+  if (!local && !webhook.sent) return false;
   state[key] = new Date(now).toISOString();
   writeNotificationState(state, path);
   return true;

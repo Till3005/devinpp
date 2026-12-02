@@ -12,7 +12,8 @@
     "test": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl && node src/cli.ts rescue demo-session",
     "verify": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl",
     "release:check": "npm run verify && node src/cli.ts doctor",
-    "release": "npm run release:check && npm pack"
+    "release": "npm run release:check && npm pack",
+    "bench:local-index": "node scripts/benchmark-local-index.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",

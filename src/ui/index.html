@@ -904,6 +904,8 @@ async function renderDetail() {
   const evr = await fetch('/api/events?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({events: []}));
   const qr = await fetch('/api/queue').then(r => r.json()).catch(() => ({items: []}));
   const exr = await fetch('/api/exports').then(r => r.json()).catch(() => ({exports: []}));
+  const bmr = await fetch('/api/bookmarks?session=' + encodeURIComponent(selected)).then(r => r.json()).catch(() => ({items: []}));
+  const bookmarks = bmr.items || [];
   const backups = (exr.exports || []).filter((x) => x.sessionId === selected);
   const queueItems = (qr.items || []).filter((q) => q.sessionId === selected).slice().reverse();
   const pendingQueue = queueItems.find((q) => q.state === 'pending');
@@ -991,6 +993,15 @@ async function renderDetail() {
           ${queueItems.slice(0, 4).map((q) => `<div style="font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : 'var(--amber)'}">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${q.error ? ' · ' + esc(q.error) : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
         </div>
         <div style="color:var(--faint);font-size:10px;font-family:var(--mono);margin-top:8px;word-break:break-all">${esc(rescueCmd)}</div>
+        <h3 style="margin-top:14px">书签</h3>
+        <div class="side-note"><div><b>用途</b><span>给长 session 的关键结论/断点留本地锚点；不走模型，不消耗额度。</span></div></div>
+        <div style="margin-top:8px;display:flex;gap:6px;align-items:center">
+          <input id="bookmark-note" placeholder="例如：限流前已完成 1-30" style="flex:1;min-width:0;height:28px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:0 8px;font-size:12px;outline:none">
+          <button class="btn" onclick="addSessionBookmark()">保存</button>
+        </div>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px">
+          ${bookmarks.slice().reverse().slice(0, 5).map((b) => `<div style="display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis" title="${esc(b.note)}">${esc(b.note)}</span><span style="font-family:var(--mono);font-size:9px;color:var(--faint)">${esc((b.createdAt || '').slice(5, 16).replace('T', ' '))}</span><button class="btn" style="height:20px;padding:0 5px;font-size:9px" onclick="removeSessionBookmark('${esc(b.id)}')">删</button></div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无书签</div>'}
+        </div>
         <h3 style="margin-top:14px">备份恢复清单</h3>
         <div class="side-note">
           <div><b>用途</b><span>删除前/手动备份，可审计、导出和人工重建。</span></div>
@@ -1097,6 +1108,21 @@ window.steerSession = async () => {
   }
   setTimeout(renderDetail, 800);
 };
+window.addSessionBookmark = async () => {
+  const input = document.getElementById('bookmark-note');
+  const note = (input?.value || '').trim();
+  if (!note) return;
+  const r = await fetch('/api/bookmarks', { method: 'POST', body: JSON.stringify({ sessionId: selected, note }) });
+  if (!r.ok) return showToast('书签保存失败');
+  if (input) input.value = '';
+  showToast('书签已保存');
+  renderDetail();
+};
+window.removeSessionBookmark = async (id) => {
+  await fetch('/api/bookmarks', { method: 'DELETE', body: JSON.stringify({ id }) });
+  renderDetail();
+};
+
 window.backupSession = async () => {
   const r = await fetch('/api/session/export?session=' + encodeURIComponent(selected), { method: 'POST' });
   const body = await r.json().catch(() => ({}));
@@ -1576,6 +1602,8 @@ async function renderProofs() {
 async function renderSettings() {
   const p = await fetch('/api/policy').then((r) => r.json()).catch(() => null);
   const mw = await fetch('/api/middleware').then((r) => r.json()).catch(() => null);
+  const hook = await fetch('/api/notification-webhook').then((r) => r.json()).catch(() => null);
+  const upd = await fetch('/api/update').then((r) => r.json()).catch(() => null);
   if (!p) { $('#content').innerHTML = '<div class="empty">daemon 断开</div>'; return; }
   const features = state?.features || {};
   const sw = (on, onclick, label) => `<button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" onclick="${onclick}"><i></i></button>`;
@@ -1610,6 +1638,7 @@ async function renderSettings() {
       <div class="mw-desc">${m.error ? `<span class="err">${esc(m.error)}</span>` : esc(mwText[m.id] || m.description || m.path || '没有说明')}</div>
       <div class="setting-control">${sw(m.enabled, `toggleMiddleware('${esc(m.id)}',${!m.enabled})`, m.id)}</div>
     </div>`).join('') || '<div class="mw-row"><div class="mw-desc">middleware API 不可用</div></div>';
+  const hookKind = hook?.kind || 'generic';
   $('#content').innerHTML = `
     <div class="settings-box">
       <div class="settings-hero"><h2>设置</h2><p>先决定 Devin++ 能帮你挡多少风险；每个开关旁边都写了它会影响什么。</p></div>
@@ -1639,13 +1668,54 @@ async function renderSettings() {
           ${featureRows}
         </section>
         <section class="setting-section">
+          <header><b>版本</b><span>不打开发布流程，只检查远端 tag 是否领先；私有仓库也能工作。</span></header>
+          <div class="setting-row">
+            <div class="setting-copy"><b>当前版本</b><span>${esc(upd?.current || '未知')} · ${upd?.latest ? `最新 tag ${esc(upd.latest)}` : esc(upd?.status || '尚未检查')}</span></div>
+            <div class="setting-control"><button class="btn" onclick="refreshUpdate()">检查更新</button></div>
+          </div>
+          <div class="setting-note">${upd?.updateAvailable ? '远端有更新；先在仓库确认变更，再拉取升级。' : upd?.status === 'ok' ? '当前没有更高版本 tag。' : esc(upd?.error || '检查结果未知；不会自动升级。')}</div>
+        </section>
+        <section class="setting-section">
+          <header><b>外部通知</b><span>macOS 通知之外的通用 webhook。URL 只保存在本机配置，不会进仓库；支持 Slack、企业微信、钉钉、飞书或通用 JSON。</span></header>
+          <div class="setting-row">
+            <div class="setting-copy"><b>Webhook</b><span>${hook?.configured ? `已配置 ${esc(hook.redactedUrl || '')}` : '未配置；只使用 macOS 通知。'}</span></div>
+            <div class="setting-control"><select id="webhook-kind" class="settings-input"><option value="generic">通用 JSON</option><option value="slack">Slack</option><option value="wecom">企业微信</option><option value="dingtalk">钉钉</option><option value="feishu">飞书</option></select></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-copy"><b>Webhook URL</b><span>粘贴完整 URL；已有配置时留空表示不替换。测试会真实发送一条消息。</span></div>
+            <div class="setting-control"><input id="webhook-url" type="password" class="settings-input" placeholder="https://..."><button class="btn" onclick="saveWebhook()">保存</button><button class="btn" onclick="testWebhook()">测试</button></div>
+          </div>
+          <div class="setting-note">当前格式：${esc(hook?.kind || 'generic')}。Webhook 失败不会阻断本地救援或成本控制。</div>
+        </section>
+        <section class="setting-section">
           <header><b>自动防护 middleware</b><span>钩子会观察事件、prompt、响应和动作。内建 cost-guard 控制成本；context-guard 在上下文约 70% 时主动压缩，并防止低上下文导致仓促收尾。</span></header>
           <div class="mw-list">${mwRows}</div>
           <div class="setting-note">用户 middleware 目录：<span style="font-family:var(--mono)">${esc(mw?.directory || '~/.config/devinpp/middleware')}</span>。</div>
         </section>
       </div>
     </div>`;
+  const kindSelect = document.getElementById('webhook-kind');
+  if (kindSelect) kindSelect.value = hookKind;
 }
+
+window.refreshUpdate = async () => {
+  const r = await fetch('/api/update', { method: 'POST' }).then((x) => x.json()).catch(() => null);
+  showToast(r?.updateAvailable ? `发现新版本 ${r.latest}` : r?.status === 'ok' ? '已是最新 tag' : '更新检查失败');
+  renderSettings();
+};
+
+window.saveWebhook = async () => {
+  const url = document.getElementById('webhook-url')?.value.trim();
+  const kind = document.getElementById('webhook-kind')?.value || 'generic';
+  const r = await fetch('/api/notification-webhook', { method: 'POST', body: JSON.stringify({ url, kind }) }).then((x) => x.json()).catch(() => null);
+  if (r?.error) return showToast('webhook 保存失败');
+  showToast('webhook 已保存');
+  renderSettings();
+};
+window.testWebhook = async () => {
+  const r = await fetch('/api/notification-webhook', { method: 'POST', body: JSON.stringify({ test: true }) }).then(async (x) => ({ status: x.status, body: await x.json().catch(() => ({})) })).catch(() => null);
+  showToast(r?.body?.sent ? '测试消息已发送' : 'webhook 测试失败');
+};
 
 window.setPolicy = async (patch) => {
   await fetch('/api/policy', { method: 'POST', body: JSON.stringify(patch) });
