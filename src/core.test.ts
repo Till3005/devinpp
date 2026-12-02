@@ -462,6 +462,13 @@ test('lifecycle notification candidates cover active rate-limit waits and only f
 
 
 
+test('cooldown detection does not treat arbitrary numeric request ids as rate-limit evidence', () => {
+  const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { id: 429, message: 'ordinary request finished' } }]);
+  assert.equal(alerts.length, 0);
+  const real = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { error: { code: 429, message: 'model_cooldown free model rate limit' } } }]);
+  assert.equal(real.length, 1);
+});
+
 test('probe prompt deadline bounds a hung probe and releases its lock', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-hung-'));
   const priorHang = process.env.DEVINPP_FAKE_HANG_PROMPT;
