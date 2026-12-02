@@ -377,6 +377,11 @@ async function main() {
       process.stderr.write(launcher.stderr);
       if (launcher.status !== 0) throw new Error('launcher setup failed');
     }
+    const cliScript = new URL('../scripts/install-devinpp-cli.sh', import.meta.url).pathname;
+    const cli = spawnSync('sh', [cliScript], { encoding: 'utf8' });
+    process.stdout.write(cli.stdout);
+    process.stderr.write(cli.stderr);
+    if (cli.status !== 0) throw new Error('devinpp CLI shim setup failed');
     console.log('setup complete; run `devinpp doctor` for verification');
     return;
   }

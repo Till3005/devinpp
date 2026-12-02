@@ -79,7 +79,7 @@ node src/cli.ts queue list
 node src/cli.ts plugins list
 ```
 
-安装后也可以把仓库里的 `src/cli.ts` -link 或 alias 成 `devinpp`。
+`setup` 会把 `devinpp` shim 安装到第一个可写的 PATH bin 目录（本机通常是 `/opt/homebrew/bin/devinpp`），之后可直接运行 `devinpp doctor`。
 
 ## 安全与诚实边界
 
