@@ -206,6 +206,15 @@
   .lane-empty { color: var(--faint); font-size: 12px; padding: 18px 6px; text-align: center; }
 
 
+
+  .toast {
+    position:fixed;right:18px;bottom:18px;z-index:30;max-width:360px;padding:9px 12px;border-radius:8px;
+    background:rgba(37,37,37,.96);border:1px solid var(--line-strong);box-shadow:var(--shadow-overlay);
+    color:var(--text);font-size:12px;line-height:18px;opacity:0;transform:translateY(6px);pointer-events:none;
+    transition:opacity .16s ease,transform .16s ease;
+  }
+  .toast.show { opacity:1;transform:translateY(0); }
+
   .plugin-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;max-width:980px; }
   .plugin-card {
     position:relative;display:flex;flex-direction:column;min-height:188px;padding:14px;border-radius:10px;
@@ -1053,12 +1062,29 @@ async function renderPlugins() {
     </div>`;
 }
 
+
+window.showToast = (text) => {
+  let el = $('.toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(window.__devinppToastTimer);
+  window.__devinppToastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+};
+
 window.pluginAction = async (id, action) => {
   const verb = action === 'remove' ? '移除' : '安装';
   if (!confirm(`${verb} ${id} 会调用官方 devin plugins ${action}。高风险/高 fanout 插件可能增加模型消耗。确认继续？`)) return;
   const r = await fetch('/api/plugins', { method: 'POST', body: JSON.stringify({ id, action }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert(`${verb}失败：` + (body.stderr || body.error || r.status));
+  else showToast(`${id} ${action === 'remove' ? '已移除' : '已安装'}`);
   renderPlugins();
 };
 
