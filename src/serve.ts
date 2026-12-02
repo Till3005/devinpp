@@ -633,12 +633,14 @@ function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
   const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
+  const probeSessionId = readProbeState(ledgerDir).sessionId;
   for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
     const events = existsSync(path) ? readEvents(path) : [];
-    sessions.push({ id, ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
+    const internal = id === probeSessionId;
+    sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
   }
-  return { sessions, days: mergeDailyUsage(sessions), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
+  return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);

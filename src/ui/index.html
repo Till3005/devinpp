@@ -1430,7 +1430,9 @@ async function renderUsage() {
   const cloudActions = await fetch('/api/cloud-actions').then((r) => r.json()).catch(() => null);
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开<div>刷新页面或重启 daemon 后重试</div></div>'; return; }
 
-  const sessions = d.sessions || [];
+  const allSessions = d.sessions || [];
+  const internalSessions = allSessions.filter((s) => s.internal);
+  const sessions = allSessions.filter((s) => !s.internal);
   const totalInput = sessions.reduce((n, s) => n + (s.input || 0), 0);
   const totalOutput = sessions.reduce((n, s) => n + (s.output || 0), 0);
   const totalCache = sessions.reduce((n, s) => n + (s.cache || 0), 0);
@@ -1491,11 +1493,11 @@ async function renderUsage() {
 
   const metric = (label, value, sub, pct, tone) => metricCardHtml({ label, value, sub, pct, tone });
 
-  const localRows = sessions.map((s) => {
+  const localRows = [...sessions, ...internalSessions].map((s) => {
     const cacheHit = s.input > 0 ? Math.round((s.cache / s.input) * 100) + '%' : '–';
     const coverage = s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整';
     return `<tr>
-      <td><span style="font-family:var(--mono)">${esc(s.id)}</span><div class="note">${esc(s.model || '未知模型')}</div></td>
+      <td><span style="font-family:var(--mono)">${esc(s.id)}</span>${s.internal ? ' <span class="session-chip subtle"><small>内部</small>probe</span>' : ''}<div class="note">${esc(s.model || '未知模型')}</div></td>
       <td>${s.turns}</td>
       <td>${fmt(s.input)}</td>
       <td>${fmt(s.output)}</td>
