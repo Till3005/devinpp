@@ -803,6 +803,7 @@
 let state = null, selected = null;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
+const fmtDecimal = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : Number(n).toFixed(2).replace(/\.00$/, '');
 const metricCardHtml = ({ label, value, sub = '', pct = null, tone = null, className = '' }) => `<div class="metric-card ${className}">
   <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
   <div class="metric-value">${esc(value)}</div>
@@ -1530,7 +1531,7 @@ async function renderUsage() {
     return `<tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td><td>${control}${failed ? `<div style="color:var(--red);font-size:10px;max-width:180px;white-space:normal">${esc(action.error || '执行失败')}</div>` : ''}</td></tr>`;
   }).join('');
 
-  const quotaRows = (d?.quotaHistory || []).slice(-8).reverse().map((q) => `<tr><td>${esc((q.at || '').slice(5, 16).replace('T', ' '))}</td><td>${q.quota?.weekly_percentage ?? '–'}%</td><td>${q.quota?.daily_percentage ?? '–'}%</td><td>${q.quota?.overage_balance ?? '–'}</td></tr>`).join('');
+  const quotaRows = (d?.quotaHistory || []).slice(-8).reverse().map((q) => `<tr><td>${esc((q.at || '').slice(5, 16).replace('T', ' '))}</td><td>${q.quota?.weekly_percentage ?? '–'}%</td><td>${q.quota?.daily_percentage ?? '–'}%</td><td>${fmtDecimal(q.quota?.overage_balance)}</td></tr>`).join('');
   const dayEntries = Object.entries(d.days || {});
   const maxInput = Math.max(1, ...dayEntries.map(([, row]) => row.input || 0));
   const dayRows = dayEntries.map(([day, row]) => `
@@ -1547,7 +1548,7 @@ async function renderUsage() {
         <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p>
       </div>
       <div class="metric-grid">
-        <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支 ${quota.overage_balance ?? '未知'}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? '官方 quota API 被动同步' : '打开带注入的 Desktop 后显示'}</div></div></div></div>
+        <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
         ${metric('可见云 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 含子会话`, null, null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}

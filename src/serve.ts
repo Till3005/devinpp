@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync, statSync, renameSync } from 'node:fs';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,17 @@ const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
-let cloudSnapshot: any = null;
+function cloudSnapshotPath() { return join(ledgerDir, 'cloud-snapshot.json'); }
+function readCloudSnapshot() {
+  try { return JSON.parse(readFileSync(cloudSnapshotPath(), 'utf8')); } catch { return null; }
+}
+function writeCloudSnapshot(snapshot: any) {
+  const path = cloudSnapshotPath();
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(snapshot));
+  renameSync(tmp, path);
+}
+let cloudSnapshot: any = readCloudSnapshot();
 let activeInjector: CdpInjector | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
@@ -668,6 +678,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           cloudSnapshot = { quota: patch.quota ?? null, sessions: Array.isArray(patch.sessions) ? patch.sessions : [], automations: Array.isArray(patch.automations) ? patch.automations : [], at: patch.at ?? new Date().toISOString() };
+          writeCloudSnapshot(cloudSnapshot);
           recordQuotaSnapshot(cloudSnapshot);
           publishSse('change', { kind: 'cloud' });
           return json(res, { ok: true });
