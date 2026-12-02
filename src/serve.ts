@@ -17,7 +17,7 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
-import { notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
+import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
@@ -462,6 +462,10 @@ async function scanNotifications() {
       6 * 60 * 60 * 1000,
     );
   }
+  for (const candidate of lifecycleNotificationCandidates(current.queue ?? [], current.probe)) {
+    await notifyOnce(candidate.key, candidate.title, candidate.body, candidate.repeatMs, notificationStatePath());
+  }
+
   for (const risk of current.globalRisks) {
     const critical = risk.severity === 'critical';
     await notifyOnce(

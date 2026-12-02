@@ -88,6 +88,45 @@ export async function sendWebhookNotification(title: string, body: string, extra
   }
 }
 
+
+export function lifecycleNotificationCandidates(queueItems: any[], probe: any, nowMs = Date.now()) {
+  const out: { key: string; title: string; body: string; repeatMs: number }[] = [];
+  const pending = queueItems.filter((q) => q.state === 'pending');
+  if (probe?.state === 'limited' && probe?.freshness !== 'stale' && pending.length) {
+    const when = probe.resetAt ?? probe.nextProbeAt ?? '未知时间';
+    out.push({
+      key: `probe-limited:${when}`,
+      title: 'Devin++ 限流等待',
+      body: `${pending.length} 个续跑排队；预计 ${when} 后先探测再恢复。`,
+      repeatMs: 30 * 60_000,
+    });
+  }
+  for (const item of queueItems) {
+    const at = Date.parse(item.sentAt ?? '');
+    const recent = Number.isFinite(at) && nowMs - at < 10 * 60_000;
+    if (item.state === 'sent' && recent) {
+      out.push({
+        key: `queue-sent:${item.id}:${item.sentAt}`,
+        title: 'Devin++ 已恢复会话',
+        body: `${item.sessionId} 恢复回合完成：${item.proof?.stopReason ?? 'unknown'}，output ${item.proof?.outputTokens ?? '?'} tokens。`,
+        repeatMs: 24 * 3600_000,
+      });
+    }
+    if (item.state === 'failed') {
+      const failedAt = Date.parse(item.sentAt ?? item.createdAt ?? '');
+      if (Number.isFinite(failedAt) && nowMs - failedAt < 10 * 60_000) {
+        out.push({
+          key: `queue-failed:${item.id}:${item.error ?? ''}`,
+          title: 'Devin++ 续跑失败',
+          body: `${item.sessionId}：${String(item.error ?? 'unknown error').slice(0, 220)}`,
+          repeatMs: 24 * 3600_000,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 export function notificationStatePath() {
   return join(homedir(), '.config', 'devinpp', 'notifications.json');
 }

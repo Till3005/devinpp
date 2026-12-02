@@ -18,7 +18,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
-import { readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
+import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
 import { probeBackoffAt, probeFreshness, runRateLimitProbe, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
@@ -443,6 +443,19 @@ test('probe does not count a cancelled or empty prompt as available', async () =
 });
 
 
+
+
+test('lifecycle notification candidates cover active rate-limit waits and only fresh queue outcomes', () => {
+  const now = Date.parse('2026-12-02T22:00:00Z');
+  const candidates = lifecycleNotificationCandidates([
+    { id: 'pending-1', sessionId: 's1', state: 'pending', createdAt: '2026-12-02T21:59:00Z' },
+    { id: 'sent-1', sessionId: 's1', state: 'sent', sentAt: '2026-12-02T21:59:30Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
+    { id: 'old-sent', sessionId: 's2', state: 'sent', sentAt: '2026-12-02T20:00:00Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
+  ], { state: 'limited', resetAt: '2026-12-02T22:05:00Z' }, now);
+  assert.equal(candidates.filter((c) => c.key.startsWith('probe-limited:')).length, 1);
+  assert.equal(candidates.filter((c) => c.key.startsWith('queue-sent:sent-1:')).length, 1);
+  assert.equal(candidates.some((c) => c.key.includes('old-sent')), false);
+});
 
 test('probe rotates its internal session after twenty probes to bound context growth', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-rotate-'));
