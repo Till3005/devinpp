@@ -7,6 +7,7 @@ export interface Features {
   rescueQueue: boolean;
   pluginManager: boolean;
   extensionHost: boolean;
+  notifications: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -14,6 +15,7 @@ export const DEFAULT_FEATURES: Features = {
   rescueQueue: true,
   pluginManager: true,
   extensionHost: true,
+  notifications: true,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');

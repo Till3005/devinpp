@@ -937,7 +937,7 @@ async function renderSettings() {
       </div>
       <h3 style="margin-top:18px">功能开关</h3>
       <div class="mode-row">
-        ${['hud', 'rescueQueue', 'pluginManager', 'extensionHost'].map((k) => `<button class="mode-btn ${state.features?.[k] !== false ? 'on' : ''}" onclick="setFeature('${k}',${state.features?.[k] === false})">${k}</button>`).join('')}
+        ${['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications'].map((k) => `<button class="mode-btn ${state.features?.[k] !== false ? 'on' : ''}" onclick="setFeature('${k}',${state.features?.[k] === false})">${k}</button>`).join('')}
       </div>
       <div class="policy-note">hud 关闭后注入器会在下一次 tick 移除 Desktop HUD；rescueQueue 关闭后详情页不再允许排队；pluginManager 关闭后插件页只读禁用。配置持久化在 ~/.config/devinpp/config.json。</div>
       <h3 style="margin-top:18px">拓展宿主 Middleware</h3>

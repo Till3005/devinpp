@@ -14,6 +14,7 @@ import { loadFeatures, saveFeatures } from './features.ts';
 import { assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { MiddlewareHost } from './middleware.ts';
+import { notifyOnce } from './notify.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -309,6 +310,30 @@ async function state() {
   return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures() };
 }
 
+
+async function scanNotifications() {
+  if (!loadFeatures().notifications) return;
+  const current = await state();
+  for (const local of current.locals) {
+    if (local.assessment?.status !== 'needs_rescue') continue;
+    notifyOnce(
+      `rescue:${local.id}:${local.assessment.label}`,
+      'Devin++ 需要救援',
+      `${local.id}：${local.assessment.label}。打开菜单栏或控制面处理。`,
+      6 * 60 * 60 * 1000,
+    );
+  }
+  for (const risk of current.globalRisks) {
+    const critical = risk.severity === 'critical';
+    notifyOnce(
+      `risk:${risk.kind}:${risk.message}`,
+      critical ? 'Devin++ 成本告警' : 'Devin++ 成本风险',
+      risk.message,
+      critical ? 2 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,
+    );
+  }
+}
+
 function json(res: ServerResponse, data: any, status = 200) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' });
   res.end(JSON.stringify(data));
@@ -451,7 +476,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -637,6 +662,16 @@ export function serve() {
   });
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), () => state());
   injector.start();
+  const notifyScanMs = Math.max(1_000, Number(process.env.DEVINPP_NOTIFY_SCAN_MS ?? 15_000));
+  let notificationScanning = false;
+  const notificationScanner = setInterval(() => {
+    if (notificationScanning) return;
+    notificationScanning = true;
+    void scanNotifications()
+      .catch((e) => console.error(`notification scan failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => { notificationScanning = false; });
+  }, notifyScanMs);
+  notificationScanner.unref();
   const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
   const rescueScheduler = setInterval(() => {
     const queuePath = join(ledgerDir, 'queue.json');
