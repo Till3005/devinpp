@@ -425,7 +425,10 @@ async function state() {
       evidence: uncappedAutomations,
     });
   }
-  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), injectorState: activeInjector?.state ?? 'detached' };
+  const queuePath = join(ledgerDir, 'queue.json');
+  const queue = readQueue(queuePath);
+  const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
+  return { sessions, locals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: readProbeState(ledgerDir), queue, dispatching, injectorState: activeInjector?.state ?? 'detached' };
 }
 
 

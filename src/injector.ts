@@ -280,8 +280,29 @@ export const HUD_PAYLOAD = `
     strip.style.width = Math.max(240, Math.round(window.innerWidth - sidebarRight)) + 'px';
     const localsNow = (state && state.locals) || [];
     const ledgersNow = (state && state.sessions) || [];
+    const queueNow = (state && state.queue) || [];
+    const dispatchingNow = (state && state.dispatching) || [];
     const ledgerMap = {};
     for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
+    function rescueInfo(id) {
+      const items = queueNow.filter((q) => q && q.sessionId === id);
+      if (!items.length) return null;
+      const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
+      const running = dispatchingNow.indexOf(id) >= 0;
+      if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。优先级 P' + ((pending && pending.priority) || 50) };
+      if (pending) {
+        const dueMs = Date.parse(pending.dueAt || '');
+        const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
+        const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
+        return { kind: 'pending', label: waitingProbe ? '续跑排队 ' + due : '待探测续跑', color: '#d9a13c', title: '恢复 prompt 已在持久队列；发送前会先探针确认限流解除。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
+      }
+      const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
+      if (!terminal) return null;
+      const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
+      if (!Number.isFinite(atMs) || Date.now() - atMs > 120000) return null;
+      if (terminal.state === 'failed') return { kind: 'failed', label: '续跑失败', color: '#f53b3a', title: terminal.error || '恢复回合失败' };
+      return { kind: 'sent', label: '恢复回合完成', color: null, title: 'Devin++ 的恢复回合已完成；后续输出会直接出现在这个 session 里。' };
+    }
     const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
@@ -332,6 +353,8 @@ export const HUD_PAYLOAD = `
       if (live.usage && live.usage.input > 0) perf.push('cache ' + Math.round((live.usage.cache / live.usage.input) * 100) + '%');
       const dotColor = a.status === 'needs_rescue' ? '#d9a13c' : a.status === 'at_risk' ? '#d9a13c' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
       strip.appendChild(stripChip((a.label || '空闲') + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
+      const primeRescue = rescueInfo(prime.id);
+      if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
       const port = state && state.port || 3426;
       if (!prime.watching) {
@@ -366,7 +389,7 @@ export const HUD_PAYLOAD = `
     }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
-      const probeText = probe.state === 'limited' ? 'probe limited' : probe.state === 'available' ? 'probe ok' : 'probe error';
+      const probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '限流已解除' : '探针异常';
       const probeColor = probe.state === 'limited' ? '#d9a13c' : probe.state === 'error' ? '#d9a13c' : null;
       strip.appendChild(stripChip(probeText, probeColor, probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')));
     }
@@ -512,8 +535,16 @@ export const HUD_PAYLOAD = `
         lname.textContent = short(l.title || l.id, 20);
         const lmeta = document.createElement('span');
         lmeta.style.cssText = 'flex-shrink:0;font-size:11px;color:rgba(255,255,255,0.45);';
+        const rescue = rescueInfo(l.id);
         lmeta.textContent = assessment.label || (l.tokens ? fmtNum(l.tokens) + ' 峰值前文' : '—');
         lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
+        if (rescue) {
+          const rbadge = document.createElement('span');
+          rbadge.textContent = rescue.label;
+          rbadge.title = rescue.title;
+          rbadge.style.cssText = 'flex-shrink:0;border-radius:999px;padding:1px 5px;font-size:9px;line-height:14px;color:' + (rescue.color || 'rgba(255,255,255,0.52)') + ';background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.06);';
+          lrow.appendChild(rbadge);
+        }
         const prio = document.createElement('button');
         prio.type = 'button';
         const currentPriority = Number(l.priority ?? 50);
@@ -611,11 +642,12 @@ export const HUD_PAYLOAD = `
           const isFree = /swe-2/i.test(l.model || '');
           kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
+          if (rescue) kv('自动续跑', rescue.label, rescue.color, rescue.title);
           if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
             const steer = document.createElement('div');
             steer.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
             const input = document.createElement('input');
-            input.placeholder = '转向/补充指令（活动回合下一歩读取）';
+            input.placeholder = '转向/补充指令（活动回合下一步读取）';
             input.style.cssText = 'flex:1;min-width:0;height:26px;box-sizing:border-box;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;color:rgba(255,255,255,0.9);font-size:12px;padding:0 8px;outline:none;';
             const send = document.createElement('button');
             send.type = 'button';
