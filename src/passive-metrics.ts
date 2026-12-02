@@ -15,6 +15,7 @@ export interface PassiveMetrics {
   postCompactionTokens: number | null;
   reclaimedTokens: number | null;
   postCompactionCompleteTurns: number;
+  postCompactionOutputTokens: number;
   maxContextTokens: number | null;
   assistantTurns: number;
   inputTokens: number;
@@ -94,6 +95,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
     postCompactionTokens,
     reclaimedTokens: preCompactionTokens != null && postCompactionTokens != null ? Math.max(0, preCompactionTokens - postCompactionTokens) : null,
     postCompactionCompleteTurns: postCompactionAssistants.filter((m) => !m.finishReason || m.finishReason === 'stop').length,
+    postCompactionOutputTokens: postCompactionAssistants.filter((m) => !m.finishReason || m.finishReason === 'stop').reduce((n, m) => n + (numberOrNull(m.metrics?.output_tokens) ?? 0), 0),
     maxContextTokens: contextValues.length ? Math.max(...contextValues) : null,
     assistantTurns: operationalAssistants.length,
     inputTokens,

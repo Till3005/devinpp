@@ -465,6 +465,7 @@ function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, pas
     usage.context.reclaimedPct = passive.preCompactionTokens ? (passive.reclaimedTokens / passive.preCompactionTokens) * 100 : null;
   }
   usage.context.postCompactionCompleteTurns = Math.max(usage.context.postCompactionCompleteTurns, passive.postCompactionCompleteTurns);
+  usage.context.postCompactionOutputTokens = Math.max(usage.context.postCompactionOutputTokens, passive.postCompactionOutputTokens);
   return usage;
 }
 

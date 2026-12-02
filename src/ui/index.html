@@ -988,7 +988,7 @@ async function renderUsage() {
       : ctx.compactionFailed && !ctx.compactionCompleted
         ? '压缩失败'
         : (ctx.postCompactionCompleteTurns ?? 0) > 0
-          ? '压缩后继续完成'
+          ? `压缩后继续完成${ctx.postCompactionOutputTokens >= 100 ? ' · 非琐碎' : ''}`
           : ctx.compactionCompleted
             ? '已压缩，待后续验证'
             : '压缩未完成';
@@ -999,7 +999,7 @@ async function renderUsage() {
       <td>${pctText(ctx.maxCtxPct)}<div class="note">${ctx.maxCtxUsed ? fmt(ctx.maxCtxUsed) + ' tok' : ''}</div></td>
       <td>${pctText(ctx.latestCtxPct)}<div class="note">${ctx.latestCtxUsed ? fmt(ctx.latestCtxUsed) + ' tok' : ''}</div></td>
       <td>${reclaimed}</td>
-      <td>${ctx.postCompactionCompleteTurns ?? 0}</td>
+      <td>${ctx.postCompactionCompleteTurns ?? 0}${ctx.postCompactionOutputTokens ? `<div class="note">${fmt(ctx.postCompactionOutputTokens)} out</div>` : ''}</td>
       <td>${ctx.cooldownEvents ?? 0}</td>
       <td>${verdict}</td>
     </tr>`;

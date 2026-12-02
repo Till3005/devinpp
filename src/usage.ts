@@ -17,6 +17,7 @@ export interface ContextHealth {
   reclaimedTokens: number | null;
   reclaimedPct: number | null;
   postCompactionCompleteTurns: number;
+  postCompactionOutputTokens: number;
   cooldownEvents: number;
 }
 
@@ -127,6 +128,7 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     reclaimedTokens: reclaimedSamples ? reclaimedTotal : null,
     reclaimedPct: reclaimedBeforeTotal > 0 ? (reclaimedTotal / reclaimedBeforeTotal) * 100 : null,
     postCompactionCompleteTurns: lastCompletedCompactionAt ? stops.filter((s) => s.at > lastCompletedCompactionAt && s.cause === 'complete').length : 0,
+    postCompactionOutputTokens: lastCompletedCompactionAt ? stops.filter((s) => s.at > lastCompletedCompactionAt && s.cause === 'complete').reduce((n, s) => n + Number(s.outputTokens ?? 0), 0) : 0,
     cooldownEvents,
   };
   const tpsStops = stops.filter((s) => Number(s.tokensPerSec) > 0);
