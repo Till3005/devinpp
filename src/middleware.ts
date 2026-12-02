@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { judgeModel, loadPolicy } from './policy.ts';
+import { loadFeatures } from './features.ts';
 import { CONTEXT_PRESSURE_INSTRUCTION } from './context-guard.ts';
 
 export const DEVINPLUS_API_VERSION = 1;
@@ -29,6 +30,7 @@ export interface MiddlewareHooks {
   onEvent?: (event: unknown, context: MiddlewareContext) => unknown;
   onPrompt?: (input: PromptInput, context: MiddlewareContext) => HookResult | void | Promise<HookResult | void>;
   onResponse?: (response: unknown, context: MiddlewareContext) => unknown;
+  onTick?: (context: MiddlewareContext) => unknown;
   onAction?: (action: { type: string; sessionId?: string; data?: unknown }, context: MiddlewareContext) => HookResult | void | Promise<HookResult | void>;
   ui?: UiContribution | (() => UiContribution);
 }
@@ -178,6 +180,7 @@ export class MiddlewareHost {
   }
 
   active() {
+    if (!loadFeatures().extensionHost) return [];
     const enabled = enabledMap(this.#configPath);
     return [...this.#hooks.entries()].filter(([id]) => enabled[id] ?? true);
   }
@@ -203,6 +206,18 @@ export class MiddlewareHost {
     for (const [id, hooks] of this.active()) {
       const result = await hooks.onAction?.(action, ctx);
       if (result?.block) throw new Error(`middleware ${id} blocked ${action.type}: ${result.block}`);
+    }
+  }
+
+
+  async tick(source = 'daemon') {
+    const ctx = this.context(undefined, source);
+    for (const [id, hooks] of this.active()) {
+      try {
+        await hooks.onTick?.(ctx);
+      } catch (e) {
+        console.error(`[middleware:${id}] tick failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
 

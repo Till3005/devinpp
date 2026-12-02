@@ -282,6 +282,17 @@ test('middleware host blocks dangerous actions when a hook returns block', async
   await assert.rejects(host.beforeAction({ type: 'session/delete', sessionId: 's' }, 'test'), /protected/);
 });
 
+test('middleware tick is controlled and isolated per module', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-tick-'));
+  writeFileSync(join(dir, 'tick.mjs'), 'export default { onTick() { globalThis.__devinppTickTest = (globalThis.__devinppTickTest || 0) + 1; } };\n');
+  writeFileSync(join(dir, 'bad.mjs'), 'export default { onTick() { throw new Error("boom"); } };\n');
+  const host = new MiddlewareHost(dir, join(dir, 'config.json'));
+  await host.load();
+  const before = (globalThis as any).__devinppTickTest || 0;
+  await host.tick('test');
+  assert.equal(((globalThis as any).__devinppTickTest || 0) - before, 1);
+});
+
 test('middleware can be disabled persistently without deleting the module', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-'));
   writeFileSync(join(dir, 'rewrite.mjs'), 'export default { onPrompt(input) { return { text: "rewritten" }; } };\n');

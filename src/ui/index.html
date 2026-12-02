@@ -1614,6 +1614,7 @@ async function renderSettings() {
     ['autoWatch', '自动接管观察', 'daemon 自动给需要救援或可能在跑的免费模型 session 启动 watcher；不发送 prompt，只负责观测和排队。'],
     ['autoResume', '自动续跑排队', '发现未完成回合后自动写入恢复队列；发送前仍会经过限流探针和 cost-guard。把 session 优先级设为 P0 可单独暂停。'],
     ['autoApproveSafeTools', '无人值守安全工具批准', '自动续跑需要能继续写文件和跑常规开发命令。官方 smart mode + 内置高风险模式会拦截常见危险命令，但不能证明覆盖所有危险操作；关闭后救援可能停在权限提示。'],
+    ['pasteFix', '粘贴修复', '在 Devin Desktop 输入框粘贴 Word/富文本时降级为纯文本，避免误生成附件和带入隐藏格式；超过 20k 字符仍交给 Devin 原生长文本处理。'],
     ['officialDaemon', '官方后台 daemon', '使用 Devin 官方 process-model daemon：session 可跨 CLI/Desktop 客户端存活并共享；关闭后回到旧 in-process ACP。'],
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],

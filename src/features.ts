@@ -13,6 +13,7 @@ export interface Features {
   autoWatch: boolean;
   autoResume: boolean;
   autoApproveSafeTools: boolean;
+  pasteFix: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -26,6 +27,7 @@ export const DEFAULT_FEATURES: Features = {
   autoWatch: true,
   autoResume: true,
   autoApproveSafeTools: true,
+  pasteFix: true,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');

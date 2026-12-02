@@ -28,7 +28,7 @@ Codex++ 2.9.1 的新增重点仍是供应商路由、请求避震、拓扑/请�
 | 万物皆拓展 / extension host | 部分 | `window.devinPlus` + middleware 已有雏形 | P0 补开发文档、示例、权限边界、热重载说明 |
 | 拓展 UI 插槽 | 部分 | statusItems/panels/pages 已有；row action、message action、输入区按钮、slash command 缺失 | P1 先做 session row/action，不做 message DOM 深注入 |
 | 拓展配置自动生成设置表单 | 缺失 | 目前只能手写 middleware | P1 设计 manifest schema 后实现 |
-| 拓展后台进程 / 定时任务 | 部分 | daemon 本身常驻，middleware 无受控 task API | P1 增加受控 hooks，不开放任意常驻进程 |
+| 拓展后台进程 / 定时任务 | 部分 | middleware `onTick` 已由 daemon 受控调用；仍不开放任意常驻进程 | P2 增加任务状态可见性和更细调度 |
 | 拓展间服务 | 缺失 | 当前没有服务发现 | P2，先证明真实需求再做 |
 | 对话造拓展 | 缺失 | 可用 Devin 自己生成，但没有内置流程 | P2，做模板和向导，不做高成本自动闭环 |
 | 社区拓展市场 | 部分 | 插件目录已有 pstack/devin-desktop-zh 一键安装 | P2 做成精选目录，不做开放市场 |
@@ -39,7 +39,7 @@ Codex++ 2.9.1 的新增重点仍是供应商路由、请求避震、拓扑/请�
 | 无损 turn 中 steering | 不做（当前） | 已确认无 honest API；只能排队插话 | 保持明确边界 |
 | 输入预测 / 下一步建议 | 不做 | 会额外消耗模型/token，违背成本控制目标 | 不做 |
 | 语音输入 | 缺失但低优先 | macOS 权限和 UX 复杂，非成本主线 | P3 或不做 |
-| 粘贴修复 | 缺失 | 纯本地、低成本、可减少 prompt 噪声 | P2 可做输入区本地 enhancement |
+| 粘贴修复 | 已有 | Desktop 注入层已实现纯文本降级；20k 以上仍交给 Devin 原生处理 | 保持默认开启，可在设置关闭 |
 | 消息书签 | 部分 | 已实现本地 session 书签 API + Web 详情页；不依赖脆弱 DOM，不消耗模型 | P2 再补 transcript/message 精确锚点 |
 | 打字特效 / 桌宠 / 皮肤 | 不做 | 与 Devin/Cognition 克制审美和成本目标不一致 | 不做 |
 | 托盘快捷面板 | 部分 | xbar 已有动作，但不是 native tray rich panel | P1 增强 xbar 信息层级；native tray 暂缓 |

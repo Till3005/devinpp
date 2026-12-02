@@ -24,6 +24,9 @@ export default {
   },
   onEvent(event, context) {},
   onResponse(response, context) {},
+  async onTick(context) {
+    // controlled background hook, called by the daemon about every 30s
+  },
 };
 ```
 
@@ -51,6 +54,7 @@ Current API version: `1` (`context.apiVersion`).
 There is no sandbox yet. Treat middleware as trusted local code. Do not install middleware you would not run as a shell script. The API is intentionally narrow:
 
 - Middleware can observe events and responses.
+- Middleware can run controlled `onTick` background hooks inside the daemon; arbitrary unmanaged processes are still outside the API.
 - Middleware can rewrite or block daemon-issued prompts before they are sent.
 - Middleware can block guarded actions such as session deletion.
 - Middleware cannot access Devin renderer internals directly.
@@ -91,5 +95,5 @@ These are deliberate non-goals until there is a safe Devin-native API:
 - arbitrary renderer DOM injection from middleware
 - silent turn steering inside an active generation
 - turn rewind or fork-from-turn-N
-- unrestricted background processes
+- unmanaged background processes outside the daemon-controlled `onTick` lifecycle
 - marketplace installation of unreviewed remote code

@@ -732,7 +732,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -1083,6 +1083,15 @@ export function serve() {
       .finally(() => { continuityScanning = false; });
   }, Math.max(2_000, Number(process.env.DEVINPP_CONTINUITY_SCAN_MS ?? 10_000)));
   continuityScanner.unref();
+  let middlewareTicking = false;
+  const middlewareTicker = setInterval(() => {
+    if (!loadFeatures().extensionHost || middlewareTicking) return;
+    middlewareTicking = true;
+    void middleware.tick()
+      .catch((e) => console.error(`middleware tick failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => { middlewareTicking = false; });
+  }, Math.max(5_000, Number(process.env.DEVINPP_MIDDLEWARE_TICK_MS ?? 30_000)));
+  middlewareTicker.unref();
   const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
   let probeInFlight = false;
   const rescueScheduler = setInterval(() => {

@@ -61,6 +61,19 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (offStrip) offStrip.remove();
     return 'devinpp-hud-disabled';
   }
+  window.__devinppPasteFixState = state;
+  if (!window.__devinppPasteFixInstalled) {
+    window.__devinppPasteFixInstalled = true;
+    document.addEventListener('paste', (event) => {
+      const current = window.__devinppPasteFixState;
+      if (!current || !current.features || current.features.pasteFix === false) return;
+      const text = event.clipboardData && event.clipboardData.getData('text/plain');
+      if (typeof text !== 'string' || text.length === 0 || text.length > 20000) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try { document.execCommand('insertText', false, text); } catch (e) {}
+    }, true);
+  }
   // ---- cloud data plane -------------------------------------------------
   // the renderer itself is authenticated: the shell's own telemetry URLs carry
   // the session token, and the same token authorizes app.devin.ai internal APIs
