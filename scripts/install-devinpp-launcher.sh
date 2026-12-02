@@ -2,7 +2,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 ICON="$ROOT/design/devinpp-app-icon.icns"
-VERSION=$(node -p "JSON.parse(require('fs').readFileSync('$ROOT/package.json','utf8')).version")
+VERSION=$(ROOT="$ROOT" node -p "JSON.parse(require('fs').readFileSync(process.env.ROOT + '/package.json','utf8')).version")
 APP="/Applications/Devin++.app"
 if [ ! -f "$ICON" ]; then
   node "$ROOT/scripts/make-devinpp-icon.mjs" >/dev/null
