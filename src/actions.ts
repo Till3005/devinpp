@@ -11,6 +11,7 @@ export interface QueueItem {
   state: 'pending' | 'sent' | 'failed';
   createdAt: string;
   sentAt?: string;
+  failedAt?: string;
   error?: string;
   dueAt?: string;
   priority?: number;

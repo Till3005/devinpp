@@ -463,7 +463,7 @@ async function main() {
           const resetAt = parseResetAtFromText(message);
           updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
         } else {
-          updateQueueItem(queuePath, item.id, { state: 'failed', error: message });
+          updateQueueItem(queuePath, item.id, { state: 'failed', failedAt: new Date().toISOString(), error: message });
         }
         throw e;
       } finally {

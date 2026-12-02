@@ -113,7 +113,7 @@ export function lifecycleNotificationCandidates(queueItems: any[], probe: any, n
       });
     }
     if (item.state === 'failed') {
-      const failedAt = Date.parse(item.sentAt ?? item.createdAt ?? '');
+      const failedAt = Date.parse(item.failedAt ?? item.sentAt ?? item.createdAt ?? '');
       if (Number.isFinite(failedAt) && nowMs - failedAt < 10 * 60_000) {
         out.push({
           key: `queue-failed:${item.id}:${item.error ?? ''}`,

@@ -451,10 +451,12 @@ test('lifecycle notification candidates cover active rate-limit waits and only f
     { id: 'pending-1', sessionId: 's1', state: 'pending', createdAt: '2026-12-02T21:59:00Z' },
     { id: 'sent-1', sessionId: 's1', state: 'sent', sentAt: '2026-12-02T21:59:30Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
     { id: 'old-sent', sessionId: 's2', state: 'sent', sentAt: '2026-12-02T20:00:00Z', proof: { stopReason: 'end_turn', outputTokens: 20 } },
+    { id: 'failed-after-wait', sessionId: 's3', state: 'failed', createdAt: '2026-12-02T20:00:00Z', failedAt: '2026-12-02T21:59:40Z', error: 'dispatch failed' },
   ], { state: 'limited', resetAt: '2026-12-02T22:05:00Z' }, now);
   assert.equal(candidates.filter((c) => c.key.startsWith('probe-limited:')).length, 1);
   assert.equal(candidates.filter((c) => c.key.startsWith('queue-sent:sent-1:')).length, 1);
   assert.equal(candidates.some((c) => c.key.includes('old-sent')), false);
+  assert.equal(candidates.filter((c) => c.key.startsWith('queue-failed:failed-after-wait:')).length, 1);
 });
 
 
