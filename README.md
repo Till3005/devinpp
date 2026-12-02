@@ -38,6 +38,17 @@ cd devinpp
 node src/cli.ts doctor
 ```
 
+Devin Desktop OTA 更新后按这个顺序自愈：
+
+```sh
+cd /path/to/devin-desktop-zh && bash install.sh   # 中文补丁存在时重跑；幂等
+cd /path/to/devinpp && node src/cli.ts setup      # 重装/修复 daemon、插件、启动器
+node src/cli.ts doctor
+open /Applications/Devin++.app
+```
+
+`/Applications/Devin++.app` 使用编译后的原生 launcher 启动 Devin，并自动带 `--remote-debugging-port=9222`；直接打开原始 Devin.app 不会有 CDP 注入面。
+
 启动带注入能力的 Desktop：
 
 ```sh
