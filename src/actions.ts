@@ -4,6 +4,8 @@ import { homedir } from 'node:os';
 import { AcpClient } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
 
+const CLIENT_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
+
 export interface QueueItem {
   id: string;
   sessionId: string;
@@ -217,7 +219,7 @@ export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent
   const apiKey = localApiKey();
   try {
     await withTimeout(
-      client.initialize({ name: 'devinpp', version: '0.0.1' }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
+      client.initialize({ name: 'devinpp', version: CLIENT_VERSION }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
       10_000,
       'ACP initialize timed out; check the bundled devin binary',
     );

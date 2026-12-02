@@ -2,6 +2,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 ICON="$ROOT/design/devinpp-app-icon.icns"
+VERSION=$(node -p "JSON.parse(require('fs').readFileSync('$ROOT/package.json','utf8')).version")
 APP="/Applications/Devin++.app"
 if [ ! -f "$ICON" ]; then
   node "$ROOT/scripts/make-devinpp-icon.mjs" >/dev/null
@@ -19,12 +20,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Devin++</string>
   <key>CFBundleDisplayName</key><string>Devin++</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+  <key>CFBundleVersion</key><string>__VERSION__</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
 </dict>
 </plist>
 PLIST
+sed -i '' "s/__VERSION__/$VERSION/g" "$APP/Contents/Info.plist"
 clang -O2 -Wall -Wextra -o "$APP/Contents/MacOS/Devin++" "$ROOT/scripts/devinpp-launcher.c"
 chmod +x "$APP/Contents/MacOS/Devin++"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
