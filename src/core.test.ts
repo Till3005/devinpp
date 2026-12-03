@@ -1007,6 +1007,23 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(traversal.status, 400);
     assert.equal(existsSync(join(ledgerDir, '..', 'escape.jsonl')), false);
+    for (const [path, method] of [
+      ['/api/session/export?session=../escape', 'GET'],
+      ['/api/events?session=../escape', 'GET'],
+      ['/api/watch?session=../escape', 'POST'],
+      ['/api/unwatch?session=../escape', 'POST'],
+    ] as const) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method });
+      assert.equal(res.status, 400, path);
+    }
+    for (const path of ['/api/queue', '/api/priority', '/api/queue/dispatch', '/api/bookmarks'] as const) {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: '../escape' }),
+      });
+      assert.equal(res.status, 400, path);
+    }
     const hostile = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'https://evil.example' },

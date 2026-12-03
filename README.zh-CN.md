@@ -73,7 +73,7 @@ devinpp plugins list            # 插件目录
 
 ## 工作方式
 
-Devin++ 在 `127.0.0.1:3426` 运行一个本地 daemon。daemon 统一管理 append-only ledger、恢复队列、probe 状态、通知状态和 middleware 生命周期。Web 控制台、CLI、xbar 插件和 Desktop 状态层都是这个状态源的薄客户端；浏览器侧只有控制台自身或注入的 Desktop 客户端能读取本地 daemon 数据。
+Devin++ 在 `127.0.0.1:3426` 运行一个本地 daemon。daemon 统一管理 append-only ledger、恢复队列、probe 状态、通知状态和 middleware 生命周期。Web 控制台、CLI、xbar 插件和 Desktop 状态层都是这个状态源的薄客户端；浏览器侧只有控制台自身或注入的 Desktop 客户端能读取本地 daemon 数据。API 接受的 session id 在用于 ledger、导出或 watcher 文件路径前会做字符边界校验。
 
 Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；中文本地化补丁是独立项目。云端数据在可用时通过已登录 Desktop renderer 读取，并带时间戳缓存在本地。
 
