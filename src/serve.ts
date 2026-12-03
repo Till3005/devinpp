@@ -14,7 +14,7 @@ import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from 
 import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
-import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { aggregateUsageEvents, aggregateUsageEventsByModel, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
@@ -359,6 +359,7 @@ interface LedgerComputedSummary {
   key: string;
   summary: ReturnType<typeof summarizeData>;
   usage: ReturnType<typeof aggregateUsageEvents>;
+  usageByModel: ReturnType<typeof aggregateUsageEventsByModel>;
 }
 
 const ledgerComputedCache = new Map<string, LedgerComputedSummary>();
@@ -374,13 +375,13 @@ function computedLedgerSummary(path: string) {
     if (cached?.key === key) return cached;
     const events = readEvents(path);
     if (ledgerVersionKey(statSync(path)) !== key) continue;
-    const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+    const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageEventsByModel(events) };
     if (ledgerComputedCache.size > 200) ledgerComputedCache.clear();
     ledgerComputedCache.set(path, computed);
     return computed;
   }
   const events = readEvents(path);
-  return { key: 'uncached', summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+  return { key: 'uncached', summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageEventsByModel(events) };
 }
 
 function costFrom(events: NormalizedEvent[]) {
@@ -807,7 +808,7 @@ function usageReport() {
   const configuredModels = localSessionModelMap();
   for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
-    const computed = existsSync(path) ? computedLedgerSummary(path) : { usage: aggregateUsageEvents([]) };
+    const computed = existsSync(path) ? computedLedgerSummary(path) : { usage: aggregateUsageEvents([]), usageByModel: aggregateUsageEventsByModel([]) };
     const internal = probeIds.has(id);
     const usage = mergePassiveMetrics(structuredClone(computed.usage), passiveMetrics.get(id));
     const configuredModel = configuredModels.get(id) ?? null;
@@ -818,30 +819,35 @@ function usageReport() {
       kind: internal ? 'probe' : 'session',
       ...usage,
       configuredModel,
+      usageByModel: computed.usageByModel,
+      ledgerUsage: { turns: computed.usage.turns, input: computed.usage.input, output: computed.usage.output, cache: computed.usage.cache },
       modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null,
     });
   }
   const quotaHistory = readQuotaHistory();
   const modelUsageMap = new Map<string, any>();
-  for (const session of sessions.filter((s) => !s.internal)) {
-    const key = session.modelCatalog?.uid ?? session.model ?? session.configuredModel ?? 'unknown';
-    const row = modelUsageMap.get(key) ?? {
-      model: key,
-      label: session.modelCatalog?.label ?? (key === 'unknown' ? '未知模型' : key),
-      free: session.modelCatalog?.free ?? null,
-      contextTokens: session.modelCatalog?.contextTokens ?? null,
-      sessions: 0,
-      turns: 0,
-      input: 0,
-      output: 0,
-      cache: 0,
-    };
+  const addModelUsage = (key: string, label: string, free: boolean | null, contextTokens: number | null, tokens: { turns: number; input: number; output: number; cache: number }) => {
+    const row = modelUsageMap.get(key) ?? { model: key, label, free, contextTokens, sessions: 0, turns: 0, input: 0, output: 0, cache: 0 };
     row.sessions += 1;
-    row.turns += Number(session.turns ?? 0);
-    row.input += Number(session.input ?? 0);
-    row.output += Number(session.output ?? 0);
-    row.cache += Number(session.cache ?? 0);
+    row.turns += tokens.turns;
+    row.input += tokens.input;
+    row.output += tokens.output;
+    row.cache += tokens.cache;
     modelUsageMap.set(key, row);
+  };
+  for (const session of sessions.filter((s) => !s.internal)) {
+    for (const part of session.usageByModel ?? []) {
+      const entry = findModelCatalogEntry(catalog.entries, part.model);
+      const key = entry?.uid ?? part.model ?? 'unknown';
+      addModelUsage(key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, part);
+    }
+    const residual = {
+      turns: Math.max(0, Number(session.turns ?? 0) - Number(session.ledgerUsage?.turns ?? 0)),
+      input: Math.max(0, Number(session.input ?? 0) - Number(session.ledgerUsage?.input ?? 0)),
+      output: Math.max(0, Number(session.output ?? 0) - Number(session.ledgerUsage?.output ?? 0)),
+      cache: Math.max(0, Number(session.cache ?? 0) - Number(session.ledgerUsage?.cache ?? 0)),
+    };
+    if (residual.turns || residual.input || residual.output || residual.cache) addModelUsage('unattributed', '未归因/被动记录', null, null, residual);
   }
   const modelUsage = [...modelUsageMap.values()].sort((a, b) => (b.input + b.cache) - (a.input + a.cache));
   return {

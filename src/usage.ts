@@ -46,7 +46,7 @@ function eventCost(data: any) {
   return acu !== undefined || credit !== undefined ? { acu: Number(acu ?? 0), credit: Number(credit ?? 0) } : null;
 }
 
-export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregation {
+export function usageStops(events: NormalizedEvent[]) {
   const seenStops = new Set<string>();
   const stops: Array<ReturnType<typeof stoppedStats> & { at: string }> = [];
   let duplicateStopsIgnored = 0;
@@ -62,6 +62,25 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     seenStops.add(key);
     stops.push({ ...stop, at: event.at });
   }
+  return { stops, duplicateStopsIgnored };
+}
+
+export function aggregateUsageEventsByModel(events: NormalizedEvent[]) {
+  const rows = new Map<string, { model: string; turns: number; input: number; output: number; cache: number }>();
+  for (const stop of usageStops(events).stops) {
+    const key = stop.modelLabel ?? 'unknown';
+    const row = rows.get(key) ?? { model: key, turns: 0, input: 0, output: 0, cache: 0 };
+    row.turns += 1;
+    row.input += Number(stop.inputTokens ?? 0);
+    row.output += Number(stop.outputTokens ?? 0);
+    row.cache += Number(stop.cachedInputTokens ?? 0);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
+}
+
+export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregation {
+  const { stops, duplicateStopsIgnored } = usageStops(events);
 
   const usages = events.filter((e) => e.type === 'usage').map(usageFrom);
   const lastUsage = usages.at(-1);
