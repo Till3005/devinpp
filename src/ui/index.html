@@ -1598,7 +1598,7 @@ async function renderUsage() {
     return main + children;
   }).join('');
   const visibleCloudIds = new Set(sortedCloud.map((c) => c.uuid));
-  const burnOnlyRows = (cloudUsage?.sessions || []).filter((burn) => !visibleCloudIds.has(burn.uuid)).map((burn) => `<tr style="color:var(--faint)"><td>${esc(burn.title || burn.uuid)}<div class="note">${esc(burn.uuid)} · 不在当前 sidebar 快照</div></td><td>快照外</td><td>–</td><td>–</td><td>–</td><td>${cloudBurnLabel(burn.uuid)}</td><td>–</td><td>–</td></tr>`).join('');
+  const burnOnlyRows = (cloudUsage?.sessions || []).filter((burn) => !visibleCloudIds.has(burn.uuid)).map((burn) => `<tr style="color:var(--faint)"><td><a href="https://app.devin.ai/sessions/${esc(burn.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(burn.title || burn.uuid)}</a><div class="note">${esc(burn.uuid)} · 不在当前 sidebar 快照</div></td><td>快照外</td><td>–</td><td>–</td><td>–</td><td>${cloudBurnLabel(burn.uuid)}</td><td>–</td><td>–</td></tr>`).join('');
   const allCloudRows = cloudRows + burnOnlyRows;
 
   const latestActions = new Map();
