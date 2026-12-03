@@ -81,7 +81,7 @@ usage:
   devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--compact-threshold=0.7] [--force]
   devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
   devinpp compact <sessionId> [--cwd=DIR] [--yes] [--force]
-  devinpp interrupt <sessionId> [--yes]
+  devinpp interrupt <sessionId> [--cwd=DIR] [--yes]
   devinpp probe [--yes] [--cwd=DIR]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
@@ -544,12 +544,12 @@ async function main() {
     const sessionId = args[1];
     if (!sessionId) throw new Error('usage: interrupt <sessionId> [--yes]');
     if (!args.includes('--yes')) {
-      console.log(`dry run: would send the official ACP session/cancel notification for ${sessionId}`);
+      console.log(`dry run: would load ${sessionId} through the official daemon and send session/cancel`);
       console.log('this is a best-effort stop for future generation; already consumed tokens are not refunded');
       console.log('rerun with --yes to execute');
       return;
     }
-    await interruptActiveTurn(sessionId, { bin: flag('bin'), auth: flag('auth') });
+    await interruptActiveTurn(sessionId, { bin: flag('bin'), auth: flag('auth'), cwd: flag('cwd') });
     console.log(`interrupt sent for ${sessionId}; cancellation is best-effort and does not refund consumed tokens`);
     return;
   }

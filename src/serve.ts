@@ -998,7 +998,7 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
-        await interruptActiveTurn(id, {});
+        await interruptActiveTurn(id, { cwd: sessionWorkingDirectory(id) });
         appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'interrupt_sent', at: new Date().toISOString(), sessionId: id, method: 'session/cancel', data: { reason: String(patch.reason ?? 'manual').slice(0, 200) } });
         publishSse('change', { kind: 'interrupt', sessionId: id });
         return jsonFor(req, res, { ok: true, sessionId: id, sent: true, boundary: 'session/cancel is best-effort and does not refund consumed tokens' });

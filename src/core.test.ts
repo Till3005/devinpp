@@ -921,8 +921,9 @@ test('interrupt command sends the official session cancel notification', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-interrupt-cli-'));
   enableOfficialDaemon(dir);
   const cancelFile = join(dir, 'cancel.txt');
+  const loadFile = join(dir, 'load.txt');
   const res = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'interrupt', 'fake-session', '--yes', `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`], {
-    env: { ...process.env, HOME: dir, DEVINPP_FAKE_CANCEL_FILE: cancelFile },
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_CANCEL_FILE: cancelFile, DEVINPP_FAKE_LOAD_MARK_FILE: loadFile },
     encoding: 'utf8',
     timeout: 10_000,
   });
@@ -930,6 +931,7 @@ test('interrupt command sends the official session cancel notification', () => {
   assert.match(res.stdout, /interrupt sent/);
   assert.match(res.stdout, /does not refund/);
   assert.equal(readFileSync(cancelFile, 'utf8'), 'fake-session');
+  assert.equal(readFileSync(loadFile, 'utf8'), 'fake-session');
 });
 
 test('interrupt command refuses non-daemon mode instead of pretending control', () => {
@@ -971,6 +973,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
       DEVINPP_FAKE_PROMPT_FILE: promptFile,
       DEVINPP_FAKE_CANCEL_FILE: join(dir, 'cancel-marker.txt'),
+      DEVINPP_FAKE_LOAD_MARK_FILE: join(dir, 'load-marker.txt'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -995,6 +998,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(interrupt.ok, true, output);
     assert.equal(readFileSync(join(dir, 'cancel-marker.txt'), 'utf8'), 'session-a');
+    assert.equal(readFileSync(join(dir, 'load-marker.txt'), 'utf8'), 'session-a');
     assert.match(readFileSync(join(ledgerDir, 'session-a.jsonl'), 'utf8'), /interrupt_sent/);
     const traversal = await fetch(`http://127.0.0.1:${port}/api/interrupt`, {
       method: 'POST',
