@@ -1597,6 +1597,9 @@ async function renderUsage() {
     const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div class="note">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
     return main + children;
   }).join('');
+  const visibleCloudIds = new Set(sortedCloud.map((c) => c.uuid));
+  const burnOnlyRows = (cloudUsage?.sessions || []).filter((burn) => !visibleCloudIds.has(burn.uuid)).map((burn) => `<tr style="color:var(--faint)"><td>${esc(burn.title || burn.uuid)}<div class="note">${esc(burn.uuid)} · 不在当前 sidebar 快照</div></td><td>快照外</td><td>–</td><td>–</td><td>–</td><td>${cloudBurnLabel(burn.uuid)}</td><td>–</td><td>–</td></tr>`).join('');
+  const allCloudRows = cloudRows + burnOnlyRows;
 
   const latestActions = new Map();
   for (const action of cloudActions?.actions || []) {
@@ -1666,7 +1669,7 @@ async function renderUsage() {
         <header><h3>云端 session 对账</h3><span>官方 billing/usage/session · 按含子会话降序</span></header>
         <div class="section-body">
           <div class="note" style="margin-bottom:10px">标题可点开官方 session 对账。若周额度高但可见归因全是 0，消耗可能来自 sidebar 外、隐藏或官方未暴露明细；这里不伪造归因。</div>
-          ${cloudRows ? `<div class="table-scroll"><table class="utable"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>24h增量</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table></div>` : `<div class="empty-block"><b>还没有云端归因</b><span>打开带注入的 Desktop 后会自动同步可见 session。</span></div>`}
+          ${allCloudRows ? `<div class="table-scroll"><table class="utable"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>24h增量</th><th>子/后代</th><th>透支$</th></tr>${allCloudRows}</table></div>` : `<div class="empty-block"><b>还没有云端归因</b><span>打开带注入的 Desktop 后会自动同步可见 session。</span></div>`}
         </div>
       </section>
 
