@@ -412,14 +412,14 @@ test('usage attribution separates turns across model switches', () => {
     at: '2026-12-01T01:00:00Z',
     sessionId: 's',
     method: '_cognition.ai/agent_stopped',
-    data: { cause: 'complete', stats: { requestId, inputTokens, outputTokens: 10, modelLabel, responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 5 } }] } },
+    data: { cause: 'complete', stats: { requestId, inputTokens, outputTokens: 10, modelLabel, responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 5 } }, { uid: 'agent_messages', kind: { value: inputTokens === 100 ? 3 : 1 } }] } },
   });
   const rows = aggregateUsageEventsByModel([
     stop('paid-turn', 'Paid Model', 100),
     stop('free-turn', 'SWE-2 High', 40),
   ]);
   assert.deepEqual(rows, [
-    { model: 'Paid Model', turns: 1, input: 100, output: 10, cache: 5 },
+    { model: 'Paid Model', turns: 3, input: 100, output: 10, cache: 5 },
     { model: 'SWE-2 High', turns: 1, input: 40, output: 10, cache: 5 },
   ]);
 });
@@ -568,14 +568,14 @@ test('passive sqlite projection preserves compaction metrics and skips malformed
   const db = new DatabaseSync(dbPath);
   db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
   const insert = db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)');
-  const assistant = (nodeId: number, messageId: string, inputTokens: number, outputTokens: number, summarizedFrom: number | null = null) => [
+  const assistant = (nodeId: number, messageId: string, inputTokens: number, outputTokens: number, summarizedFrom: number | null = null, generationModel = 'swe-2-high') => [
     'visible',
     nodeId,
     nodeId,
-    JSON.stringify({ message_id: messageId, role: 'assistant', content: 'x', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: 20 } } }),
+    JSON.stringify({ message_id: messageId, role: 'assistant', content: 'x', metadata: { finish_reason: 'stop', generation_model: generationModel, metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: 20 } } }),
     JSON.stringify({ summarized_from: summarizedFrom, num_tokens_preceding: inputTokens }),
   ] as const;
-  insert.run(...assistant(12, 'pre', 180100, 30));
+  insert.run(...assistant(12, 'pre', 180100, 30, null, 'swe-2-high-lightning'));
   insert.run(...assistant(13, 'summary', 5000, 100, 12));
   insert.run(...assistant(14, 'post', 60000, 20));
   insert.run('visible', 15, 15, '{not-json', '{}');
@@ -588,6 +588,10 @@ test('passive sqlite projection preserves compaction metrics and skips malformed
   assert.equal(metrics?.preCompactionTokens, 180100);
   assert.equal(metrics?.postCompactionTokens, 60000);
   assert.equal(metrics?.assistantTurns, 2);
+  assert.deepEqual(metrics?.modelUsage, [
+    { model: 'swe-2-high-lightning', assistantTurns: 1, inputTokens: 180100, outputTokens: 30, cacheReadTokens: 0 },
+    { model: 'swe-2-high', assistantTurns: 1, inputTokens: 60000, outputTokens: 20, cacheReadTokens: 0 },
+  ]);
 });
 
 test('recent burn metrics query only the visible recent window', () => {
@@ -1761,6 +1765,18 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
   writeFileSync(join(ledgerDir, 'spike-copy.jsonl'), replayTranscript('fixtures/spike-session.jsonl').map((event) => JSON.stringify(event)).join('\n') + '\n');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(cliDir, { recursive: true });
+  const passiveDb = new DatabaseSync(join(cliDir, 'sessions.db'));
+  passiveDb.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  passiveDb.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(
+    'passive-only',
+    1,
+    1,
+    JSON.stringify({ message_id: 'passive-one', role: 'assistant', metadata: { finish_reason: 'stop', generation_model: 'swe-2-high-lightning', metrics: { input_tokens: 123, output_tokens: 4, cache_read_tokens: 5 } } }),
+    '{}',
+  );
+  passiveDb.close();
   const now = Date.now();
   const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
     at: new Date(now - hoursAgo * 3600_000).toISOString(),
@@ -1805,6 +1821,10 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     assert.equal(body?.modelUsage?.[0]?.model, 'swe-2-high', output);
     assert.equal(body?.modelUsage?.[0]?.free, true, output);
     assert.equal(body?.modelUsage?.[0]?.input > 0, true, output);
+    const passiveModel = body?.modelUsage?.find((row: any) => row.model === 'swe-2-high-lightning');
+    assert.equal(passiveModel?.free, false, output);
+    assert.equal(passiveModel?.input, 123, output);
+    assert.equal(passiveModel?.cache, 5, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);

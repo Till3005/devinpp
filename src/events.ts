@@ -51,6 +51,7 @@ export function stoppedStats(event: NormalizedEvent) {
     outputTokens: dimensionValue(s.responseDimensions, 'output_tokens') ?? s.outputTokens,
     streamOutputTokens: s.outputTokens,
     cachedInputTokens: dimensionValue(s.responseDimensions, 'cached_input_tokens'),
+    agentMessages: dimensionValue(s.responseDimensions, 'agent_messages'),
     ttftMs: s.ttftMs,
     tokensPerSec: s.tokensPerSec,
     totalTimeMs: s.totalTimeMs,

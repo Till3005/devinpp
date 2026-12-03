@@ -1664,9 +1664,9 @@ async function renderUsage() {
       ${incomplete ? `<div class="banner" style="margin:0 0 14px">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；这些记录不参与消耗合计。</div>` : ''}
 
       <section class="usage-section">
-        <header><h3>模型归因</h3><span>本地观测 token · 按 input+cache 降序</span></header>
+        <header><h3>模型归因</h3><span>模型调用级本地观测 token · 按 input+cache 降序</span></header>
         <div class="section-body">
-          ${modelUsageRows ? `<div class="table-scroll"><table class="utable"><tr><th>模型</th><th>Sessions</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache hit</th><th>相对量</th></tr>${modelUsageRows}</table></div>` : `<div class="empty-block"><b>暂无模型归因</b><span>完成受观测回合后按官方模型目录聚合。</span></div>`}
+          ${modelUsageRows ? `<div class="table-scroll"><table class="utable"><tr><th>模型</th><th>Sessions</th><th>调用</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache hit</th><th>相对量</th></tr>${modelUsageRows}</table></div>` : `<div class="empty-block"><b>暂无模型归因</b><span>发现本地模型调用后按官方模型目录聚合。</span></div>`}
         </div>
       </section>
 
