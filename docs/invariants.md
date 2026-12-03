@@ -15,7 +15,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Rescue queue | Cancellation before `session/prompt` prevents the prompt; cancellation cannot claim success after submission. | regression |
 | Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
-| Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. | regression |
+| Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. Any pending or recent keepalive suppresses another regardless of queue ordering. | regression + property |
 | Cloud billing | Missing counters are unknown, never zero; counter decreases exclude a session from positive burn totals. | regression |
 | Browser boundary | Cross-origin browser pages cannot read or mutate the loopback daemon without an allowed origin or token. | regression |
 | Middleware ticks | A slow or throwing middleware tick cannot block or re-enter the daemon scheduler. | regression |

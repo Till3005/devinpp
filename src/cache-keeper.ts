@@ -34,9 +34,9 @@ export function cacheKeepaliveDue(local: any, queueItems: any[], state: CacheKee
   if (Number(local.tokens ?? 0) < CACHE_KEEPALIVE_MIN_TOKENS) return false;
   const lastAt = Number(local.last_node_at ?? local.last_activity_at ?? 0);
   if (!lastAt || nowSec - lastAt < CACHE_KEEPALIVE_TTL_SEC - CACHE_KEEPALIVE_WARM_BEFORE_SEC) return false;
-  const existing = queueItems.filter((q) => q.sessionId === local.id && q.reason === 'cache-keepalive').at(-1);
-  if (existing?.state === 'pending') return false;
-  const recentQueueAt = Date.parse(existing?.sentAt ?? existing?.createdAt ?? '') || 0;
+  const existingItems = queueItems.filter((q) => q.sessionId === local.id && q.reason === 'cache-keepalive');
+  if (existingItems.some((q) => q.state === 'pending')) return false;
+  const recentQueueAt = Math.max(0, ...existingItems.map((q) => Date.parse(q.sentAt ?? q.createdAt ?? '') || 0));
   if (recentQueueAt && nowSec * 1000 - recentQueueAt < CACHE_KEEPALIVE_REPEAT_SEC * 1000) return false;
   const queuedAt = Date.parse(state.sessions?.[local.id]?.queuedAt ?? '') || 0;
   return !queuedAt || nowSec * 1000 - queuedAt >= CACHE_KEEPALIVE_REPEAT_SEC * 1000;

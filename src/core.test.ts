@@ -612,6 +612,74 @@ test('cache keepalive only targets watched idle free-model sessions near cache e
   assert.equal(cacheKeepaliveDue(base, [], { sessions: { 'cache-session': { queuedAt: new Date(nowSec * 1000 - 130_000).toISOString() } } }, nowSec), true);
 });
 
+test('cache keepalive safety gates hold across generated queue and state combinations', () => {
+  const random = (seed: number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  };
+  const nowSec = 2_000_000;
+  const isoAgo = (ms: number) => new Date(nowSec * 1000 - ms).toISOString();
+  for (let seed = 1; seed <= 160; seed += 1) {
+    const rand = random(seed);
+    const pick = (items: any[]) => items[Math.floor(rand() * items.length)];
+    const local: any = {
+      id: `cache-${seed}`,
+      watching: true,
+      priority: 50,
+      model: 'swe-2-high',
+      assessment: { status: 'idle' },
+      tokens: 12000,
+      last_node_at: nowSec - 280,
+    };
+    const violations = new Set<string>();
+    const violationCount = Math.floor(rand() * 4);
+    for (let index = 0; index < violationCount; index += 1) {
+      const violation = pick(['watching', 'priority', 'model', 'status', 'tokens', 'fresh']);
+      violations.add(violation);
+      if (violation === 'watching') local.watching = false;
+      if (violation === 'priority') local.priority = pick([0, -1]);
+      if (violation === 'model') local.model = pick(['paid-model', 'gpt-5', '']);
+      if (violation === 'status') local.assessment = { status: pick(['possibly_active', 'active', 'needs_rescue', 'unknown']) };
+      if (violation === 'tokens') local.tokens = pick([0, 4096, 8191]);
+      if (violation === 'fresh') local.last_node_at = nowSec - pick([0, 60, 269]);
+    }
+    const queueItems = [];
+    let suppressed = false;
+    if (rand() < 0.35) {
+      queueItems.push({ sessionId: local.id, reason: 'cache-keepalive', state: 'pending', createdAt: isoAgo(10_000) });
+      suppressed = true;
+    }
+    if (rand() < 0.25) {
+      const age = pick([10_000, 119_999, 120_000, 130_000]);
+      queueItems.push({ sessionId: local.id, reason: 'cache-keepalive', state: 'sent', sentAt: isoAgo(age) });
+      if (age < 120_000) suppressed = true;
+    }
+    if (rand() < 0.2) queueItems.push({ sessionId: local.id, reason: 'rescue', state: 'pending', createdAt: isoAgo(10_000) });
+    if (rand() < 0.2) queueItems.push({ sessionId: `other-${seed}`, reason: 'cache-keepalive', state: 'pending', createdAt: isoAgo(10_000) });
+    let state = {};
+    if (rand() < 0.5) {
+      const age = pick([10_000, 119_999, 120_000, 130_000]);
+      state = { sessions: { [local.id]: { queuedAt: isoAgo(age) } } };
+      if (age < 120_000) suppressed = true;
+    }
+    const due = cacheKeepaliveDue(local, queueItems, state, nowSec);
+    const hardConstraintViolated = violations.size > 0;
+    if (hardConstraintViolated || suppressed) assert.equal(due, false, `seed ${seed} violations ${[...violations].join(',')} suppressed ${suppressed}`);
+    if (!hardConstraintViolated && !suppressed) assert.equal(due, true, `seed ${seed} should be due`);
+    if (due) {
+      assert.equal(local.watching, true);
+      assert.ok(local.priority > 0);
+      assert.match(local.model, /swe-2/i);
+      assert.ok(['idle', 'at_risk'].includes(local.assessment?.status));
+      assert.ok(local.tokens >= 8192);
+      assert.ok(nowSec - local.last_node_at >= 270);
+    }
+  }
+});
+
 test('cache keeper middleware is explicit, builtin, and off by default', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-cache-mw-'));
   const host = new MiddlewareHost(dir, join(dir, 'config.json'));
