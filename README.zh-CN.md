@@ -84,6 +84,7 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 - 自动权限批准只覆盖常规开发工具调用；高风险命令会拒绝或留给人处理。
 - compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。
 - 免费或未结算 session 的官方 billable ACU 可能为 0；Devin++ 会明确标注它是 billable ACU，而不是总用量。
+- token 压力提醒是产品启发式阈值：10 分钟 total 100k 或 output 4k 触发 warning，total 250k 或 output 10k 触发 critical；它们不是厂商公布的 quota 限制。
 - 官方客户端目前没有可信的 import、fork-from-turn 或 turn rewind API，所以 Devin++ 不提供这些能力。
 
 ## 开发

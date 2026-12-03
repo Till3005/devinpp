@@ -466,6 +466,10 @@ async function state() {
 }
 
 
+export function riskNotificationKey(risk: { kind?: string; severity?: string }) {
+  return `risk:${risk.severity ?? 'unknown'}:${risk.kind ?? 'unknown'}`;
+}
+
 async function scanNotifications() {
   if (!loadFeatures().notifications) return;
   const current = await state();
@@ -485,7 +489,7 @@ async function scanNotifications() {
   for (const risk of current.globalRisks) {
     const critical = risk.severity === 'critical';
     await notifyOnce(
-      `risk:${risk.kind}:${risk.message}`,
+      riskNotificationKey(risk),
       critical ? 'Devin++ 成本告警' : 'Devin++ 成本风险',
       risk.message,
       critical ? 2 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,

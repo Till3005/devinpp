@@ -24,6 +24,7 @@ import { probeBackoffAt, probeFreshness, runRateLimitProbe, runRateLimitProbeExc
 import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
+import { riskNotificationKey } from './serve.ts';
 
 let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
@@ -281,6 +282,11 @@ test('passive sqlite metrics expose exact recent token velocity', () => {
   assert.equal(metrics.recent10m.totalTokens, 68000);
   assert.equal(Math.round(Number(metrics.recent10m.tokensPerMin)), 13600);
   assert.equal(metrics.recent10m.active, true);
+});
+
+test('risk notification keys are stable while measured values change', () => {
+  assert.equal(riskNotificationKey({ kind: 'burn_velocity:hot', severity: 'warning' }), 'risk:warning:burn_velocity:hot');
+  assert.notEqual(riskNotificationKey({ kind: 'burn_velocity:hot', severity: 'critical' }), riskNotificationKey({ kind: 'burn_velocity:hot', severity: 'warning' }));
 });
 
 test('burn pressure warns only for active high-velocity sessions', () => {

@@ -86,6 +86,7 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 - Automatic permission approval is limited to routine development tool calls. High-risk commands are rejected or left for a person.
 - Compaction reduces context-pressure failure modes, but it cannot guarantee correct model behavior in every future long task.
 - Official billable ACU can be zero for free or unsettled sessions. Devin++ labels that value as billable ACU rather than treating it as total usage.
+- Token-pressure alerts are product heuristics: warning at 100k total or 4k output tokens in 10 minutes, critical at 250k total or 10k output. They are not vendor-published quota limits.
 - There is no honest import, fork-from-turn, or turn-rewind API in the official client today, so Devin++ does not offer one.
 
 ## Development
