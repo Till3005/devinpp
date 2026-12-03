@@ -475,7 +475,7 @@ test('middleware tick is controlled and isolated per module', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-mw-tick-'));
   writeFileSync(join(dir, 'tick.mjs'), 'export default { onTick() { globalThis.__devinppTickTest = (globalThis.__devinppTickTest || 0) + 1; } };\n');
   writeFileSync(join(dir, 'bad.mjs'), 'export default { onTick() { throw new Error("boom"); } };\n');
-  writeFileSync(join(dir, 'slow.mjs'), 'export default { async onTick() { await new Promise((resolve) => setTimeout(resolve, 250)); } };\n');
+  writeFileSync(join(dir, 'slow.mjs'), 'export default { async onTick() { await new Promise((resolve) => { globalThis.__devinppSlowTickResolve = resolve; }); } };\n');
   const previousTimeout = process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS;
   process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS = '100';
   try {
@@ -490,6 +490,8 @@ test('middleware tick is controlled and isolated per module', async () => {
     assert.equal(host.list().find((m) => m.id === 'slow')?.tickSkipped, true);
     assert.equal(((globalThis as any).__devinppTickTest || 0) - before, 2);
   } finally {
+    (globalThis as any).__devinppSlowTickResolve?.();
+    delete (globalThis as any).__devinppSlowTickResolve;
     if (previousTimeout == null) delete process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS;
     else process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS = previousTimeout;
   }

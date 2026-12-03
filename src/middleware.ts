@@ -236,7 +236,8 @@ export class MiddlewareHost {
 
   async tick(source = 'daemon') {
     const ctx = this.context(undefined, source);
-    const timeoutMs = Math.max(100, Number(process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS ?? 5_000));
+    const configuredTimeoutMs = Number(process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS ?? 5_000);
+    const timeoutMs = Number.isFinite(configuredTimeoutMs) ? Math.max(100, configuredTimeoutMs) : 5_000;
     await Promise.all(this.active().map(async ([id, hooks]) => {
       if (typeof hooks.onTick !== 'function') return;
       if (this.#runningTicks.has(id)) {
