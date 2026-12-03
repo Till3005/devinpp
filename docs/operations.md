@@ -39,6 +39,8 @@ open /Applications/Devin++.app
 
 `devinpp setup` is idempotent. It reinstalls the daemon, plugin, CLI shim, and launcher without deleting user configuration or session ledgers.
 
+`devinpp service install` and `devinpp service restart` also reconcile the fixed daemon port. An orphaned `devinpp` daemon that owns the port is stopped so launchd can take ownership; a foreign process on the port makes the command fail instead of pretending the restart succeeded.
+
 ## Verification before distribution
 
 ```sh

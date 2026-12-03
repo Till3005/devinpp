@@ -28,6 +28,7 @@ import { findModelCatalogEntry, officialModelFree, parseModelCatalog, readModelC
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { officialCloudHistorySnapshot, riskNotificationKey } from './serve.ts';
+import { isDevinppServeCommand, parseLaunchctlPid, parseLsofPortOwners, stopUnmanagedDaemonPortOwners } from './service.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
@@ -826,6 +827,41 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
   const official = parse('Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).', Date.parse('2026-12-02T20:56:26.444Z'));
   assert.equal(official.resetAt, '2026-12-02T21:01:00.000Z');
   assert.equal(parse('Software update available', now), null);
+});
+
+test('service port ownership helpers recognize orphaned devinpp daemons', () => {
+  assert.deepEqual(parseLsofPortOwners('p28433\ncnode\nf16\n'), [{ pid: 28433, command: 'node' }]);
+  assert.equal(parseLaunchctlPid('state = running\n\tpid = 38894\n'), 38894);
+  assert.equal(isDevinppServeCommand('node src/cli.ts serve'), true);
+  assert.equal(isDevinppServeCommand('/opt/homebrew/Cellar/node@24/24.21.0/bin/node /Users/devin/repos/devinpp/src/cli.ts serve'), true);
+  assert.equal(isDevinppServeCommand('node /tmp/other.js serve'), false);
+  assert.equal(isDevinppServeCommand('node src/cli.ts watch hot-burn'), false);
+});
+
+test('service restart helper kills an orphaned devinpp daemon port owner', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-service-owner-'));
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  const script = join(dir, 'src', 'cli.ts');
+  const port = Number(testPort());
+  writeFileSync(script, `require('node:net').createServer().listen(${port}, '127.0.0.1');\n`);
+  const child = spawn(process.execPath, [script, 'serve'], { stdio: 'ignore' });
+  try {
+    const deadline = Date.now() + 5000;
+    let killed: number[] = [];
+    while (Date.now() < deadline) {
+      try {
+        killed = stopUnmanagedDaemonPortOwners(port);
+        if (killed.length) break;
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(killed, [child.pid]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(child.exitCode !== null || child.signalCode !== null, true);
+  } finally {
+    if (child.exitCode == null && child.signalCode == null) child.kill();
+  }
 });
 
 test('official cloud snapshot discovers the single org and normalizes quota/automation evidence', async () => {
