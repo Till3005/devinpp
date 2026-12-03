@@ -228,6 +228,15 @@ test('cloud sidebar extraction prefers structured accessible status over duplica
   assert.ok(!HUD_PAYLOAD.includes("replace(/s+/g, ' ')"));
 });
 
+test('desktop hud exposes local model usage without weakening read boundaries', () => {
+  assert.match(HUD_PAYLOAD, /api\/usage/);
+  assert.match(HUD_PAYLOAD, /__devinppLocalUsage/);
+  assert.match(HUD_PAYLOAD, /本地模型调用级观测 token/);
+  assert.match(HUD_PAYLOAD, /localReadInit\(\)/);
+  assert.ok(HUD_PAYLOAD.includes('调用\\ninput'));
+  assert.ok(HUD_PAYLOAD.indexOf("stripAction('停止本轮'") < HUD_PAYLOAD.indexOf('if (topUsage) {'));
+});
+
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
   assert.match(HUD_PAYLOAD, /取消/);
   assert.match(HUD_PAYLOAD, /确认取消/);
