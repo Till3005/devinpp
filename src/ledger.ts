@@ -104,7 +104,7 @@ export function readEvents(path: string): NormalizedEvent[] {
   const events: NormalizedEvent[] = [];
   const tail = parseAppendedLines(buf, events);
   const tailEvent = tailEventFor(tail);
-  storeLedgerReadCache(path, { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, tail, tailEvent, events });
+  storeLedgerReadCache(path, { dev: stat.dev, ino: stat.ino, size: buf.length, mtimeMs: stat.mtimeMs, tail, tailEvent, events });
   return tailEvent ? [...events, tailEvent] : [...events];
 }
 
