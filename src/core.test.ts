@@ -400,6 +400,20 @@ test('ledger reads reuse complete lines and append incrementally without losing 
   assert.equal(rewritten[0]?.method, 'one');
 });
 
+test('web console and Desktop HUD scripts remain parseable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ui-syntax-'));
+  const html = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  assert.equal(scripts.length > 0, true);
+  const sources = [['hud.js', HUD_PAYLOAD], ...scripts.map((source, index) => [`web-${index}.js`, source] as const)];
+  for (const [name, source] of sources) {
+    const file = join(dir, name);
+    writeFileSync(file, source);
+    const res = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    assert.equal(res.status, 0, `${name}: ${res.stderr}`);
+  }
+});
+
 test('desktop rate-limit notification parser extracts relative and exact reset times', () => {
   const parse = new Function(RATE_LIMIT_NOTIFICATION_PARSER + '; return parseRateLimitNotificationText;')();
   const now = Date.parse('2026-12-02T20:00:00.000Z');
