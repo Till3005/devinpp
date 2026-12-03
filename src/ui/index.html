@@ -635,6 +635,8 @@
   .session-chip { display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border-radius:6px;background:rgba(255,255,255,.04);font-size:11px;color:rgba(255,255,255,.73);font-variant-numeric:tabular-nums; }
   .session-chip small { font-size:10px;color:rgba(255,255,255,.38); }
   .session-chip.good { color:var(--green); }
+  .session-chip.warning { color:var(--amber); }
+  .session-chip.critical { color:var(--red); }
   .session-chip.subtle { color:rgba(255,255,255,.5); }
   .session-context { position:relative;height:17px;margin-top:9px;border-radius:999px;background:rgba(255,255,255,.045);overflow:hidden; }
   .session-context i { position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,rgba(255,255,255,.28),rgba(255,255,255,.58)); }
@@ -916,6 +918,9 @@ async function renderDetail() {
   const compactionText = s.compaction?.lastResult
     ? `${s.compaction.lastResult}${s.compaction.lastError ? ' · ' + s.compaction.lastError : ''}`
     : '–';
+  const burnWindow = local?.burnWindow;
+  const burnTone = local?.burn?.level === 'critical' ? 'zero' : '';
+  const burnTitle = (local?.burn?.reasons || []).join('\n') || '最近 10 分钟 input/output/cache 精确合计；速率按窗口内实际经过时间折算';
   const ctxPct = s.ctx?.used && s.ctx?.size ? Math.min(100, Math.round((s.ctx.used / s.ctx.size) * 100)) : null;
   $('#content').innerHTML = `
     <div class="detail-head detail-hero">
@@ -941,6 +946,7 @@ async function renderDetail() {
       <div class="stat"><div class="k">TTFT</div><div class="v">${s.turn?.ttftMs ? (s.turn.ttftMs/1000).toFixed(1)+'s' : '–'}</div></div>
       <div class="stat"><div class="k">最新 TPS</div><div class="v">${s.turn?.tps ? fmt(Math.round(s.turn.tps)) : '–'}</div></div>
       <div class="stat"><div class="k">平均 TPS</div><div class="v" title="按已完成回合 output tokens 加权的平均吞吐">${s.usage?.avgTps ? fmt(Math.round(s.usage.avgTps)) : '–'}</div></div>
+      <div class="stat"><div class="k">10m token 压力</div><div class="v ${burnTone}" title="${esc(burnTitle)}">${burnWindow?.totalTokens ? fmt(burnWindow.totalTokens) : '–'} <small>${burnWindow?.tokensPerMin ? fmt(Math.round(burnWindow.tokensPerMin)) + '/min' : ''}</small></div></div>
       <div class="stat"><div class="k">费用</div><div class="v ${s.cost && s.cost.acu === 0 ? 'zero' : ''}">${s.cost ? s.cost.acu + ' ACU' : '–'}</div></div>
       <div class="stat"><div class="k">压缩状态</div><div class="v" title="${esc(compactionText)}">${esc(compactionText)}</div></div>
       <div class="stat"><div class="k">压缩 成/试</div><div class="v">${s.usage?.context ? `${s.usage.context.compactionCompleted}/${s.usage.context.compactionStarted}` : '–'}</div></div>
@@ -1264,6 +1270,7 @@ function boardItems() {
 function laneOf(item) {
   const status = item.assessment?.status;
   if (status === 'needs_rescue') return 'rescue';
+  if (item.burn?.level === 'critical' || item.burn?.level === 'warning') return 'risk';
   if (status === 'possibly_active') return 'active';
   if (status === 'at_risk') return 'risk';
   return 'idle';
@@ -1389,6 +1396,7 @@ function renderSessionCard(item) {
       <div class="session-meta">${esc(metaBits.join(' · '))}</div>
       <div class="session-chip-row">
         ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
+        ${item.burnWindow?.totalTokens ? metricChip('10m 压力', fmt(item.burnWindow.totalTokens) + (item.burnWindow.tokensPerMin ? ` · ${fmt(Math.round(item.burnWindow.tokensPerMin))}/min` : ''), item.burn?.level === 'critical' ? 'critical' : item.burn?.level === 'warning' ? 'warning' : '') : ''}
         ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
         ${item.watching ? `<span class="session-chip good" title="watcher pid ${item.watcherPid || '未知'}"><small>watch</small>${item.watcherSince ? relTime(item.watcherSince) : '运行中'}</span>` : metricChip('ledger', live?.events ? live.events + ' events' : '')}
         ${confidence ? `<span class="session-chip subtle"><small>来源</small>${confidence}</span>` : ''}
@@ -1534,6 +1542,8 @@ async function renderUsage() {
       <td>${fmt(s.input)}</td>
       <td>${fmt(s.output)}</td>
       <td>${cacheHit}</td>
+      <td>${s.recent10m?.totalTokens ? fmt(s.recent10m.totalTokens) : '–'}</td>
+      <td>${s.recent10m?.tokensPerMin ? fmt(Math.round(s.recent10m.tokensPerMin)) : '–'}</td>
       <td>${s.avgTps ? fmt(Math.round(s.avgTps)) : '–'}</td>
       <td>${s.tps ? fmt(Math.round(s.tps)) : '–'}</td>
       <td>${s.ttftMs ? (s.ttftMs/1000).toFixed(1)+'s' : '–'}</td>
@@ -1607,7 +1617,7 @@ async function renderUsage() {
       <section class="usage-section">
         <header><h3>本地 session 吞吐</h3><span>${sessions.length} 个 ledger session · 观测 ACU ${fmt(totalAcu)}</span></header>
         <div class="section-body">
-          ${localRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache hit</th><th>平均 TPS</th><th>最新 TPS</th><th>TTFT</th><th>费用</th><th>覆盖</th></tr>${localRows}</table></div>` : emptyLocal}
+          ${localRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache hit</th><th>10m tokens</th><th>tokens/min</th><th>平均 TPS</th><th>最新 TPS</th><th>TTFT</th><th>费用</th><th>覆盖</th></tr>${localRows}</table></div>` : emptyLocal}
         </div>
       </section>
 
@@ -1628,7 +1638,7 @@ async function renderUsage() {
         </section>
         <section class="usage-section" style="margin-bottom:0">
           <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
-          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。</div>
+          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache 的精确窗口合计，不代表官方计费。</div>
         </section>
       </div>
     </div>`;

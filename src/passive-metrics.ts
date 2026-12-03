@@ -23,10 +23,26 @@ export interface PassiveMetrics {
   cacheReadTokens: number;
   avgTps: number | null;
   latestTps: number | null;
+  recent10m: BurnWindowMetrics;
+}
+
+export interface BurnWindowMetrics {
+  windowSec: number;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  totalTokens: number;
+  tokensPerMin: number | null;
+  outputTokensPerMin: number | null;
+  firstAt: number | null;
+  latestAt: number | null;
+  active: boolean;
 }
 
 interface ParsedMessage {
   nodeId: number;
+  createdAt: number;
   messageId: string;
   role: string;
   metrics: Record<string, any> | null;
@@ -52,7 +68,7 @@ function contextTokens(message: ParsedMessage) {
     ?? message.numTokensPreceding;
 }
 
-export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetrics {
+export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.floor(Date.now() / 1000)): PassiveMetrics {
   const byMessageId = new Map<string, ParsedMessage>();
   for (const row of rows) {
     const chat = parseJson(row.chat_message);
@@ -62,6 +78,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
     const messageId = String(chat.message_id ?? `node-${row.node_id}`);
     const parsed: ParsedMessage = {
       nodeId: Number(row.node_id),
+      createdAt: Number(row.created_at),
       messageId,
       role: String(chat.role ?? ''),
       metrics: chatMeta.metrics && typeof chatMeta.metrics === 'object' ? chatMeta.metrics : null,
@@ -89,6 +106,15 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
   const timed = operationalAssistants.filter((m) => Number(m.metrics?.tokens_per_sec) > 0 && Number(m.metrics?.output_tokens) > 0);
   const timedOutput = timed.reduce((n, m) => n + Number(m.metrics!.output_tokens), 0);
   const weightedSeconds = timed.reduce((n, m) => n + Number(m.metrics!.output_tokens) / Number(m.metrics!.tokens_per_sec), 0);
+  const windowSec = 600;
+  const windowRows = operationalAssistants.filter((m) => m.createdAt >= nowSec - windowSec);
+  const windowInput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.input_tokens) ?? 0), 0);
+  const windowOutput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.output_tokens) ?? 0), 0);
+  const windowCache = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_read_tokens) ?? 0), 0);
+  const firstAt = windowRows.length ? Math.min(...windowRows.map((m) => m.createdAt)) : null;
+  const latestAt = windowRows.length ? Math.max(...windowRows.map((m) => m.createdAt)) : null;
+  const elapsedSec = firstAt == null ? null : Math.min(windowSec, Math.max(60, nowSec - firstAt));
+  const totalTokens = windowInput + windowOutput + windowCache;
   return {
     compactionRounds,
     preCompactionTokens,
@@ -103,6 +129,19 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
     cacheReadTokens,
     avgTps: weightedSeconds > 0 ? timedOutput / weightedSeconds : null,
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
+    recent10m: {
+      windowSec,
+      turns: windowRows.length,
+      inputTokens: windowInput,
+      outputTokens: windowOutput,
+      cacheReadTokens: windowCache,
+      totalTokens,
+      tokensPerMin: elapsedSec ? totalTokens / (elapsedSec / 60) : null,
+      outputTokensPerMin: elapsedSec ? windowOutput / (elapsedSec / 60) : null,
+      firstAt,
+      latestAt,
+      active: latestAt != null && nowSec - latestAt <= 120,
+    },
   };
 }
 

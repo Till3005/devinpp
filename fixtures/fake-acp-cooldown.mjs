@@ -30,6 +30,7 @@ process.stdin.on('data', (chunk) => {
     else if (message.method === 'session/new') {
       reply(message, { sessionId: process.env.DEVINPP_FAKE_NEW_SESSION_ID ?? 'fake-probe', configOptions: configOptions() });
     } else if (message.method === 'session/load') {
+      if (process.env.DEVINPP_FAKE_LOAD_MARK_FILE) writeFileSync(process.env.DEVINPP_FAKE_LOAD_MARK_FILE, String(message.params.sessionId));
       const failedLoads = (process.env.DEVINPP_FAKE_FAIL_LOAD_IDS ?? '').split(',').filter(Boolean);
       if (failedLoads.includes(message.params.sessionId)) {
         send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'session load failed' } });

@@ -13,7 +13,7 @@ import { applyPolicy, loadPolicy, savePolicy, type PolicyMode } from './policy.t
 import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
-import { assessLocalSession } from './session-state.ts';
+import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
@@ -389,6 +389,7 @@ async function state() {
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const nowSec = Math.floor(Date.now() / 1000);
+  const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
   const locals = localSessions().map((l) => {
     const ledger = sessionById.get(l.id);
     const watcherPid = liveWatcherPid(l.id);
@@ -415,7 +416,11 @@ async function state() {
       try { watcherSince = Math.floor(statSync(watchPidPath(l.id)).mtimeMs / 1000); } catch {
       }
     }
-    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
+    const burnWindow = passiveMetrics.get(l.id)?.recent10m ?? null;
+    const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
+    const burn = assessBurnPressure(burnWindow, l.model, activeSession);
+    if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
+    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities) };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
@@ -434,6 +439,15 @@ async function state() {
       severity: 'critical',
       message: `组织周额度已到 ${cloudSnapshot.quota.weekly_percentage}%`,
       evidence: ['Desktop HUD 上报的 app.devin.ai quota'],
+    });
+  }
+  for (const local of visibleLocals) {
+    if (local.burn?.level === 'none') continue;
+    globalRisks.push({
+      kind: `burn_velocity:${local.id}`,
+      severity: local.burn.level === 'critical' ? 'critical' : 'warning',
+      message: `${local.id} ${local.burn.label}：${local.burn.reasons[0]}`,
+      evidence: [local.id, ...(local.burn.reasons ?? [])],
     });
   }
   const uncappedAutomations = (cloudSnapshot?.automations ?? []).filter((a: any) => a.enabled && !a.maxAcuLimit).map((a: any) => a.name || a.id);
@@ -594,6 +608,7 @@ function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, pas
   }
   usage.context.postCompactionCompleteTurns = Math.max(usage.context.postCompactionCompleteTurns, passive.postCompactionCompleteTurns);
   usage.context.postCompactionOutputTokens = Math.max(usage.context.postCompactionOutputTokens, passive.postCompactionOutputTokens);
+  (usage as any).recent10m = passive.recent10m;
   return usage;
 }
 

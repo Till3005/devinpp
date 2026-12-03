@@ -5,7 +5,7 @@ import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
 import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
-import { assessLocalSession } from './session-state.ts';
+import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages } from './passive-metrics.ts';
@@ -260,6 +260,42 @@ test('passive sqlite metrics dedupe branches and measure compaction continuation
   assert(metrics.avgTps && metrics.avgTps > 0);
 });
 
+test('passive sqlite metrics expose exact recent token velocity', () => {
+  const nowSec = 1_000_000;
+  const assistant = (nodeId: number, at: number, messageId: string, inputTokens: number, outputTokens: number, cacheReadTokens = 0) => ({
+    node_id: nodeId,
+    created_at: at,
+    chat_message: JSON.stringify({ message_id: messageId, role: 'assistant', content: 'OK', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, cache_read_tokens: cacheReadTokens, tokens_per_sec: 100 } } }),
+    metadata: '{}',
+  });
+  const metrics = analyzePassiveMessages([
+    assistant(1, nowSec - 1200, 'old', 999999, 9999),
+    assistant(2, nowSec - 300, 'a', 30000, 1000, 10000),
+    assistant(3, nowSec - 300, 'a', 30000, 1000, 10000),
+    assistant(4, nowSec - 120, 'b', 20000, 2000, 5000),
+  ], nowSec);
+  assert.equal(metrics.recent10m.turns, 2);
+  assert.equal(metrics.recent10m.inputTokens, 50000);
+  assert.equal(metrics.recent10m.outputTokens, 3000);
+  assert.equal(metrics.recent10m.cacheReadTokens, 15000);
+  assert.equal(metrics.recent10m.totalTokens, 68000);
+  assert.equal(Math.round(Number(metrics.recent10m.tokensPerMin)), 13600);
+  assert.equal(metrics.recent10m.active, true);
+});
+
+test('burn pressure warns only for active high-velocity sessions', () => {
+  const calm = assessBurnPressure({ turns: 1, inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, totalTokens: 1100, tokensPerMin: 1100, outputTokensPerMin: 100, active: true }, 'swe-2-high', true);
+  assert.equal(calm.level, 'none');
+  const inactive = assessBurnPressure({ turns: 2, inputTokens: 200000, outputTokens: 5000, cacheReadTokens: 0, totalTokens: 205000, tokensPerMin: 20500, outputTokensPerMin: 500, active: false }, 'swe-2-high', true);
+  assert.equal(inactive.level, 'none');
+  const hot = assessBurnPressure({ turns: 2, inputTokens: 90000, outputTokens: 5000, cacheReadTokens: 20000, totalTokens: 115000, tokensPerMin: 11500, outputTokensPerMin: 500, active: true }, 'swe-2-high', true);
+  assert.equal(hot.level, 'warning');
+  const critical = assessBurnPressure({ turns: 2, inputTokens: 240000, outputTokens: 11000, cacheReadTokens: 0, totalTokens: 251000, tokensPerMin: 25100, outputTokensPerMin: 1100, active: true }, 'swe-2-high', true);
+  assert.equal(critical.level, 'critical');
+  const paid = assessBurnPressure({ turns: 1, inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, totalTokens: 110, tokensPerMin: 110, outputTokensPerMin: 10, active: true }, 'claude-sonnet-4.5', true);
+  assert.equal(paid.level, 'warning');
+});
+
 test('usage aggregation tracks compaction context health', () => {
   const usage = (at: string, used: number) => ({ type: 'usage' as const, at, sessionId: 's', method: 'session/update', data: { used, size: 200000, _meta: {} } });
   const compaction = (at: string, status: string) => ({ type: 'notification' as const, at, sessionId: 's', method: '_cognition.ai/compaction', data: { status } });
@@ -438,6 +474,7 @@ test('queue cancellation before dispatch prompt prevents model burn', { timeout:
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-race-'));
   const queuePath = join(dir, 'queue.json');
   const promptFile = join(dir, 'prompt.txt');
+  const loadMarkFile = join(dir, 'load-mark.txt');
   const item = addQueueItem(queuePath, 'fake-session', 'Continue the previous task');
   const child = spawn(process.execPath, [
     join(process.cwd(), 'src/cli.ts'),
@@ -449,13 +486,15 @@ test('queue cancellation before dispatch prompt prevents model burn', { timeout:
     '--yes',
     `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`,
   ], {
-    env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_FAKE_SLOW_LOAD_MS: '500' },
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_PROMPT_FILE: promptFile, DEVINPP_FAKE_LOAD_MARK_FILE: loadMarkFile, DEVINPP_FAKE_SLOW_LOAD_MS: '500' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  const loadDeadline = Date.now() + 5000;
+  while (!existsSync(loadMarkFile) && Date.now() < loadDeadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(existsSync(loadMarkFile), true, output);
   assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
   const exitCode = await new Promise((resolve) => child.on('exit', resolve));
   assert.equal(exitCode, 0, output);
