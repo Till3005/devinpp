@@ -186,7 +186,7 @@ const PASSIVE_ROW_PROJECTION = `
   CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message) = 'object' THEN 1 ELSE 0 END ELSE 0 END valid,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.message_id') END message_id,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') END role,
-  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.metrics') END metrics,
+  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message, '$.metadata.metrics') = 'object' THEN json_extract(chat_message, '$.metadata.metrics') END END metrics,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.finish_reason') END finish_reason,
   CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.num_tokens_preceding') END num_tokens_preceding,
   CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.summarized_from') END summarized_from
