@@ -980,6 +980,13 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
   const promptFile = join(dir, 'prompt.txt');
   const queuePath = join(ledgerDir, 'queue.json');
   mkdirSync(ledgerDir, { recursive: true });
+  const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(dbDir, { recursive: true });
+  const cacheDb = new DatabaseSync(join(dbDir, 'sessions.db'));
+  cacheDb.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, model TEXT NOT NULL)');
+  cacheDb.prepare('INSERT INTO sessions (id, model) VALUES (?, ?)').run('session-c', 'swe-2-high');
+  cacheDb.prepare('INSERT INTO sessions (id, model) VALUES (?, ?)').run('paid-session', 'paid-model');
+  cacheDb.close();
   writeQueue(queuePath, [
     { id: 'q-cancel-a', sessionId: 'session-a', text: 'A', state: 'pending', createdAt: new Date().toISOString(), dueAt: new Date(Date.now() + 60_000).toISOString() },
     { id: 'q-cancel-b', sessionId: 'session-b', text: 'B', state: 'pending', createdAt: new Date().toISOString(), dueAt: new Date(Date.now() + 60_000).toISOString() },
@@ -1072,6 +1079,13 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal((await autoWarm.json()).auto, true);
     assert.equal(JSON.parse(readFileSync(join(ledgerDir, 'cache-keepalive.json'), 'utf8')).sessions['session-c'].auto, true);
+    const paidWarm = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'paid-session' }),
+    });
+    assert.equal(paidWarm.status, 400);
+    assert.equal(readQueue(queuePath).some((q) => q.sessionId === 'paid-session'), false);
     const cancelWarm = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

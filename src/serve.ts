@@ -690,6 +690,18 @@ function sessionWorkingDirectory(id: string) {
   }
 }
 
+function localSessionModel(id: string) {
+  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const row = db.prepare('SELECT model FROM sessions WHERE id = ?').get(id) as { model?: string } | undefined;
+    db.close();
+    return row?.model ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
@@ -1026,6 +1038,8 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        const model = localSessionModel(id);
+        if (!/swe-2/i.test(model ?? '')) return jsonFor(req, res, { error: 'cache keepalive requires an observed free-model local session' }, 400);
         if (typeof patch.auto === 'boolean') {
           const keeperState = readCacheKeepaliveState(ledgerDir);
           keeperState.sessions = { ...(keeperState.sessions ?? {}), [id]: { ...(keeperState.sessions?.[id] ?? {}), auto: patch.auto } };

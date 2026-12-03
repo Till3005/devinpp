@@ -989,8 +989,8 @@ async function renderDetail() {
         </div>
         ${state.features?.rescueQueue === false ? '<div style="color:var(--amber);font-size:11px;margin-top:8px">救援队列功能已在设置中关闭</div>' : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
-          <button class="btn" title="实验：排队一条可见的最小 OK prompt 来尝试刷新 prompt cache；会占用免费模型速率份额" onclick="cacheKeepalive()">保温缓存</button>
-          <button class="btn ${local?.cacheKeepaliveAuto ? 'danger' : ''}" title="实验：仅对这个 session 自动保温；每条都是真实可见 prompt，会占用免费模型速率份额" onclick="toggleCacheKeepaliveAuto()">${local?.cacheKeepaliveAuto ? '关闭自动保温' : '自动保温'}</button>
+          ${/swe-2/i.test(local?.model || '') ? `<button class="btn" title="实验：排队一条可见的最小 OK prompt 来尝试刷新 prompt cache；会占用免费模型速率份额" onclick="cacheKeepalive()">保温缓存</button>
+          <button class="btn ${local?.cacheKeepaliveAuto ? 'danger' : ''}" title="实验：仅对这个 session 自动保温；每条都是真实可见 prompt，会占用免费模型速率份额" onclick="toggleCacheKeepaliveAuto()">${local?.cacheKeepaliveAuto ? '关闭自动保温' : '自动保温'}</button>` : ''}
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
         </div>`}
