@@ -81,6 +81,7 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     const endAcu = lastSample.values[field];
     const hours = (lastSample.atMs - firstSample.atMs) / 3600_000;
     const deltaAcu = endAcu - startAcu;
+    const decreased = samples.some((sample, index) => index > 0 && sample.values[field] < samples[index - 1].values[field]);
     sessions.push({
       uuid,
       title: item.title,
@@ -93,11 +94,11 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
       endAcu,
       deltaAcu,
       acuPerHour: deltaAcu / hours,
-      decreased: deltaAcu < 0,
+      decreased,
     });
   }
   sessions.sort((a, b) => b.deltaAcu - a.deltaAcu);
-  const positive = sessions.filter((session) => session.deltaAcu > 0);
+  const positive = sessions.filter((session) => !session.decreased && session.deltaAcu > 0);
   return {
     windowHours: windowMs / 3600_000,
     samples: windowEntries.length,

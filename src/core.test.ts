@@ -442,16 +442,19 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
       { uuid: 'one', title: 'One', acuUsedIncludingChildren: 10 },
       { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 5 },
       { uuid: 'down', title: 'Down', acuUsedIncludingChildren: 9 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 10 },
     ]),
     entry(2, [
       { uuid: 'one', title: 'One', acuUsedIncludingChildren: 14 },
       { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 5 },
       { uuid: 'down', title: 'Down', acuUsedIncludingChildren: 7 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 2 },
       { uuid: 'single', acuUsedIncludingChildren: 3 },
     ]),
     entry(0, [
       { uuid: 'one', title: 'One', acuUsedIncludingChildren: 18 },
       { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 7 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 12 },
     ]),
   ], now);
   const one = result.sessions.find((session) => session.uuid === 'one');
@@ -460,6 +463,8 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
   assert.equal(one?.acuPerHour, 2);
   assert.equal(result.sessions.find((session) => session.uuid === 'two')?.deltaAcu, 2);
   assert.equal(result.sessions.find((session) => session.uuid === 'down')?.decreased, true);
+  assert.equal(result.sessions.find((session) => session.uuid === 'reset')?.decreased, true);
+  assert.equal(result.sessions.find((session) => session.uuid === 'reset')?.deltaAcu, 2);
   assert.equal(result.sessions.some((session) => session.uuid === 'single' || session.uuid === 'outside'), false);
   assert.equal(result.totalDeltaAcu, 10);
   assert.equal(result.totalAcuPerHour, 2.5);
