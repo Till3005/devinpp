@@ -381,7 +381,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .catch(() => {})
       .finally(() => { usageCache.busy = false; });
   }
-  const usageRows = (((usageCache.data || {}).modelUsage24h) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
+  const usageRows = (((usageCache.data || {}).modelUsage24h) || []).filter((row) => row && Number(row.input || 0) + Number(row.cache || 0) > 0);
   const allUsageRows = (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
   const topUsage = usageRows[0] || null;
   function usageChipTitle() {
@@ -572,7 +572,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       }));
       if (topUsage) {
         const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
-        strip.appendChild(stripChip('24h ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false ? '#d9a13c' : null, usageChipTitle()));
+        strip.appendChild(stripChip('24h ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false || topUsage.model === 'unknown' || topUsage.model === 'unattributed' ? '#d9a13c' : null, usageChipTitle()));
       } else if (allUsageRows.length) {
         strip.appendChild(stripChip('24h 本地 0', null, zeroUsageChipTitle()));
       }

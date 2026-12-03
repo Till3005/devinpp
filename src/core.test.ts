@@ -234,6 +234,7 @@ test('desktop hud exposes local model usage without weakening read boundaries', 
   assert.match(HUD_PAYLOAD, /24h本地模型调用级观测 token/);
   assert.match(HUD_PAYLOAD, /24h本地无模型调用/);
   assert.match(HUD_PAYLOAD, /localReadInit\(\)/);
+  assert.match(HUD_PAYLOAD, /usageRows = .*filter\(\(row\) => row && Number\(row\.input/);
   assert.ok(HUD_PAYLOAD.includes('调用\\ninput'));
   assert.ok(HUD_PAYLOAD.indexOf("stripAction('停止本轮'") < HUD_PAYLOAD.indexOf('if (topUsage) {'));
 });
