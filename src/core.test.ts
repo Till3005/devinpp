@@ -1086,6 +1086,14 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(paidWarm.status, 400);
     assert.equal(readQueue(queuePath).some((q) => q.sessionId === 'paid-session'), false);
+    writeFileSync(join(ledgerDir, 'cache-keepalive.json'), JSON.stringify({ sessions: { 'session-c': { auto: true }, 'paid-session': { auto: true } } }));
+    const disablePaid = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'paid-session', auto: false }),
+    });
+    assert.equal(disablePaid.ok, true);
+    assert.equal(JSON.parse(readFileSync(join(ledgerDir, 'cache-keepalive.json'), 'utf8')).sessions['paid-session'].auto, false);
     const cancelWarm = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

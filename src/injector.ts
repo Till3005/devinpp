@@ -804,7 +804,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if (rescue) kv('自动续跑', rescue.label, rescue.color, rescue.title);
           kv('缓存保温', l.cacheKeepaliveAuto ? (state.features?.cacheKeepalive ? '自动开启 · 实验' : '已开启 · 全局关闭') : '关闭/可手动', l.cacheKeepaliveAuto ? '#d9a13c' : null, '实验功能：保温是真实可见的最小 OK prompt，会占用免费模型速率份额');
-          if (/swe-2/i.test(l.model || '')) {
+          if (/swe-2/i.test(l.model || '') || l.cacheKeepaliveAuto) {
             window.__devinppArm = window.__devinppArm || {};
             const cacheRow = document.createElement('div');
             cacheRow.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
@@ -847,7 +847,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
                 .then(() => { auto.textContent = next ? '已开启' : '已关闭'; })
                 .catch(() => { auto.textContent = '失败'; auto.disabled = false; });
             };
-            cacheRow.appendChild(warm); cacheRow.appendChild(auto);
+            if (/swe-2/i.test(l.model || '')) cacheRow.appendChild(warm);
+            cacheRow.appendChild(auto);
             det.appendChild(cacheRow);
           }
           if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {

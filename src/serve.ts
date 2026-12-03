@@ -1039,14 +1039,16 @@ export function serve() {
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const model = localSessionModel(id);
-        if (!/swe-2/i.test(model ?? '')) return jsonFor(req, res, { error: 'cache keepalive requires an observed free-model local session' }, 400);
+        const freeModel = /swe-2/i.test(model ?? '');
         if (typeof patch.auto === 'boolean') {
+          if (patch.auto && !freeModel) return jsonFor(req, res, { error: 'cache keepalive requires an observed free-model local session' }, 400);
           const keeperState = readCacheKeepaliveState(ledgerDir);
           keeperState.sessions = { ...(keeperState.sessions ?? {}), [id]: { ...(keeperState.sessions?.[id] ?? {}), auto: patch.auto } };
           writeCacheKeepaliveState(ledgerDir, keeperState);
           publishSse('change', { kind: 'cache-keepalive', sessionId: id });
           return jsonFor(req, res, { ok: true, sessionId: id, auto: patch.auto, boundary: 'experimental: automatic warming sends visible minimal prompts and consumes rate-limit capacity' });
         }
+        if (!freeModel) return jsonFor(req, res, { error: 'cache keepalive requires an observed free-model local session' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         const existing = readQueue(queuePath).filter((q) => q.sessionId === id && q.reason === 'cache-keepalive' && q.state === 'pending').at(-1);
         const item = existing ?? addQueueItem(queuePath, id, CACHE_KEEPALIVE_PROMPT, undefined, 5, 'cache-keepalive');
