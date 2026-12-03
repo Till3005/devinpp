@@ -84,7 +84,6 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
   }
 
   const usageEvents = events.filter((e) => e.type === 'usage').map((e) => ({ at: e.at, ...usageFrom(e) }));
-  const ctxSizes = usageEvents.filter((u) => Number(u.size) > 0);
   const latestCtxUsed = Number(lastUsage?.used ?? 0);
   const latestCtxSize = Number(lastUsage?.size ?? 0);
   const maxUsage = usageEvents.reduce((best, u) => Number(u.used) > Number(best?.used ?? -1) ? u : best, null as any);

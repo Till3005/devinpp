@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -83,7 +83,7 @@ function costGuardMiddleware(): MiddlewareHooks & { description: string } {
         statusItems: [{ id: 'cost-guard-mode', text: `guard ${policy.masterSwitch ? policy.mode : 'off'}`, title: 'Devin++ middleware contribution', color: policy.mode === 'enforce' ? '#3fb970' : '#d9a13c' }],
       };
     },
-    onPrompt(input) {
+    onPrompt() {
       const policy = loadPolicy();
       const verdict = judgeModel(policy, undefined, undefined);
       if (!policy.masterSwitch || policy.mode === 'off') return;

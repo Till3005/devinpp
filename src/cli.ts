@@ -6,7 +6,7 @@ import { emitKeypressEvents } from 'node:readline';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
-import { launchDesktop, readInstance } from './desktop.ts';
+import { launchDesktop } from './desktop.ts';
 import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';

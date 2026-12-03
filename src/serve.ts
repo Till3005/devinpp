@@ -1058,7 +1058,7 @@ export function serve() {
             if (!entries.length) return jsonFor(req, res, { error: 'official model catalog unavailable; refusing to save unvalidated free-model policy' }, 503);
             catalogValidated = true;
             const matched: Array<ReturnType<typeof findModelCatalogEntry>> = allowedModels.map((model: string) => findModelCatalogEntry(entries, model));
-            const paidOrUnknown = allowedModels.filter((model: string, index: number) => matched[index]?.free !== true);
+            const paidOrUnknown = allowedModels.filter((_model: string, index: number) => matched[index]?.free !== true);
             if (paidOrUnknown.length) return jsonFor(req, res, { error: `allowed models must be exact official free models: ${paidOrUnknown.join(', ')}` }, 400);
             policy.allowedModels = matched.map((entry) => entry!.uid);
           }

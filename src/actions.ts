@@ -165,11 +165,6 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, message: string)
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-
-
-type ConfigOption = { id?: string; currentValue?: string };
-type SessionConfig = { configOptions?: ConfigOption[] };
-
 function localApiKey(): string | null {
   try {
     const text = readFileSync(join(homedir(), '.local/share/devin/credentials.toml'), 'utf8');
