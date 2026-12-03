@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -75,6 +75,27 @@ test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /当前回合会被取消/);
   assert.match(HUD_PAYLOAD, /force=1&session=/);
   assert.match(HUD_PAYLOAD, /api\/watch/);
+});
+
+test('CDP target selection never falls back to arbitrary browser pages', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify([{ type: 'page', url: 'https://evil.example', webSocketDebuggerUrl: 'ws://evil' }]), { status: 200 });
+  try {
+    assert.equal(await findWorkbenchTarget(9222), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('desktop queue cancellation uses confirmation and the injected write token', () => {
+  assert.match(HUD_PAYLOAD, /取消/);
+  assert.match(HUD_PAYLOAD, /确认取消/);
+  assert.match(HUD_PAYLOAD, /api\/queue\/cancel/);
+  assert.match(HUD_PAYLOAD, /x-devinpp-token/);
+  assert.match(HUD_PAYLOAD, /armedNow\(\)/);
+  assert.match(HUD_PAYLOAD, /已发送给模型的 prompt 无法撤回/);
+  assert.match(HUD_PAYLOAD, /续跑准备中/);
+  assert.match(HUD_PAYLOAD, /localWriteInit/);
 });
 
 test('forced close uses the protocol force metadata without inventing load params', async () => {
@@ -434,7 +455,7 @@ test('queue cancellation before dispatch prompt prevents model burn', { timeout:
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   await new Promise((resolve) => setTimeout(resolve, 120));
-  cancelQueueItems(queuePath, { id: item.id });
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
   const exitCode = await new Promise((resolve) => child.on('exit', resolve));
   assert.equal(exitCode, 0, output);
   assert.match(output, /no rescue prompt sent/);
@@ -664,6 +685,8 @@ test('queue dispatch rate-limit failure stays pending with a future retry instea
   assert.equal(after.state, 'pending');
   assert.equal(after.attempts, 1);
   assert.ok(Date.parse(after.dueAt ?? '') > Date.now() - 1000);
+  assert.equal(after.promptStartedAt, undefined);
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
 });
 
 test('probe backoff never hot-loops on an already-past reset', () => {
@@ -749,7 +772,7 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 20_000 },
   }
 });
 
-test('cancelled in-flight failure is recorded as failed rather than cancelled', { timeout: 20_000 }, async () => {
+test('in-flight prompts are not falsely cancellable and failure remains truthful', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-inflight-'));
   const queuePath = join(dir, 'queue.json');
   const promptFile = join(dir, 'prompt.txt');
@@ -764,11 +787,10 @@ test('cancelled in-flight failure is recorded as failed rather than cancelled', 
   const deadline = Date.now() + 5000;
   while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(existsSync(promptFile), true, output);
-  cancelQueueItems(queuePath, { id: item.id });
-  const exitCode = await new Promise((resolve) => child.on('exit', resolve));
-  assert.equal(exitCode, 0, output);
-  assert.match(output, /had already been sent and failed/);
-  assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'failed');
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 0);
+  assert.equal(Boolean(readQueue(queuePath).find((q) => q.id === item.id)?.promptStartedAt), true);
+  child.kill();
+  await new Promise((resolve) => child.on('exit', resolve));
 });
 
 test('queue cancellation during middleware prevents dispatch prompt', { timeout: 20_000 }, async () => {
@@ -831,6 +853,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       DEVINPP_CONTINUITY_SCAN_MS: '60000',
       DEVINPP_NOTIFY_SCAN_MS: '60000',
       DEVINPP_CDP_PORT: '19999',
+      DEVINPP_LOCAL_WRITE_TOKEN: 'test-local-write-token',
       DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
       DEVINPP_FAKE_PROMPT_FILE: promptFile,
     },
@@ -857,9 +880,31 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(hostile.status, 403);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    const desktopWithoutToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-a' }),
+    });
+    assert.equal(desktopWithoutToken.status, 403);
+    assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    const preflight = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'OPTIONS',
+      headers: { origin: 'vscode-file://vscode-app', 'access-control-request-headers': 'content-type,x-devinpp-token', 'access-control-request-method': 'POST' },
+    });
+    assert.equal(preflight.status, 204);
+    assert.match(preflight.headers.get('access-control-allow-headers') || '', /x-devinpp-token/);
+    const desktopWithToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json', 'x-devinpp-token': 'test-local-write-token' },
+      body: JSON.stringify({ sessionId: 'session-a' }),
+    });
+    assert.equal(desktopWithToken.ok, true, output);
+    assert.equal((await desktopWithToken.json()).cancelled, 1);
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-a')?.state, 'cancelled');
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-b')?.state, 'pending');
     const valid = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
     assert.equal(valid.ok, true, output);
-    assert.equal((await valid.json()).cancelled, 2);
+    assert.equal((await valid.json()).cancelled, 1);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'cancelled'), true);
     assert.equal(existsSync(promptFile), false);
   } finally {

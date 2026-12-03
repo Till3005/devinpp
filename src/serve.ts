@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync, statSync, renameSync } from 'node:fs';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
@@ -659,8 +660,10 @@ function usageReport() {
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
+export const LOCAL_WRITE_TOKEN = process.env.DEVINPP_LOCAL_WRITE_TOKEN ?? randomBytes(24).toString('hex');
 
 function trustedWriteOrigin(req: IncomingMessage) {
+  if (req.headers['x-devinpp-token'] === LOCAL_WRITE_TOKEN) return true;
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -678,6 +681,18 @@ export function serve() {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
     try {
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
+          'access-control-allow-headers': 'content-type,x-devinpp-token',
+          'access-control-max-age': '600',
+        });
+        return res.end();
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req)) {
+        return json(res, { error: 'untrusted origin' }, 403);
+      }
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(uiHtml);
@@ -993,7 +1008,6 @@ export function serve() {
       }
 
       if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
-        if (!trustedWriteOrigin(req)) return json(res, { error: 'untrusted origin' }, 403);
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
@@ -1127,7 +1141,7 @@ export function serve() {
       json(res, { error: e instanceof Error ? e.message : String(e) }, 500);
     }
   });
-  const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), () => state());
+  const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));
   activeInjector = injector;
   injector.start();
   const notifyScanMs = Math.max(1_000, Number(process.env.DEVINPP_NOTIFY_SCAN_MS ?? 15_000));

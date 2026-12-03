@@ -15,6 +15,7 @@ export interface QueueItem {
   sentAt?: string;
   failedAt?: string;
   cancelledAt?: string;
+  promptStartedAt?: string;
   error?: string;
   dueAt?: string;
   priority?: number;
@@ -97,7 +98,7 @@ export function cancelQueueItems(path: string, selector: { id?: string; sessionI
     const cancelledAt = new Date().toISOString();
     const cancelled: QueueItem[] = [];
     for (const item of items) {
-      if (item.state !== 'pending') continue;
+      if (item.state !== 'pending' || item.promptStartedAt) continue;
       const matches = selector.all === true || (selector.id != null && item.id === selector.id) || (selector.sessionId != null && item.sessionId === selector.sessionId);
       if (!matches) continue;
       item.state = 'cancelled';

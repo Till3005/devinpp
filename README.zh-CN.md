@@ -22,7 +22,7 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 - **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed；`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。
 - **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
-- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列和续跑状态。
+- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列、续跑状态，并可取消尚未发送的续跑。
 - **云端预算可见性**：控制台对账可见 cloud session、组织额度和启用的 automations；启停操作需要确认。
 - **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成和重要成本风险。
 

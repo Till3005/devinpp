@@ -117,8 +117,15 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .then((d) => { if (d) cb(d); })
       .catch(() => {});
   }
+  function localWriteInit(payload) {
+    return {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-devinpp-token': String((state && state.localWriteToken) || '') },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+    };
+  }
   function completeCloudAction(port, payload) {
-    return fetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', { method: 'POST', body: JSON.stringify(payload) }).catch(() => {});
+    return fetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', localWriteInit(payload)).catch(() => {});
   }
   function pollCloudActions(port, org) {
     if (cloud.actionsBusy) return;
@@ -267,7 +274,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         };
       }),
     };
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', { method: 'POST', body: JSON.stringify(snapshot) }).catch(() => {});
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', localWriteInit(snapshot)).catch(() => {});
   }
   // ---- desktop rate-limit notification plane ---------------------------
   function scanDesktopRateLimitNotification() {
@@ -286,7 +293,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       if (cache[signature] && now - cache[signature] < 60000) return;
       cache[signature] = now;
       for (const key of Object.keys(cache)) if (now - cache[key] > 3600000) delete cache[key];
-      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', { method: 'POST', body: JSON.stringify(parsed) }).catch(() => {});
+      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(parsed)).catch(() => {});
       return;
     }
   }
@@ -354,13 +361,15 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (!items.length) return null;
     const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
     const running = hudDispatching.indexOf(id) >= 0;
-    if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。优先级 P' + ((pending && pending.priority) || 50) };
+    if (pending && pending.promptStartedAt) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: '恢复 prompt 已发送给模型，无法撤回；正在等待本轮完成。' };
     if (pending) {
       const dueMs = Date.parse(pending.dueAt || '');
       const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
       const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
-      return { kind: 'pending', label: waitingProbe ? '续跑排队 ' + due : '待探测续跑', color: '#d9a13c', title: '恢复 prompt 已在持久队列；发送前会先探针确认限流解除。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
+      const label = running ? '续跑准备中' : waitingProbe ? '续跑排队 ' + due : '待探测续跑';
+      return { kind: 'pending', label, color: '#d9a13c', title: '恢复 prompt 仍在持久队列；取消可阻止尚未发送的 prompt，已发送给模型的 prompt 无法撤回。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
     }
+    if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。' };
     const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
     if (!terminal) return null;
     const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
@@ -446,7 +455,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       if (!prime.watching) {
         strip.appendChild(stripAction('观察', '让 Devin++ 观察这个 session，记录用量并在上下文危险时自动压缩', () => {
           if (!confirm('让 Devin++ watch ' + prime.id + '？这会接管本地 ACP 观察，不会发送新 prompt。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(prime.id), { method: 'POST' })
+          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(prime.id), localWriteInit())
             .then((r) => { if (!r.ok) throw new Error('watch failed'); })
             .catch((e) => alert('watch 失败：' + (e && e.message || e)));
         }));
@@ -454,7 +463,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       if (a.status === 'needs_rescue') {
         strip.appendChild(stripAction('排队救援', '把恢复 prompt 放进持久队列；不会立刻额外发送，daemon 到安全时间后统一处理', () => {
           if (!confirm('把 ' + prime.id + ' 加入救援队列？daemon 会在安全时间发送恢复 prompt；这不是无损 turn 内 steering。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: prime.id }) })
+          fetch('http://127.0.0.1:' + port + '/api/queue', localWriteInit({ sessionId: prime.id }))
             .then((r) => { if (!r.ok) throw new Error('queue failed'); window.open('http://127.0.0.1:' + port + '/', '_blank'); })
             .catch((e) => alert('排队救援失败：' + (e && e.message || e)));
         }));
@@ -643,6 +652,39 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           rbadge.style.cssText = 'flex-shrink:0;border-radius:999px;padding:1px 5px;font-size:9px;line-height:14px;color:' + (rescue.color || 'rgba(255,255,255,0.52)') + ';background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.06);';
           lrow.appendChild(rbadge);
         }
+        if (rescue && rescue.kind === 'pending') {
+          window.__devinppArm = window.__devinppArm || {};
+          const cancelKey = 'cancel:' + l.id;
+          const armedNow = () => (window.__devinppArm[cancelKey] || 0) > Date.now() - 8000;
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.textContent = armedNow() ? '确认取消' : '取消';
+          cancel.title = '取消这个 session 尚未发送的自动续跑。已发送给模型的 prompt 无法撤回；第一次点击仅确认。';
+          cancel.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.025);color:' + (armedNow() ? '#f53b3a' : 'rgba(255,255,255,0.52)') + ';font-size:9px;padding:1px 4px;cursor:pointer;';
+          cancel.onclick = (ev) => {
+            ev.stopPropagation();
+            if (!armedNow()) {
+              window.__devinppArm[cancelKey] = Date.now();
+              cancel.textContent = '确认取消';
+              return;
+            }
+            delete window.__devinppArm[cancelKey];
+            cancel.disabled = true;
+            cancel.textContent = '取消中';
+            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue/cancel', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-devinpp-token': String((state && state.localWriteToken) || '') },
+              body: JSON.stringify({ sessionId: l.id }),
+            })
+              .then(async (r) => {
+                const body = await r.json().catch(() => ({}));
+                cancel.textContent = r.ok && body.cancelled ? '已取消' : '失败';
+                if (!r.ok || !body.cancelled) cancel.disabled = false;
+              })
+              .catch(() => { cancel.textContent = '失败'; cancel.disabled = false; });
+          };
+          lrow.appendChild(cancel);
+        }
         const prio = document.createElement('button');
         prio.type = 'button';
         const currentPriority = Number(l.priority ?? 50);
@@ -655,7 +697,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           const idx = order.indexOf(currentPriority);
           const next = order[(idx + 1) % order.length];
           prio.disabled = true;
-          fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/priority', { method: 'POST', body: JSON.stringify({ sessionId: l.id, priority: next }) })
+          fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/priority', localWriteInit({ sessionId: l.id, priority: next }))
             .then(() => { prio.textContent = 'P' + next; prio.disabled = false; })
             .catch(() => { prio.textContent = 'P' + currentPriority; prio.disabled = false; });
         };
@@ -663,17 +705,17 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         if ((needsRescue || isActive) && !(liveRaw && liveRaw.watching)) {
           window.__devinppArm = window.__devinppArm || {};
           const armKey = 'take:' + l.id;
-          const armed = (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
+          const armedNow = () => (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
           const take = document.createElement('button');
           take.type = 'button';
-          take.textContent = armed ? '确认中断' : '接管';
-          take.title = armed
+          take.textContent = armedNow() ? '确认中断' : '接管';
+          take.title = armedNow()
             ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。'
             : '检测到最近 5 分钟内有活动。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。';
-          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.035);color:' + (armed ? '#f53b3a' : 'rgba(255,255,255,0.72)') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.035);color:' + (armedNow() ? '#f53b3a' : 'rgba(255,255,255,0.72)') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
           take.onclick = (ev) => {
             ev.stopPropagation();
-            if (!armed) {
+            if (!armedNow()) {
               window.__devinppArm[armKey] = Date.now();
               take.textContent = '确认中断';
               return;
@@ -681,7 +723,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             delete window.__devinppArm[armKey];
             take.disabled = true;
             take.textContent = '启动…';
-            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), { method: 'POST' })
+            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
               .then(async (r) => {
                 const body = await r.json().catch(() => ({}));
                 take.textContent = !r.ok ? '失败' : body.pending ? '启动中' : '已接管';
@@ -757,7 +799,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               const text = input.value.trim();
               if (!text) return;
               send.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: l.id, text }) })
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
                 .then(() => { send.textContent = '已发送'; input.value = ''; })
                 .catch(() => { send.textContent = '失败'; send.disabled = false; });
             };
@@ -776,7 +818,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             btn.onclick = (ev) => {
               ev.stopPropagation();
               btn.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: l.id }) })
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', localWriteInit({ sessionId: l.id }))
                 .then(() => { btn.textContent = '已排队'; })
                 .catch(() => { btn.textContent = '失败'; btn.disabled = false; });
             };
@@ -832,11 +874,11 @@ interface CdpTarget {
   webSocketDebuggerUrl?: string;
 }
 
-async function findWorkbenchTarget(port: number): Promise<CdpTarget | null> {
+export async function findWorkbenchTarget(port: number): Promise<CdpTarget | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
     const targets = (await res.json()) as CdpTarget[];
-    return targets.find((t) => t.type === 'page' && t.url.startsWith('vscode-file://')) ?? targets.find((t) => t.type === 'page') ?? null;
+    return targets.find((t) => t.type === 'page' && t.url.startsWith('vscode-file://')) ?? null;
   } catch {
     return null;
   }
