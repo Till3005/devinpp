@@ -8,6 +8,8 @@ if (!configPath) throw new Error('tsconfig.json not found');
 const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
 if (configFile.error) throw new Error(ts.flattenDiagnosticMessageText(configFile.error.messageText, '\n'));
 const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, root);
+const normalizedRoot = root.replace(/\\/g, '/');
+const sourceRoot = `${normalizedRoot}/src/`;
 const program = ts.createProgram(parsed.fileNames, parsed.options);
 const checker = program.getTypeChecker();
 
@@ -17,7 +19,7 @@ function rootSymbol(symbol) {
 
 const exportsBySymbol = new Map();
 for (const sourceFile of program.getSourceFiles()) {
-  if (!sourceFile.fileName.startsWith(`${root}${path.sep}src${path.sep}`) || sourceFile.fileName.endsWith('.d.ts')) continue;
+  if (!sourceFile.fileName.replace(/\\/g, '/').startsWith(sourceRoot) || sourceFile.fileName.endsWith('.d.ts')) continue;
   const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
   if (!moduleSymbol) continue;
   for (const exported of checker.getExportsOfModule(moduleSymbol)) {
