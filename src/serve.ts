@@ -690,6 +690,9 @@ export function serve() {
         });
         return res.end();
       }
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req)) {
+        return json(res, { error: 'untrusted origin' }, 403);
+      }
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(uiHtml);
@@ -1005,7 +1008,6 @@ export function serve() {
       }
 
       if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
-        if (!trustedWriteOrigin(req)) return json(res, { error: 'untrusted origin' }, 403);
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');

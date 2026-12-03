@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -77,6 +77,16 @@ test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /api\/watch/);
 });
 
+test('CDP target selection never falls back to arbitrary browser pages', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify([{ type: 'page', url: 'https://evil.example', webSocketDebuggerUrl: 'ws://evil' }]), { status: 200 });
+  try {
+    assert.equal(await findWorkbenchTarget(9222), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
   assert.match(HUD_PAYLOAD, /取消/);
   assert.match(HUD_PAYLOAD, /确认取消/);
@@ -84,6 +94,8 @@ test('desktop queue cancellation uses confirmation and the injected write token'
   assert.match(HUD_PAYLOAD, /x-devinpp-token/);
   assert.match(HUD_PAYLOAD, /armedNow\(\)/);
   assert.match(HUD_PAYLOAD, /已发送给模型的 prompt 无法撤回/);
+  assert.match(HUD_PAYLOAD, /续跑准备中/);
+  assert.match(HUD_PAYLOAD, /localWriteInit/);
 });
 
 test('forced close uses the protocol force metadata without inventing load params', async () => {
