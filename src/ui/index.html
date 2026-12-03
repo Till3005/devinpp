@@ -1607,6 +1607,7 @@ async function renderUsage() {
     </tr>`;
   }).join('');
 
+  const cloudSourceLabel = cloud?.source === 'official-api' ? '官方 API daemon 轮询' : 'Desktop HUD 被动同步';
   const cloudRows = sortedCloud.map((c) => {
     const main = `<tr><td><a href="https://app.devin.ai/sessions/${esc(c.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(c.title || c.uuid)}</a><div class="note">${esc(c.uuid)}</div></td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${cloudBurnLabel(c.uuid)}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`;
     const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div class="note">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
@@ -1661,7 +1662,7 @@ async function renderUsage() {
         <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p>
       </div>
       <div class="metric-grid">
-        <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
+        <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待官方云端同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待官方云端同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
         ${metric('官方计费 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 免费/未结算可为 0`, null, null)}
         ${metric('云端增量', cloudUsage?.totalDeltaAcu ? `+${fmtDecimal(cloudUsage.totalDeltaAcu)}` : '–', cloudUsage?.samples >= 2 ? `${cloudUsage.windowHours}h 窗口 · 实观测 ${cloudUsage.observedHours.toFixed(1)}h · ${cloudSnapshotAge}${cloudUsage.snapshotStale ? '（已过期）' : ''}` : '至少需要两次 quota 快照', null, cloudUsage?.totalDeltaAcu > 0 ? 'var(--amber)' : null)}
         ${metric('周额度消耗', quotaBurnValue, quotaBurnSub, null, quotaBurn?.projectedHoursToFull != null && quotaBurn.projectedHoursToFull < 24 ? 'var(--red)' : quotaBurn && !quotaBurn.decreased && quotaBurn.deltaPercentage > 0 ? 'var(--amber)' : null)}
@@ -1669,7 +1670,7 @@ async function renderUsage() {
         ${metric('官方模型目录', modelCatalogValue, modelCatalogSub, null, modelCatalog?.error ? 'var(--amber)' : null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
       </div>
-      ${!quota ? '<div class="banner" style="margin:0 0 14px">云端数据由 Desktop HUD 本地回传；未打开带注入的 Desktop 时为空。写入动作在已登录 renderer 内执行。</div>' : ''}
+      ${!quota ? '<div class="banner" style="margin:0 0 14px">云端 quota/automations 可由 daemon 官方 API 轮询；session 标题、per-session ACU 和写入动作仍依赖已登录的 Desktop renderer。</div>' : ''}
       ${incomplete ? `<div class="banner" style="margin:0 0 14px">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；这些记录不参与消耗合计。</div>` : ''}
 
       <section class="usage-section">
@@ -1778,6 +1779,7 @@ async function renderSettings() {
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],
     ['notifications', '系统通知', '出现救援需求、成本风险或额度高位时发送 macOS 通知。'],
+    ['cloudOfficial', '官方云端额度轮询', 'daemon 直接使用本机 Devin 凭证读取官方 organizations、quota 和 automations API；只读，不保存凭证。Desktop 注入仍负责可见 session 标题与 per-session ACU。'],
   ].map(([key, label, desc]) => `
     <div class="setting-row">
       <div class="setting-copy"><b>${label}</b><span>${desc}</span></div>

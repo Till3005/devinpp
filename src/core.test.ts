@@ -30,6 +30,7 @@ import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { riskNotificationKey } from './serve.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
+import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -825,6 +826,39 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
   const official = parse('Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).', Date.parse('2026-12-02T20:56:26.444Z'));
   assert.equal(official.resetAt, '2026-12-02T21:01:00.000Z');
   assert.equal(parse('Software update available', now), null);
+});
+
+test('official cloud snapshot discovers the single org and normalizes quota/automation evidence', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-official-cloud-'));
+  const credentials = join(dir, 'credentials.toml');
+  writeFileSync(credentials, 'windsurf_api_key = "fixture-key"\n');
+  const calls: string[] = [];
+  const fetchImpl = async (input: string) => {
+    calls.push(input);
+    const json = async () => {
+      if (input.endsWith('/api/organizations')) return [{ org_id: 'org-one', display_name: 'Org' }];
+      if (input.endsWith('/api/org-one/billing/quota/usage')) return { weekly_percentage: 97, daily_percentage: 0, weekly_reset_at: '2026-12-06T00:00:00-08:00' };
+      if (input.endsWith('/api/org-one/automations')) return [{ automation_id: 'a1', name: 'nightly', enabled: true, triggers: [{ event_type: 'schedule' }], max_acu_limit: null, can_turn_off: true }];
+      throw new Error(`unexpected ${input}`);
+    };
+    return { ok: true, status: 200, json, text: async () => '' };
+  };
+  const snapshot = await fetchOfficialCloudSnapshot({ credentialsPath: credentials, fetchImpl });
+  assert.equal(snapshot.source, 'official-api');
+  assert.equal(snapshot.orgId, 'org-one');
+  assert.equal((snapshot.quota as any).weekly_percentage, 97);
+  assert.deepEqual(snapshot.automations, [{ id: 'a1', name: 'nightly', enabled: true, kind: null, triggerTypes: ['schedule'], maxAcuLimit: null, invocationLimit: null, invocationLimitWindowSeconds: null, maxConcurrentRuns: null, lastInvocationAt: null, lastInvocationSuccess: null, canTurnOff: true }]);
+  assert.equal(calls.some((url) => url.endsWith('/api/organizations')), true);
+  assert.equal(calls.some((url) => url.endsWith('/api/org-one/billing/quota/usage')), true);
+  assert.equal(calls.some((url) => url.endsWith('/api/org-one/automations')), true);
+});
+
+test('official cloud snapshot refuses to guess across multiple orgs', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-official-cloud-orgs-'));
+  const credentials = join(dir, 'credentials.toml');
+  writeFileSync(credentials, 'windsurf_api_key = "fixture-key"\n');
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => [{ org_id: 'org-one' }, { org_id: 'org-two' }], text: async () => '' });
+  await assert.rejects(fetchOfficialCloudSnapshot({ credentialsPath: credentials, fetchImpl }), /multiple organizations/);
 });
 
 test('cloud usage history attributes positive ACU deltas to sessions', () => {

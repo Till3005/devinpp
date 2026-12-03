@@ -26,7 +26,7 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 - **Experimental cache keep-alive**: an opt-in middleware plugin can queue one visible minimal `OK` prompt for explicitly enabled watched idle free-model sessions with meaningful context near the estimated prompt-cache TTL. It is off by default and per-session because warming itself consumes rate-limit capacity.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
 - **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
-- **Cloud budget visibility**: the console reconciles visible cloud sessions, organization quota, 24-hour cloud ACU deltas, and enabled automations; automation enable/disable actions require confirmation.
+- **Cloud budget visibility**: the daemon can directly poll official organizations, quota, and automation APIs with the local Devin credential; the console reconciles that data with visible cloud sessions and 24-hour cloud ACU deltas. Automation enable/disable actions still require the signed-in Desktop renderer and confirmation.
 - **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 
 ## Quick start
@@ -79,7 +79,7 @@ Most state-changing commands print a dry run first and require `--yes`. Probe an
 
 Devin++ runs one local daemon at `127.0.0.1:3426`. The daemon owns the append-only ledger, recovery queue, rate-limit probe state, notification state, and middleware lifecycle. The web console, CLI, xbar plugin, and Desktop status layer are thin clients over that state. Browser access to local daemon data is restricted to the console itself or the injected Desktop client. Session IDs accepted by the API are constrained before they are used in ledger, export, or watcher file paths.
 
-Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for its core functionality; the optional zh localization patch is a separate project. Cloud data is read through the signed-in Desktop renderer when available and cached locally with timestamps.
+Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for its core functionality; the optional zh localization patch is a separate project. Quota and automation data are read through official APIs using the local Devin credential when available; per-session cloud detail and write actions still use the signed-in Desktop renderer. Snapshots are cached locally with timestamps.
 
 ## Safety and limits
 

@@ -29,6 +29,7 @@ import { readLocalSessions } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
+import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './model-catalog.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -44,11 +45,13 @@ function readCloudSnapshot() {
 }
 function writeCloudSnapshot(snapshot: any) {
   const path = cloudSnapshotPath();
+  mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(snapshot));
   renameSync(tmp, path);
 }
 let cloudSnapshot: any = readCloudSnapshot();
+let officialCloudStatus: { lastAt?: string; lastError?: string; orgId?: string } = {};
 let activeInjector: CdpInjector | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
@@ -532,9 +535,24 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus };
 }
 
+
+async function scanOfficialCloud() {
+  if (!loadFeatures().cloudOfficial) return;
+  try {
+    const official = await fetchOfficialCloudSnapshot();
+    const existingSessions = Array.isArray(cloudSnapshot?.sessions) ? cloudSnapshot.sessions : [];
+    cloudSnapshot = { ...official, sessions: existingSessions };
+    writeCloudSnapshot(cloudSnapshot);
+    recordQuotaSnapshot(cloudSnapshot);
+    officialCloudStatus = { lastAt: official.at, orgId: official.orgId };
+    publishSse('change', { kind: 'cloud-official' });
+  } catch (e) {
+    officialCloudStatus = { ...officialCloudStatus, lastError: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 export function riskNotificationKey(risk: { kind?: string; severity?: string }) {
   return `risk:${risk.severity ?? 'unknown'}:${risk.kind ?? 'unknown'}`;
@@ -1086,7 +1104,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix', 'cacheKeepalive']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix', 'cacheKeepalive', 'cloudOfficial']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -1519,6 +1537,16 @@ export function serve() {
       .finally(() => { cacheKeepaliveScanning = false; });
   }, Math.max(5_000, Number(process.env.DEVINPP_CACHE_KEEPALIVE_SCAN_MS ?? 30_000)));
   cacheKeepaliveScanner.unref();
+  let officialCloudScanning = false;
+  const officialCloudScanner = setInterval(() => {
+    if (officialCloudScanning) return;
+    officialCloudScanning = true;
+    void scanOfficialCloud()
+      .catch((e) => console.error(`official-cloud scan failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => { officialCloudScanning = false; });
+  }, Math.max(30_000, Number(process.env.DEVINPP_CLOUD_OFFICIAL_SCAN_MS ?? 120_000)));
+  officialCloudScanner.unref();
+  void scanOfficialCloud().catch((e) => console.error(`official-cloud scan failed: ${e instanceof Error ? e.message : String(e)}`));
   let middlewareTicking = false;
   const middlewareTicker = setInterval(() => {
     if (!loadFeatures().extensionHost || middlewareTicking) return;
