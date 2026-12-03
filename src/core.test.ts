@@ -473,7 +473,7 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
   const stale = analyzeCloudUsageHistory([
     entry(4, [{ uuid: 'one', acuUsedIncludingChildren: 10 }]),
     entry(0, [{ uuid: 'one', acuUsedIncludingChildren: 11 }]),
-  ], now + 11 * 60_000);
+  ], now + 36 * 60_000);
   assert.equal(stale.snapshotStale, true);
 });
 
@@ -1311,11 +1311,11 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
       }),
     });
     assert.equal((await postSnapshot(30_000, 8)).ok, true);
-    assert.equal(readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n').length, 2);
-    assert.equal((await postSnapshot(121_000, 8)).ok, true);
+    assert.equal(readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n').length, 3);
+    assert.equal((await postSnapshot(121_000, 9)).ok, true);
     const lines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
-    assert.equal(lines.length, 3);
-    assert.equal(JSON.parse(lines.at(-1)!).sessions[0].acuUsedIncludingChildren, 8);
+    assert.equal(lines.length, 4);
+    assert.equal(JSON.parse(lines.at(-1)!).sessions[0].acuUsedIncludingChildren, 9);
   } finally {
     child.kill();
   }
