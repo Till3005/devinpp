@@ -77,6 +77,15 @@ test('active local sessions expose confirmed forced takeover action', () => {
   assert.match(HUD_PAYLOAD, /api\/watch/);
 });
 
+test('desktop queue cancellation uses confirmation and the injected write token', () => {
+  assert.match(HUD_PAYLOAD, /取消/);
+  assert.match(HUD_PAYLOAD, /确认取消/);
+  assert.match(HUD_PAYLOAD, /api\/queue\/cancel/);
+  assert.match(HUD_PAYLOAD, /x-devinpp-token/);
+  assert.match(HUD_PAYLOAD, /armedNow\(\)/);
+  assert.match(HUD_PAYLOAD, /已发送给模型的 prompt 无法撤回/);
+});
+
 test('forced close uses the protocol force metadata without inventing load params', async () => {
   const original = AcpClient.prototype.request;
   const calls: Array<{ method: string; params: unknown }> = [];
@@ -831,6 +840,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       DEVINPP_CONTINUITY_SCAN_MS: '60000',
       DEVINPP_NOTIFY_SCAN_MS: '60000',
       DEVINPP_CDP_PORT: '19999',
+      DEVINPP_LOCAL_WRITE_TOKEN: 'test-local-write-token',
       DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
       DEVINPP_FAKE_PROMPT_FILE: promptFile,
     },
@@ -857,9 +867,31 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(hostile.status, 403);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    const desktopWithoutToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-a' }),
+    });
+    assert.equal(desktopWithoutToken.status, 403);
+    assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    const preflight = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'OPTIONS',
+      headers: { origin: 'vscode-file://vscode-app', 'access-control-request-headers': 'content-type,x-devinpp-token', 'access-control-request-method': 'POST' },
+    });
+    assert.equal(preflight.status, 204);
+    assert.match(preflight.headers.get('access-control-allow-headers') || '', /x-devinpp-token/);
+    const desktopWithToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json', 'x-devinpp-token': 'test-local-write-token' },
+      body: JSON.stringify({ sessionId: 'session-a' }),
+    });
+    assert.equal(desktopWithToken.ok, true, output);
+    assert.equal((await desktopWithToken.json()).cancelled, 1);
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-a')?.state, 'cancelled');
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-b')?.state, 'pending');
     const valid = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
     assert.equal(valid.ok, true, output);
-    assert.equal((await valid.json()).cancelled, 2);
+    assert.equal((await valid.json()).cancelled, 1);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'cancelled'), true);
     assert.equal(existsSync(promptFile), false);
   } finally {

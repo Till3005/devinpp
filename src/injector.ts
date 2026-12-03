@@ -643,6 +643,39 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           rbadge.style.cssText = 'flex-shrink:0;border-radius:999px;padding:1px 5px;font-size:9px;line-height:14px;color:' + (rescue.color || 'rgba(255,255,255,0.52)') + ';background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.06);';
           lrow.appendChild(rbadge);
         }
+        if (rescue && rescue.kind === 'pending') {
+          window.__devinppArm = window.__devinppArm || {};
+          const cancelKey = 'cancel:' + l.id;
+          const armedNow = () => (window.__devinppArm[cancelKey] || 0) > Date.now() - 8000;
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.textContent = armedNow() ? '确认取消' : '取消';
+          cancel.title = '取消这个 session 尚未发送的自动续跑。已发送给模型的 prompt 无法撤回；第一次点击仅确认。';
+          cancel.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.025);color:' + (armedNow() ? '#f53b3a' : 'rgba(255,255,255,0.52)') + ';font-size:9px;padding:1px 4px;cursor:pointer;';
+          cancel.onclick = (ev) => {
+            ev.stopPropagation();
+            if (!armedNow()) {
+              window.__devinppArm[cancelKey] = Date.now();
+              cancel.textContent = '确认取消';
+              return;
+            }
+            delete window.__devinppArm[cancelKey];
+            cancel.disabled = true;
+            cancel.textContent = '取消中';
+            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue/cancel', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-devinpp-token': String((state && state.localWriteToken) || '') },
+              body: JSON.stringify({ sessionId: l.id }),
+            })
+              .then(async (r) => {
+                const body = await r.json().catch(() => ({}));
+                cancel.textContent = r.ok && body.cancelled ? '已取消' : '失败';
+                if (!r.ok || !body.cancelled) cancel.disabled = false;
+              })
+              .catch(() => { cancel.textContent = '失败'; cancel.disabled = false; });
+          };
+          lrow.appendChild(cancel);
+        }
         const prio = document.createElement('button');
         prio.type = 'button';
         const currentPriority = Number(l.priority ?? 50);
@@ -663,17 +696,17 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         if ((needsRescue || isActive) && !(liveRaw && liveRaw.watching)) {
           window.__devinppArm = window.__devinppArm || {};
           const armKey = 'take:' + l.id;
-          const armed = (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
+          const armedNow = () => (window.__devinppArm[armKey] || 0) > Date.now() - 8000;
           const take = document.createElement('button');
           take.type = 'button';
-          take.textContent = armed ? '确认中断' : '接管';
-          take.title = armed
+          take.textContent = armedNow() ? '确认中断' : '接管';
+          take.title = armedNow()
             ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。'
             : '检测到最近 5 分钟内有活动。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。';
-          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.035);color:' + (armed ? '#f53b3a' : 'rgba(255,255,255,0.72)') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
+          take.style.cssText = 'flex-shrink:0;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.035);color:' + (armedNow() ? '#f53b3a' : 'rgba(255,255,255,0.72)') + ';font-size:10px;padding:1px 5px;cursor:pointer;';
           take.onclick = (ev) => {
             ev.stopPropagation();
-            if (!armed) {
+            if (!armedNow()) {
               window.__devinppArm[armKey] = Date.now();
               take.textContent = '确认中断';
               return;
