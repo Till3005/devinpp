@@ -32,7 +32,7 @@ export interface CloudUsageAttribution {
 }
 
 const ACU_FIELDS = ['acuUsedIncludingChildren', 'acuUsed', 'acuSinceReset'] as const;
-export const CLOUD_SNAPSHOT_STALE_MS = 10 * 60 * 1000;
+export const CLOUD_SNAPSHOT_STALE_MS = 35 * 60 * 1000;
 
 function finiteNumber(value: unknown) {
   if (value == null || value === '') return null;
