@@ -23,7 +23,7 @@ import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, re
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
-import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
+import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
@@ -215,9 +215,10 @@ function reusableProbeAvailability() {
   return null;
 }
 
-function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
+function startQueueDispatch(id: string, queuePath: string) {
   const pending = readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending');
-  const item = ignoreDue ? sortRescueQueue(pending)[0] : nextDispatchableQueueItem(pending);
+  if (!pending.length) throw new Error('no pending queue item');
+  const item = nextDispatchableQueueItem(pending);
   if (!item) throw new Error('no dispatchable queue item');
   const running = liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
@@ -1373,7 +1374,7 @@ export function serve() {
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         try {
-          const started = startQueueDispatch(id, queuePath, true);
+          const started = startQueueDispatch(id, queuePath);
           return jsonFor(req, res, { ok: true, already: started.already, pending: !started.already, item: started.item });
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);

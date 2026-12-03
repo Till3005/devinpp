@@ -1688,6 +1688,19 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       if (!up) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(up, true, output);
+    const emptyDispatch = await fetch(`http://127.0.0.1:${port}/api/queue/dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'missing-session' }),
+    });
+    assert.equal(emptyDispatch.status, 404);
+    const futureDispatch = await fetch(`http://127.0.0.1:${port}/api/queue/dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-a' }),
+    });
+    assert.equal(futureDispatch.status, 409);
+    assert.equal(existsSync(join(ledgerDir, 'session-a.dispatch.pid')), false);
     const interrupt = await fetch(`http://127.0.0.1:${port}/api/interrupt`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
