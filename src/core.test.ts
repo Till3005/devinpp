@@ -435,6 +435,9 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
   const entry = (hoursAgo: number, sessions: any[]) => ({ at: at(hoursAgo), sessions });
   const result = analyzeCloudUsageHistory([
     entry(30, [{ uuid: 'outside', acuUsedIncludingChildren: 100 }, { uuid: 'one', acuUsedIncludingChildren: 1 }]),
+    entry(5, [
+      { uuid: 'one', title: 'One', acuUsedIncludingChildren: null },
+    ]),
     entry(4, [
       { uuid: 'one', title: 'One', acuUsedIncludingChildren: 10 },
       { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 5 },

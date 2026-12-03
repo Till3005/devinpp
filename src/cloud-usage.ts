@@ -32,6 +32,7 @@ export interface CloudUsageAttribution {
 const ACU_FIELDS = ['acuUsedIncludingChildren', 'acuUsed', 'acuSinceReset'] as const;
 
 function finiteNumber(value: unknown) {
+  if (value == null || value === '') return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
