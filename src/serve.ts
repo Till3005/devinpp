@@ -827,6 +827,7 @@ function usageReport() {
       ...usage,
       configuredModel,
       usageByModel: computed.usageByModel,
+      usage24h: { turns: 0, input: 0, output: 0, cache: 0 },
       ledgerUsage: { turns: computed.usage.turns, input: computed.usage.input, output: computed.usage.output, cache: computed.usage.cache },
       modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null,
     });
@@ -845,6 +846,7 @@ function usageReport() {
   };
   const since24hMs = Date.now() - 86400000;
   for (const session of sessions.filter((s) => !s.internal)) {
+    const usage24h = session.usage24h;
     const passiveParts = passiveMetrics.get(session.id)?.modelUsage ?? [];
     const ledgerParts = (session.usageByModel ?? []) as Array<{ model: string; turns: number; input: number; output: number; cache: number }>;
     const passiveHasKnownModel = passiveParts.some((part) => part.model !== 'unknown');
@@ -854,6 +856,10 @@ function usageReport() {
     const usePassive24h = passive24hParts.length && (passive24hHasKnownModel || !ledger24hParts.length);
     for (const part of usePassive24h ? passive24hParts : ledger24hParts) {
       const normalized = 'assistantTurns' in part ? { turns: part.assistantTurns, input: part.inputTokens, output: part.outputTokens, cache: part.cacheReadTokens } : part;
+      usage24h.turns += normalized.turns;
+      usage24h.input += normalized.input;
+      usage24h.output += normalized.output;
+      usage24h.cache += normalized.cache;
       const entry = findModelCatalogEntry(catalog.entries, part.model);
       const key = entry?.uid ?? part.model ?? 'unknown';
       addModelUsage(modelUsage24hMap, key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, normalized);

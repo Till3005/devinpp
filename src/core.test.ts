@@ -769,6 +769,8 @@ test('web console and Desktop HUD scripts remain parseable', () => {
   assert.equal(scripts.length > 0, true);
   assert.match(html, /24h 模型归因/);
   assert.match(html, /modelUsage24hRows \? renderModelUsageTable/);
+  assert.match(html, /24h in\+cache/);
+  assert.match(html, /usage24hCell/);
   const sources = [['hud.js', HUD_PAYLOAD], ...scripts.map((source, index) => [`web-${index}.js`, source] as const)];
   for (const [name, source] of sources) {
     const file = join(dir, name);
@@ -1871,6 +1873,8 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const passive24h = body?.modelUsage24h?.find((row: any) => row.model === 'swe-2-high-lightning');
     assert.equal(passive24h?.input, 123, output);
     assert.equal(body?.modelUsage24h?.some((row: any) => row.model === 'unknown'), false, output);
+    const passiveOnlyUsage = body?.sessions?.find((row: any) => row.id === 'passive-only')?.usage24h;
+    assert.deepEqual(passiveOnlyUsage, { turns: 1, input: 123, output: 4, cache: 5 }, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
