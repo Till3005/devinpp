@@ -1551,7 +1551,8 @@ export function serve() {
             console.error(`auto-rescue probe failed; rescheduled ${item.id}: ${probe.error}`);
             return;
           }
-          startQueueDispatch(item.sessionId, queuePath);
+          const currentItem = nextDispatchableQueueItem(readQueue(queuePath));
+          if (currentItem) startQueueDispatch(currentItem.sessionId, queuePath);
         } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
         finally { probeInFlight = false; }
       })();
