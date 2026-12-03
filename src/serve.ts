@@ -4,7 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, interruptActiveTurn, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -985,6 +985,18 @@ export function serve() {
 
       if (url.pathname === '/api/official') {
         return jsonFor(req, res, officialCapabilities());
+      }
+
+      if (url.pathname === '/api/interrupt' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = String(patch.sessionId ?? '');
+        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        await interruptActiveTurn(id, {});
+        appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'interrupt_sent', at: new Date().toISOString(), sessionId: id, method: 'session/cancel', data: { reason: String(patch.reason ?? 'manual').slice(0, 200) } });
+        publishSse('change', { kind: 'interrupt', sessionId: id });
+        return jsonFor(req, res, { ok: true, sessionId: id, sent: true, boundary: 'session/cancel is best-effort and does not refund consumed tokens' });
       }
 
       if (url.pathname === '/api/steer' && req.method === 'POST') {

@@ -921,6 +921,7 @@ async function renderDetail() {
   const burnWindow = local?.burnWindow;
   const burnTone = local?.burn?.level === 'critical' ? 'zero' : '';
   const burnTitle = (local?.burn?.reasons || []).join('\n') || '最近 10 分钟 input/output/cache 精确合计；速率按窗口内实际经过时间折算';
+  const canInterrupt = local?.assessment?.status === 'possibly_active' || local?.watching;
   const ctxPct = s.ctx?.used && s.ctx?.size ? Math.min(100, Math.round((s.ctx.used / s.ctx.size) * 100)) : null;
   $('#content').innerHTML = `
     <div class="detail-head detail-hero">
@@ -934,6 +935,7 @@ async function renderDetail() {
           ? `<button class="btn danger" onclick="unwatch()">停止观察</button>`
           : `<button class="btn primary" onclick="watch(false)">开始观察</button>
              <button class="btn danger" onclick="watch(true)">强制接管</button>`}
+        ${canInterrupt ? `<button class="btn danger" onclick="interruptTurn()">停止本轮</button>` : ''}
         <button class="btn" onclick="exportSession()">导出</button>
         <button class="btn quiet-danger" onclick="deleteSession()">删除</button>
       </div>
@@ -1063,6 +1065,14 @@ window.setPriority = async (id, priority) => {
   else showToast(`续跑优先级已设为 P${body.priority}`);
   setTimeout(load, 300);
 };
+window.interruptSession = async (id) => {
+  if (!confirm(`发送官方 session/cancel 给 ${id}？这会尽量停止当前生成；已消耗 token 不会退回。`)) return;
+  const r = await fetch('/api/interrupt', { method: 'POST', body: JSON.stringify({ sessionId: id, reason: 'manual-ui' }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('停止失败：' + (body.error || r.status));
+  else showToast('已发送停止本轮请求');
+  setTimeout(load, 500);
+};
 window.watchSession = async (id, force) => {
   if (force && !confirm('强制接管会关闭当前 ACP/Desktop 句柄；如果 session 正在生成，当前回合会被取消。确认继续？')) return;
   const r = await fetch('/api/watch?session=' + encodeURIComponent(id) + (force ? '&force=1' : ''), { method: 'POST' });
@@ -1075,6 +1085,7 @@ window.unwatchSession = async (id) => {
   await fetch('/api/unwatch?session=' + encodeURIComponent(id), { method: 'POST' });
   setTimeout(load, 500);
 };
+window.interruptTurn = () => interruptSession(selected);
 window.watch = (force) => watchSession(selected, force);
 window.unwatch = () => unwatchSession(selected);
 window.backToBoard = () => { selected = null; document.body.classList.remove('has-selection'); renderSidebar(); renderBoard(); };
@@ -1410,8 +1421,9 @@ function renderSessionCard(item) {
         ${[[100,'P100 关键'],[90,'P90 高'],[50,'P50 普通'],[10,'P10 低'],[0,'P0 暂停']].map(([v,label]) => `<option value="${v}" ${Number(item.priority ?? 50) === v ? 'selected' : ''}>${label}</option>`).join('')}
       </select>
       ${item.watching
-        ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停止</button>`
+        ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停watch</button>`
         : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
+      ${(item.assessment?.status === 'possibly_active' || item.watching) ? `<button class="mini-btn danger" title="发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回" onclick="event.stopPropagation();interruptSession(${esc(qid)})">停止本轮</button>` : ''}
       ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
       ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
       ${(uiRegistry.sessionActions || []).map((a) => {

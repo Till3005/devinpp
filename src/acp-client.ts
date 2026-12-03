@@ -152,6 +152,12 @@ export class AcpClient {
     this.#send({ jsonrpc: '2.0', method, params: params ?? {} });
   }
 
+  flush() {
+    return new Promise<void>((resolve, reject) => {
+      this.#proc.stdin.write('', (error) => error ? reject(error) : resolve());
+    });
+  }
+
   // ---- ACP surface ----
 
   initialize(clientInfo: { name: string; version: string }, capabilities: Json = {}) {

@@ -203,6 +203,19 @@ export function unattendedPermissionOutcome(params: any) {
   return { outcome: { outcome: 'selected', optionId: allow }, _devinppEvidence: evidence };
 }
 
+
+export async function interruptActiveTurn(sessionId: string, opts: { bin?: string; auth?: string } = {}) {
+  const client = await connectAuthed(opts);
+  try {
+    client.cancel(sessionId);
+    await withTimeout(client.flush(), 5_000, 'session/cancel write timed out');
+    await withTimeout(client.sessionList(), 5_000, 'session/cancel processing timed out');
+    return { sessionId, sent: true };
+  } finally {
+    client.dispose();
+  }
+}
+
 export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent?: (method: string, params: any) => void; onMessage?: (message: any) => void }) {
   const client = new AcpClient({
     bin: opts.bin,

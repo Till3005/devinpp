@@ -1,7 +1,7 @@
 export type Json = Record<string, any>;
 
 export interface NormalizedEvent {
-  type: 'usage' | 'turn_stats' | 'agent_stopped' | 'error' | 'notification' | 'response' | 'steer_sent';
+  type: 'usage' | 'turn_stats' | 'agent_stopped' | 'error' | 'notification' | 'response' | 'steer_sent' | 'interrupt_sent';
   at: string;
   sessionId?: string;
   method?: string;

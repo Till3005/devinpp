@@ -464,6 +464,14 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             .catch((e) => alert('watch 失败：' + (e && e.message || e)));
         }));
       }
+      if (a.status === 'possibly_active' || prime.watching) {
+        strip.appendChild(stripAction('停止本轮', '发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回', () => {
+          if (!confirm('发送 session/cancel 给 ' + prime.id + '？已消耗 token 不会退回。')) return;
+          fetch('http://127.0.0.1:' + port + '/api/interrupt', localWriteInit({ sessionId: prime.id, reason: 'desktop-hud' }))
+            .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'interrupt failed'); })
+            .catch((e) => alert('停止失败：' + (e && e.message || e)));
+        }));
+      }
       if (a.status === 'needs_rescue') {
         strip.appendChild(stripAction('排队救援', '把恢复 prompt 放进持久队列；不会立刻额外发送，daemon 到安全时间后统一处理', () => {
           if (!confirm('把 ' + prime.id + ' 加入救援队列？daemon 会在安全时间发送恢复 prompt；这不是无损 turn 内 steering。')) return;

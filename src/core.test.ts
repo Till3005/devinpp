@@ -903,6 +903,20 @@ export default { async onPrompt() {
   assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'cancelled');
 });
 
+test('interrupt command sends the official session cancel notification', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-interrupt-cli-'));
+  const cancelFile = join(dir, 'cancel.txt');
+  const res = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'interrupt', 'fake-session', '--yes', `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`], {
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_CANCEL_FILE: cancelFile },
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /interrupt sent/);
+  assert.match(res.stdout, /does not refund/);
+  assert.equal(readFileSync(cancelFile, 'utf8'), 'fake-session');
+});
+
 test('queue cancel endpoint cancels all pending work without dispatching it', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-api-'));
   const ledgerDir = join(dir, 'ledger');
@@ -927,6 +941,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       DEVINPP_LOCAL_WRITE_TOKEN: 'test-local-write-token',
       DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
       DEVINPP_FAKE_PROMPT_FILE: promptFile,
+      DEVINPP_FAKE_CANCEL_FILE: join(dir, 'cancel-marker.txt'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -944,6 +959,14 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       if (!up) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     assert.equal(up, true, output);
+    const interrupt = await fetch(`http://127.0.0.1:${port}/api/interrupt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-a', reason: 'test' }),
+    });
+    assert.equal(interrupt.ok, true, output);
+    assert.equal(readFileSync(join(dir, 'cancel-marker.txt'), 'utf8'), 'session-a');
+    assert.match(readFileSync(join(ledgerDir, 'session-a.jsonl'), 'utf8'), /interrupt_sent/);
     const hostile = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'https://evil.example' },
