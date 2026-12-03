@@ -517,6 +517,7 @@ test('quota burn measures weekly percentage velocity without crossing resets', (
   const cycleAt = (hoursAgo: number) => new Date(cycleNow - hoursAgo * 3600_000).toISOString();
   const reboundAcrossReset = analyzeCloudUsageHistory([
     { at: cycleAt(3), quota: { weekly_percentage: 90, weekly_reset_at: '2026-01-03T22:00:00.000Z' }, sessions: [] },
+    { at: cycleAt(2), quota: { weekly_percentage: 91 }, sessions: [] },
     { at: cycleAt(1.5), quota: { weekly_percentage: 94, weekly_reset_at: '2026-01-10T22:00:00.000Z' }, sessions: [] },
     { at: cycleAt(0), quota: { weekly_percentage: 95, weekly_reset_at: '2026-01-10T22:00:00.000Z' }, sessions: [] },
   ], cycleNow);

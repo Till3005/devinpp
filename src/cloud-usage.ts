@@ -136,10 +136,11 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     return Number.isFinite(ms) ? `time:${ms}` : `text:${resetAt}`;
   };
   let currentCycleStart = 0;
+  let previousKey = resetKey(quotaSamples[0]?.resetAt);
   for (let index = 1; index < quotaSamples.length; index += 1) {
-    const previousKey = resetKey(quotaSamples[index - 1].resetAt);
     const currentKey = resetKey(quotaSamples[index].resetAt);
     if (previousKey && currentKey && previousKey !== currentKey) currentCycleStart = index;
+    if (currentKey) previousKey = currentKey;
   }
   const cycleSamples = quotaSamples.slice(currentCycleStart);
   let quotaBurn: QuotaBurn | null = null;
