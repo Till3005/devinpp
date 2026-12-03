@@ -13,6 +13,8 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Ledger summaries | A cached computed summary is stored only when the ledger version is unchanged before and after reading, so a concurrent append cannot bind old totals to a new version. | regression + bounded TLA+ model |
 | Local session cache | Cached SQLite session rows invalidate when the database or WAL changes. | regression |
 | Passive SQLite rows | `message_nodes` is not an immutable append-only table: the local schema maintains an update trigger for `chat_message`, and the official binary contains replace-style insertion for message nodes. Incremental metric caches keyed only by row count or maximum row id are therefore unsound. | counterexample evidence |
+| Token usage | `input_tokens` response dimensions are uncached input; cached input is additive rather than a subset. Cache hit rate is `cache/(input+cache)`, while TPS weighting uses the final streamed output rather than cumulative multi-call output. | regression + real fixture evidence |
+| Model catalog | Free/paid model decisions use exact official `devin models list` entries. Prefix matching is not evidence because lightweight and lightning/paid variants share prefixes; unavailable or unknown catalogs fail closed for cost-sensitive automation. | regression + live CLI smoke |
 | Rescue queue | Cancellation before `session/prompt` prevents the prompt; cancellation cannot claim success after submission. | regression |
 | Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |

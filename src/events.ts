@@ -27,26 +27,29 @@ export function normalizeRpcLine(line: string, at = new Date().toISOString()): N
   return null;
 }
 
+function dimensionValue(dimensions: any[] | undefined, uid: string) {
+  const kind = dimensions?.find((d) => d?.uid === uid)?.kind;
+  return kind?.value ?? kind?.CumulativeMetric?.value ?? kind?.Metric?.value;
+}
+
 export function usageFrom(event: NormalizedEvent) {
   const meta = event.data?._meta ?? {};
+  const dimensions = meta['cognition.ai/responseDimensions'];
   return {
     used: event.data.used,
     size: event.data.size,
-    inputTokens: meta['cognition.ai/inputTokens'],
-    outputTokens: meta['cognition.ai/outputTokens'],
-    cachedReadTokens: meta['cognition.ai/cachedReadTokens'],
+    inputTokens: dimensionValue(dimensions, 'input_tokens') ?? meta['cognition.ai/inputTokens'],
+    outputTokens: dimensionValue(dimensions, 'output_tokens') ?? meta['cognition.ai/outputTokens'],
+    cachedReadTokens: meta['cognition.ai/cachedReadTokens'] ?? dimensionValue(dimensions, 'cached_input_tokens'),
   };
-}
-
-function dimensionValue(dimensions: any[] | undefined, uid: string) {
-  return dimensions?.find((d) => d?.uid === uid)?.kind?.value;
 }
 
 export function stoppedStats(event: NormalizedEvent) {
   const s = event.data?.stats ?? {};
   return {
-    inputTokens: s.inputTokens,
-    outputTokens: s.outputTokens,
+    inputTokens: dimensionValue(s.responseDimensions, 'input_tokens') ?? s.inputTokens,
+    outputTokens: dimensionValue(s.responseDimensions, 'output_tokens') ?? s.outputTokens,
+    streamOutputTokens: s.outputTokens,
     cachedInputTokens: dimensionValue(s.responseDimensions, 'cached_input_tokens'),
     ttftMs: s.ttftMs,
     tokensPerSec: s.tokensPerSec,

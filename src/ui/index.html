@@ -915,7 +915,7 @@ async function renderDetail() {
   const unfinished = local?.unfinished;
   const rescueCmd = state.repoRoot ? `cd ${state.repoRoot} && node src/cli.ts rescue ${selected} --yes` : `devinpp rescue ${selected} --yes`;
   const cool = s.alerts?.find(a => a.kind === 'cooldown');
-  const cacheRate = s.usage?.input > 0 ? Math.round((s.usage.cache / s.usage.input) * 100) + '%' : '–';
+  const cacheRate = s.usage?.input + s.usage?.cache > 0 ? Math.round((s.usage.cache / (s.usage.input + s.usage.cache)) * 100) + '%' : '–';
   const compactionText = s.compaction?.lastResult
     ? `${s.compaction.lastResult}${s.compaction.lastError ? ' · ' + s.compaction.lastError : ''}`
     : '–';
@@ -929,7 +929,7 @@ async function renderDetail() {
       <div class="detail-title-block">
         <button class="back-link" onclick="backToBoard()" aria-label="返回控制板">← 控制板</button>
         <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
-        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}</p>
+        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}</p>
       </div>
       <div class="actions detail-actions">
         ${s.watching
@@ -990,7 +990,7 @@ async function renderDetail() {
         </div>
         ${state.features?.rescueQueue === false ? '<div style="color:var(--amber);font-size:11px;margin-top:8px">救援队列功能已在设置中关闭</div>' : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
-          ${/swe-2/i.test(local?.model || '') ? `<button class="btn" title="实验：排队一条可见的最小 OK prompt 来尝试刷新 prompt cache；会占用免费模型速率份额" onclick="cacheKeepalive()">保温缓存</button>
+          ${local?.modelFree === true ? `<button class="btn" title="实验：排队一条可见的最小 OK prompt 来尝试刷新 prompt cache；会占用免费模型速率份额" onclick="cacheKeepalive()">保温缓存</button>
           <button class="btn ${local?.cacheKeepaliveAuto ? 'danger' : ''}" title="实验：仅对这个 session 自动保温；每条都是真实可见 prompt，会占用免费模型速率份额" onclick="toggleCacheKeepaliveAuto()">${local?.cacheKeepaliveAuto ? '关闭自动保温' : '自动保温'}</button>` : ''}
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
@@ -1578,12 +1578,18 @@ async function renderUsage() {
   };
 
   const metric = (label, value, sub, pct, tone) => metricCardHtml({ label, value, sub, pct, tone });
+  const modelCatalog = d?.modelCatalog;
+  const modelCatalogValue = modelCatalog?.entries ? `${modelCatalog.freeModels}/${modelCatalog.entries} 免费` : '不可用';
+  const modelCatalogSub = modelCatalog?.error ? `官方 CLI 读取失败：${modelCatalog.error}` : modelCatalog?.fetchedAt ? `官方 devin models list · ${relTime(Date.parse(modelCatalog.fetchedAt) / 1000)}` : '等待官方 CLI 目录';
 
   const localRows = [...sessions, ...internalSessions].map((s) => {
-    const cacheHit = s.input > 0 ? Math.round((s.cache / s.input) * 100) + '%' : '–';
+    const cacheHit = s.input + s.cache > 0 ? Math.round((s.cache / (s.input + s.cache)) * 100) + '%' : '–';
     const coverage = s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整';
+    const modelText = s.model || s.configuredModel || '未知模型';
+    const modelState = s.modelCatalog ? (s.modelCatalog.free ? '官方免费' : '官方付费') : '目录未知';
+    const modelTone = s.modelCatalog ? (s.modelCatalog.free ? 'var(--green)' : 'var(--amber)') : 'var(--faint)';
     return `<tr>
-      <td><span style="font-family:var(--mono)">${esc(s.id)}</span>${s.internal ? ' <span class="session-chip subtle"><small>内部</small>probe</span>' : ''}<div class="note">${esc(s.model || '未知模型')}</div></td>
+      <td><span style="font-family:var(--mono)">${esc(s.id)}</span>${s.internal ? ' <span class="session-chip subtle"><small>内部</small>probe</span>' : ''}<div class="note">${esc(modelText)} · <span style="color:${modelTone}">${modelState}</span></div></td>
       <td>${s.turns}</td>
       <td>${fmt(s.input)}</td>
       <td>${fmt(s.output)}</td>
@@ -1643,6 +1649,7 @@ async function renderUsage() {
         ${metric('云端增量', cloudUsage?.totalDeltaAcu ? `+${fmtDecimal(cloudUsage.totalDeltaAcu)}` : '–', cloudUsage?.samples >= 2 ? `${cloudUsage.windowHours}h 窗口 · 实观测 ${cloudUsage.observedHours.toFixed(1)}h · ${cloudSnapshotAge}${cloudUsage.snapshotStale ? '（已过期）' : ''}` : '至少需要两次 quota 快照', null, cloudUsage?.totalDeltaAcu > 0 ? 'var(--amber)' : null)}
         ${metric('周额度消耗', quotaBurnValue, quotaBurnSub, null, quotaBurn?.projectedHoursToFull != null && quotaBurn.projectedHoursToFull < 24 ? 'var(--red)' : quotaBurn && !quotaBurn.decreased && quotaBurn.deltaPercentage > 0 ? 'var(--amber)' : null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
+        ${metric('官方模型目录', modelCatalogValue, modelCatalogSub, null, modelCatalog?.error ? 'var(--amber)' : null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
       </div>
       ${!quota ? '<div class="banner" style="margin:0 0 14px">云端数据由 Desktop HUD 本地回传；未打开带注入的 Desktop 时为空。写入动作在已登录 renderer 内执行。</div>' : ''}
@@ -1689,7 +1696,7 @@ async function renderUsage() {
         </section>
         <section class="usage-section" style="margin-bottom:0">
           <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
-          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。云端 24h 增量只比较本地 quota 快照里同一 session 的官方 ACU 总数；snapshot 未覆盖、重置或官方修正时不推断。</div>
+          <div class="section-body note" style="line-height:1.8">input 是未命中缓存、需要按普通输入处理的 tokens；cache 是缓存命中 tokens，cache hit = cache/(input+cache)。input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。云端 24h 增量只比较本地 quota 快照里同一 session 的官方 ACU 总数；snapshot 未覆盖、重置或官方修正时不推断。官方模型目录只用于识别免费/付费和上下文规格，不把模型标价换算成 Devin 实际扣费。</div>
         </section>
       </div>
     </div>`;
@@ -1782,9 +1789,9 @@ async function renderSettings() {
           </div>
           <div class="setting-row">
             <div class="setting-copy"><b>允许的免费模型</b><span>多个模型用英文逗号分隔；enforce 会把不在这个列表里的模型纠正回来。</span></div>
-            <div class="setting-control"><input id="allow-models" class="settings-input" value="${esc((p.allowedModels || []).join(','))}"><button class="btn" onclick="saveAllowedModels()">保存</button></div>
+            <div class="setting-control"><input id="allow-models" class="settings-input" list="official-free-models" value="${esc((p.allowedModels || []).join(','))}"><datalist id="official-free-models">${(p.officialFreeModels || []).map((m) => `<option value="${esc(m.uid)}">${esc(m.label)}${m.contextTokens ? ` · ${Math.round(m.contextTokens / 1000)}k` : ''}</option>`).join('')}</datalist><button class="btn" onclick="saveAllowedModels()">保存</button></div>
           </div>
-          <div class="setting-note">当前列表：${esc((p.allowedModels || []).join(', '))}。如果纠正失败，enforce 会拒绝执行，而不是静默放行。</div>
+          <div class="setting-note">当前列表：${esc((p.allowedModels || []).join(', '))}。${p.modelCatalogError ? `官方模型目录读取失败，暂不能保存新的免费模型列表：${esc(p.modelCatalogError)}` : `可选择官方目录确认的 ${((p.officialFreeModels || []).length) || 0} 个免费模型；付费或未知 ID 会被拒绝。`}如果纠正失败，enforce 会拒绝执行，而不是静默放行。</div>
         </section>
         <section class="setting-section">
           <header><b>队列控制</b><span>只取消还没有发送的恢复 prompt；已经在发送中的模型调用无法撤回。</span></header>

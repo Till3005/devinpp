@@ -8,6 +8,7 @@ export interface SessionFacts {
   lockAlive: boolean;
   alerts?: { kind?: string; at?: string; resetSeconds?: number }[];
   model?: string | null;
+  modelFree: boolean;
   tokens?: number | null;
   contextWindow?: number | null;
   stoppedTurns?: number | null;
@@ -61,10 +62,11 @@ export function assessLocalSession(facts: SessionFacts): SessionAssessment {
   const ageSec = facts.lastNodeAt ? Math.max(0, facts.nowSec - facts.lastNodeAt) : null;
   const unfinished = facts.lastRole === 'user';
 
-  if (facts.model && !/swe-2/i.test(facts.model)) { risks.push('非免费模型'); structuralRisk = true; }
+  if (!facts.modelFree) { risks.push('非免费模型'); structuralRisk = true; }
   if (facts.tokens && facts.contextWindow && facts.tokens / facts.contextWindow >= 0.8) { risks.push('上下文超过 80%'); structuralRisk = true; }
-  if ((facts.stoppedTurns ?? 0) >= 2 && facts.inputTokens && facts.inputTokens > 1000) {
-    const cacheRatio = (facts.cacheReadTokens ?? 0) / facts.inputTokens;
+  const totalInputTokens = Number(facts.inputTokens ?? 0) + Number(facts.cacheReadTokens ?? 0);
+  if ((facts.stoppedTurns ?? 0) >= 2 && totalInputTokens > 1000) {
+    const cacheRatio = Number(facts.cacheReadTokens ?? 0) / totalInputTokens;
     if (cacheRatio < 0.2) risks.push(`cache 命中率 ${Math.round(cacheRatio * 100)}% 低于 20%`);
   }
 

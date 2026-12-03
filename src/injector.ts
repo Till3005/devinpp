@@ -831,7 +831,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               const bar = document.createElement('div');
               bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (pct > 80 ? '#f53b3a' : pct > 50 ? '#d9a13c' : 'rgba(255,255,255,0.45)') + ';';
               barWrap.appendChild(bar);
-              barWrap.title = '占已知上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口来自 usage_update 或已验证 swe-2 事实）';
+              barWrap.title = '占已知上下文窗口 ' + fmtNum(ctxWin) + ' 的 ' + pct + '%（窗口来自 usage_update 或官方模型目录）';
               det.appendChild(barWrap);
             }
           }
@@ -844,12 +844,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             if (live.ctx && live.ctx.cache != null) kv('cache 命中', fmtNum(live.ctx.cache), null, '缓存命中不计入新鲜输入 — 省钱关键指标');
             if (live.ctx && live.ctx.used != null) kv('ctx 占用', fmtNum(live.ctx.used) + ' / ' + fmtNum(live.ctx.size || 262000));
           }
-          const isFree = /swe-2/i.test(l.model || '');
-          kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
+          const isFree = l.modelFree === true;
+          kv('ACU 费用', isFree ? '0（官方免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? '官方模型目录确认免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if (rescue) kv('自动续跑', rescue.label, rescue.color, rescue.title);
           kv('缓存保温', l.cacheKeepaliveAuto ? (state.features?.cacheKeepalive ? '自动开启 · 实验' : '已开启 · 全局关闭') : '关闭/可手动', l.cacheKeepaliveAuto ? '#d9a13c' : null, '实验功能：保温是真实可见的最小 OK prompt，会占用免费模型速率份额');
-          if (/swe-2/i.test(l.model || '') || l.cacheKeepaliveAuto) {
+          if (isFree || l.cacheKeepaliveAuto) {
             window.__devinppArm = window.__devinppArm || {};
             const cacheRow = document.createElement('div');
             cacheRow.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
@@ -892,7 +892,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
                 .then(() => { auto.textContent = next ? '已开启' : '已关闭'; })
                 .catch(() => { auto.textContent = '失败'; auto.disabled = false; });
             };
-            if (/swe-2/i.test(l.model || '')) cacheRow.appendChild(warm);
+            if (isFree) cacheRow.appendChild(warm);
             cacheRow.appendChild(auto);
             det.appendChild(cacheRow);
           }

@@ -23,6 +23,7 @@ import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, s
 import { createServer } from 'node:http';
 import { probeBackoffAt, probeFreshness, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
+import { findModelCatalogEntry, officialModelFree, parseModelCatalog, readModelCatalog } from './model-catalog.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { riskNotificationKey } from './serve.ts';
@@ -61,6 +62,36 @@ test('spike fixture exposes usage and turn stats', () => {
   assert.equal(stop?.tokensPerSec, 2500);
 });
 
+test('usage updates prefer uncached response dimensions over total input metadata', () => {
+  const usage = usageFrom({
+    type: 'usage',
+    at: new Date(0).toISOString(),
+    data: {
+      used: 100,
+      size: 262000,
+      _meta: {
+        'cognition.ai/inputTokens': 21754,
+        'cognition.ai/outputTokens': 516,
+        'cognition.ai/cachedReadTokens': 9984,
+        'cognition.ai/responseDimensions': [
+          { uid: 'input_tokens', kind: { CumulativeMetric: { value: 11770 } } },
+          { uid: 'output_tokens', kind: { CumulativeMetric: { value: 516 } } },
+          { uid: 'cached_input_tokens', kind: { CumulativeMetric: { value: 9984 } } },
+        ],
+      },
+    },
+  });
+  assert.equal(usage.inputTokens, 11770);
+  assert.equal(usage.outputTokens, 516);
+  assert.equal(usage.cachedReadTokens, 9984);
+});
+
+test('session risk uses official free classification instead of swe prefix matching', () => {
+  const base = { lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, tokens: 1000 };
+  assert.equal(assessLocalSession({ ...base, model: 'swe-2-high-lightning', modelFree: false }).risks.includes('非免费模型'), true);
+  assert.equal(assessLocalSession({ ...base, model: 'swe-2-1-flash-high', modelFree: true }).risks.includes('非免费模型'), false);
+});
+
 test('cooldown fixture triggers detector', () => {
   const events = replayTranscript('fixtures/cooldown-session.jsonl');
   const alerts = detectCooldown(events);
@@ -77,6 +108,32 @@ test('agent stopped dimensions expose cached input tokens', () => {
     data: { cause: 'complete', stats: { responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 123 } }] } },
   });
   assert.equal(stop.cachedInputTokens, 123);
+});
+
+test('official model catalog parser identifies free models exactly', () => {
+  const entries = parseModelCatalog(`SWE-2 (swe-2)
+  aliases: swe
+  swe-2-high                                                                 SWE-2 High  [262K context, Free]
+  swe-2-high-lightning                                                       SWE-2 High Ultrafast  [262K context, $1 / 1M Input · $0.1 / 1M Cached input · $5 / 1M Output]
+
+GPT-6 Sol (gpt-6-sol)
+  gpt-6-sol-high                                                             GPT-6 Sol High Thinking  [1M context, $2 / 1M Input · $0.2 / 1M Cached input · $10 / 1M Output]
+`);
+  assert.equal(entries.length, 3);
+  assert.equal(findModelCatalogEntry(entries, 'swe-2-high')?.free, true);
+  assert.equal(findModelCatalogEntry(entries, 'SWE-2 High')?.contextTokens, 262000);
+  assert.equal(findModelCatalogEntry(entries, 'swe-2-high-lightning')?.free, false);
+  assert.equal(officialModelFree(entries, 'swe'), null);
+  assert.equal(officialModelFree(entries, 'gpt-6-sol-high'), false);
+});
+
+test('live official model catalog parses the installed CLI output', () => {
+  const catalog = readModelCatalog();
+  assert.equal(catalog.error, undefined);
+  assert.equal(catalog.entries.length > 100, true);
+  assert.equal(officialModelFree(catalog.entries, 'swe-2-high'), true);
+  assert.equal(officialModelFree(catalog.entries, 'SWE-2 High'), true);
+  assert.equal(officialModelFree(catalog.entries, 'swe-2-high-lightning'), false);
 });
 
 test('active local sessions expose confirmed forced takeover action', () => {
@@ -138,27 +195,27 @@ test('forced close uses the protocol force metadata without inventing load param
 });
 
 test('local session state model separates active uncertainty from rescue need', () => {
-  const active = assessLocalSession({ lastRole: 'user', lastNodeAt: 970, nowSec: 1000, watching: false, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
+  const active = assessLocalSession({ lastRole: 'user', lastNodeAt: 970, nowSec: 1000, watching: false, lockAlive: true, model: 'swe-2-high', modelFree: true, tokens: 1000 });
   assert.equal(active.status, 'possibly_active');
   assert.equal(active.confidence, 'inferred');
 
-  const rescue = assessLocalSession({ lastRole: 'user', lastNodeAt: 100, nowSec: 1000, watching: true, lockAlive: true, model: 'swe-2-high', tokens: 1000 });
+  const rescue = assessLocalSession({ lastRole: 'user', lastNodeAt: 100, nowSec: 1000, watching: true, lockAlive: true, model: 'swe-2-high', modelFree: true, tokens: 1000 });
   assert.equal(rescue.status, 'needs_rescue');
   assert.equal(rescue.label, '未完成回合');
 
-  const idle = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000 });
+  const idle = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', modelFree: true, tokens: 1000 });
   assert.equal(idle.status, 'idle');
 });
 
 test('local session state model treats alerts as observed rescue evidence and cost risks separately', () => {
-  const cooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(990_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', tokens: 1000 });
+  const cooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(990_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', modelFree: true, tokens: 1000 });
   assert.equal(cooldown.status, 'needs_rescue');
   assert.equal(cooldown.confidence, 'observed');
 
-  const staleCooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(100_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', tokens: 1000 });
+  const staleCooldown = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, alerts: [{ kind: 'cooldown', at: new Date(100_000).toISOString(), resetSeconds: 60 }], model: 'swe-2-high', modelFree: true, tokens: 1000 });
   assert.equal(staleCooldown.status, 'idle');
 
-  const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'paid-model', tokens: 220000, contextWindow: 262000 });
+  const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'paid-model', modelFree: false, tokens: 220000, contextWindow: 262000 });
   assert.equal(risk.status, 'at_risk');
   assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
 });
@@ -233,6 +290,41 @@ test('usage aggregation sums only unique observed stopped turns', () => {
   assert.equal(usage.avgTps, 10);
   assert.equal(usage.days['2026-12-01'].turns, 1);
   assert.deepEqual(usage.cost, { acu: 0, credit: 0 });
+});
+
+test('usage aggregation uses cumulative response dimensions for token totals without inflating tps', () => {
+  const dimension = (uid: string, value: number) => ({ uid, kind: { type: 'cumulativeMetric', value } });
+  const multi = {
+    type: 'agent_stopped' as const,
+    at: '2026-12-01T01:00:00Z',
+    sessionId: 's',
+    method: '_cognition.ai/agent_stopped',
+    data: {
+      cause: 'complete',
+      stats: {
+        requestId: 'multi',
+        inputTokens: 23716,
+        outputTokens: 103,
+        ttftMs: 563,
+        tokensPerSec: 109,
+        totalTimeMs: 1504,
+        modelLabel: 'SWE-2 High',
+        responseDimensions: [dimension('input_tokens', 23395), dimension('output_tokens', 999), dimension('cached_input_tokens', 162048)],
+      },
+    },
+  };
+  const simple = {
+    type: 'agent_stopped' as const,
+    at: '2026-12-01T01:01:00Z',
+    sessionId: 's',
+    method: '_cognition.ai/agent_stopped',
+    data: { cause: 'complete', stats: { requestId: 'simple', inputTokens: 50, outputTokens: 30, tokensPerSec: 60, responseDimensions: [] } },
+  };
+  const usage = aggregateUsageEvents([multi, simple]);
+  assert.equal(usage.input, 23445);
+  assert.equal(usage.output, 1029);
+  assert.equal(usage.cache, 162048);
+  assert.equal(Math.round(Number(usage.avgTps)), 92);
 });
 
 test('usage aggregation reports output-weighted average TPS', () => {
@@ -670,11 +762,11 @@ test('quota burn invariants hold across generated reset histories', () => {
 
 test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
   const nowSec = 1_000_000;
-  const base = { id: 'cache-session', watching: true, priority: 50, model: 'swe-2-high', assessment: { status: 'idle' }, tokens: 12000, last_node_at: nowSec - 280 };
+  const base = { id: 'cache-session', watching: true, priority: 50, model: 'swe-2-high', modelFree: true, assessment: { status: 'idle' }, tokens: 12000, last_node_at: nowSec - 280 };
   assert.equal(cacheKeepaliveDue(base, [], {}, nowSec), true);
   assert.equal(cacheKeepaliveDue({ ...base, watching: false }, [], {}, nowSec), false);
   assert.equal(cacheKeepaliveDue({ ...base, priority: 0 }, [], {}, nowSec), false);
-  assert.equal(cacheKeepaliveDue({ ...base, model: 'paid-model' }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, model: 'paid-model', modelFree: false }, [], {}, nowSec), false);
   assert.equal(cacheKeepaliveDue({ ...base, assessment: { status: 'possibly_active' } }, [], {}, nowSec), false);
   assert.equal(cacheKeepaliveDue({ ...base, tokens: 2000 }, [], {}, nowSec), false);
   assert.equal(cacheKeepaliveDue({ ...base, last_node_at: nowSec - 60 }, [], {}, nowSec), false);
@@ -701,6 +793,7 @@ test('cache keepalive safety gates hold across generated queue and state combina
       watching: true,
       priority: 50,
       model: 'swe-2-high',
+      modelFree: true,
       assessment: { status: 'idle' },
       tokens: 12000,
       last_node_at: nowSec - 280,
@@ -712,7 +805,7 @@ test('cache keepalive safety gates hold across generated queue and state combina
       violations.add(violation);
       if (violation === 'watching') local.watching = false;
       if (violation === 'priority') local.priority = pick([0, -1]);
-      if (violation === 'model') local.model = pick(['paid-model', 'gpt-5', '']);
+      if (violation === 'model') { local.model = pick(['paid-model', 'gpt-5', '']); local.modelFree = false; }
       if (violation === 'status') local.assessment = { status: pick(['possibly_active', 'active', 'needs_rescue', 'unknown']) };
       if (violation === 'tokens') local.tokens = pick([0, 4096, 8191]);
       if (violation === 'fresh') local.last_node_at = nowSec - pick([0, 60, 269]);
@@ -743,7 +836,7 @@ test('cache keepalive safety gates hold across generated queue and state combina
     if (due) {
       assert.equal(local.watching, true);
       assert.ok(local.priority > 0);
-      assert.match(local.model, /swe-2/i);
+      assert.equal(local.modelFree, true);
       assert.ok(['idle', 'at_risk'].includes(local.assessment?.status));
       assert.ok(local.tokens >= 8192);
       assert.ok(nowSec - local.last_node_at >= 270);
@@ -1416,6 +1509,23 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       });
       assert.equal(res.status, 400, path);
     }
+    const paidPolicy = await fetch(`http://127.0.0.1:${port}/api/policy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ allowedModels: ['swe-2-high-lightning'] }),
+    });
+    assert.equal(paidPolicy.status, 400);
+    const freePolicy = await fetch(`http://127.0.0.1:${port}/api/policy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ allowedModels: ['swe-2-high'] }),
+    });
+    assert.equal(freePolicy.ok, true);
+    assert.equal((await freePolicy.json()).catalogValidated, true);
+    const usageResponse = await fetch(`http://127.0.0.1:${port}/api/usage`);
+    const usageJson = await usageResponse.json();
+    assert.equal(usageJson.modelCatalog.entries, 2);
+    assert.equal(usageJson.modelCatalog.freeModels, 1);
     const warm = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -1886,11 +1996,11 @@ test('usage aggregation ignores shutdown lifecycle stops as model turns', () => 
 });
 
 test('local session state flags repeated low-cache turns as cost risk with traceable ratio', () => {
-  const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 1000 });
+  const risk = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', modelFree: true, tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 1000 });
   assert.equal(risk.status, 'at_risk');
   assert.equal(risk.label, '低效风险');
-  assert.deepEqual(risk.risks, ['cache 命中率 10% 低于 20%']);
-  const enoughCache = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 3000 });
+  assert.deepEqual(risk.risks, ['cache 命中率 9% 低于 20%']);
+  const enoughCache = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', modelFree: true, tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 3000 });
   assert.equal(enoughCache.status, 'idle');
 });
 

@@ -29,7 +29,7 @@ export function writeCacheKeepaliveState(ledgerDir: string, state: CacheKeepaliv
 
 export function cacheKeepaliveDue(local: any, queueItems: any[], state: CacheKeepaliveState, nowSec: number) {
   if (!local?.watching || local.priority <= 0) return false;
-  if (!/swe-2/i.test(local.model ?? '')) return false;
+  if (local.modelFree !== true) return false;
   if (!['idle', 'at_risk'].includes(local.assessment?.status)) return false;
   if (Number(local.tokens ?? 0) < CACHE_KEEPALIVE_MIN_TOKENS) return false;
   const lastAt = Number(local.last_node_at ?? local.last_activity_at ?? 0);
