@@ -25,7 +25,7 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 - **Rate-limit continuity**: interrupted sessions stay in a persistent priority queue. Before sending a recovery prompt, the daemon performs one minimal probe and uses exact reset evidence when Devin reports it.
 - **Experimental cache keep-alive**: an opt-in middleware plugin can queue one visible minimal `OK` prompt for explicitly enabled watched idle free-model sessions with meaningful context near the estimated prompt-cache TTL. It is off by default and per-session because warming itself consumes rate-limit capacity.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
-- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
+- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
 - **Cloud budget visibility**: the console reconciles visible cloud sessions, organization quota, 24-hour cloud ACU deltas, and enabled automations; automation enable/disable actions require confirmation.
 - **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 
