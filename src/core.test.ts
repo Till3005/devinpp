@@ -455,7 +455,7 @@ test('queue cancellation before dispatch prompt prevents model burn', { timeout:
   child.stdout.on('data', (chunk) => { output += chunk.toString(); });
   child.stderr.on('data', (chunk) => { output += chunk.toString(); });
   await new Promise((resolve) => setTimeout(resolve, 120));
-  cancelQueueItems(queuePath, { id: item.id });
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
   const exitCode = await new Promise((resolve) => child.on('exit', resolve));
   assert.equal(exitCode, 0, output);
   assert.match(output, /no rescue prompt sent/);
@@ -770,7 +770,7 @@ test('daemon dispatches a due durable rescue exactly once', { timeout: 20_000 },
   }
 });
 
-test('cancelled in-flight failure is recorded as failed rather than cancelled', { timeout: 20_000 }, async () => {
+test('in-flight prompts are not falsely cancellable and failure remains truthful', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-inflight-'));
   const queuePath = join(dir, 'queue.json');
   const promptFile = join(dir, 'prompt.txt');
@@ -785,11 +785,10 @@ test('cancelled in-flight failure is recorded as failed rather than cancelled', 
   const deadline = Date.now() + 5000;
   while (!existsSync(promptFile) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(existsSync(promptFile), true, output);
-  cancelQueueItems(queuePath, { id: item.id });
-  const exitCode = await new Promise((resolve) => child.on('exit', resolve));
-  assert.equal(exitCode, 0, output);
-  assert.match(output, /had already been sent and failed/);
-  assert.equal(readQueue(queuePath).find((q) => q.id === item.id)?.state, 'failed');
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 0);
+  assert.equal(Boolean(readQueue(queuePath).find((q) => q.id === item.id)?.promptStartedAt), true);
+  child.kill();
+  await new Promise((resolve) => child.on('exit', resolve));
 });
 
 test('queue cancellation during middleware prevents dispatch prompt', { timeout: 20_000 }, async () => {

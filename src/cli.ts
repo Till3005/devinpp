@@ -467,6 +467,7 @@ async function main() {
           return;
         }
         promptSent = true;
+        updateQueueItem(queuePath, item.id, { promptStartedAt: new Date().toISOString() });
         const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'queue dispatch');
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
         updateQueueItem(queuePath, item.id, {

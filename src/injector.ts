@@ -361,6 +361,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (!items.length) return null;
     const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
     const running = hudDispatching.indexOf(id) >= 0;
+    if (pending && pending.promptStartedAt) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: '恢复 prompt 已发送给模型，无法撤回；正在等待本轮完成。' };
     if (pending) {
       const dueMs = Date.parse(pending.dueAt || '');
       const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
