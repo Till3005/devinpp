@@ -2079,6 +2079,115 @@ test('due auto-rescue dispatches highest priority session first', { timeout: 20_
   }
 });
 
+test('slow probe reselects the highest-priority due rescue before dispatch', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-reselect-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const promptFile = join(dir, 'prompt.txt');
+  const queuePath = join(ledgerDir, 'queue.json');
+  writeQueue(queuePath, [
+    { id: 'q-low', sessionId: 'low-session', text: 'LOW priority rescue', state: 'pending', createdAt: new Date().toISOString(), priority: 10 },
+  ]);
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '150',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+      DEVINPP_FAKE_PROMPT_DELAY_MS: '900',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const lockPath = join(ledgerDir, 'rate-limit-probe-lock.sqlite');
+    const probeDeadline = Date.now() + 8000;
+    while (!existsSync(lockPath) && Date.now() < probeDeadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(existsSync(lockPath), true, output);
+    writeQueue(queuePath, [
+      ...readQueue(queuePath),
+      { id: 'q-high', sessionId: 'high-session', text: 'HIGH priority rescue', state: 'pending', createdAt: new Date().toISOString(), priority: 90 },
+    ]);
+    const deadline = Date.now() + 12000;
+    while (!readQueue(queuePath).some((q) => q.id === 'q-high' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const items = readQueue(queuePath);
+    assert.equal(items.find((q) => q.id === 'q-high')?.state, 'sent', output);
+    assert.equal(items.find((q) => q.id === 'q-low')?.state, 'pending', output);
+  } finally {
+    child.kill();
+  }
+});
+
+test('manual rescue serialization survives an in-flight probe', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-probe-manual-overlap-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const queuePath = join(ledgerDir, 'queue.json');
+  writeQueue(queuePath, [
+    { id: 'q-low', sessionId: 'low-session', text: 'LOW priority rescue', state: 'pending', createdAt: new Date().toISOString(), priority: 10 },
+  ]);
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '150',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: join(dir, 'prompt.txt'),
+      DEVINPP_FAKE_PROMPT_DELAY_MS: '900',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const lockPath = join(ledgerDir, 'rate-limit-probe-lock.sqlite');
+    const probeDeadline = Date.now() + 8000;
+    while (!existsSync(lockPath) && Date.now() < probeDeadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(existsSync(lockPath), true, output);
+    writeQueue(queuePath, [
+      ...readQueue(queuePath),
+      { id: 'q-high', sessionId: 'high-session', text: 'HIGH priority rescue', state: 'pending', createdAt: new Date().toISOString(), priority: 90 },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const manual = await fetch(`http://127.0.0.1:${port}/api/queue/dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'low-session' }),
+    });
+    assert.equal(manual.ok, true, output);
+    const highPidPath = join(ledgerDir, 'high-session.dispatch.pid');
+    const deadline = Date.now() + 9000;
+    while (Date.now() < deadline) {
+      const lowState = readQueue(queuePath).find((q) => q.id === 'q-low')?.state;
+      if (lowState === 'sent') break;
+      assert.equal(existsSync(highPidPath), false, output);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(readQueue(queuePath).find((q) => q.id === 'q-low')?.state, 'sent', output);
+    const highDeadline = Date.now() + 9000;
+    while (!readQueue(queuePath).some((q) => q.id === 'q-high' && q.state === 'sent') && Date.now() < highDeadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(readQueue(queuePath).find((q) => q.id === 'q-high')?.state, 'sent', output);
+  } finally {
+    child.kill();
+  }
+});
+
 test('auto continuity watches and queues an unfinished free-model session without manual action', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-auto-continuity-'));
   const ledgerDir = join(dir, 'ledger');

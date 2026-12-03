@@ -222,6 +222,7 @@ function startQueueDispatch(id: string, queuePath: string) {
   if (!item) throw new Error('no dispatchable queue item');
   const running = liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
+  if (anyLiveDispatch()) throw new Error('another rescue dispatch is already running');
   const logPath = join(ledgerDir, `${id}.dispatch.log`);
   const logFd = openSync(logPath, 'w');
   const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, `--out=${join(ledgerDir, `${id}.jsonl`)}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
@@ -1551,7 +1552,8 @@ export function serve() {
             console.error(`auto-rescue probe failed; rescheduled ${item.id}: ${probe.error}`);
             return;
           }
-          startQueueDispatch(item.sessionId, queuePath);
+          const currentItem = nextDispatchableQueueItem(readQueue(queuePath));
+          if (currentItem) startQueueDispatch(currentItem.sessionId, queuePath);
         } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
         finally { probeInFlight = false; }
       })();
