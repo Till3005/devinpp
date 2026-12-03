@@ -52,6 +52,10 @@ export interface MiddlewareInfo {
   path?: string;
   error?: string;
   ui?: UiContribution;
+  lastTickAt?: string;
+  lastTickMs?: number;
+  lastTickError?: string;
+  tickSkipped?: boolean;
 }
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
@@ -134,6 +138,8 @@ export class MiddlewareHost {
   #hooks = new Map<string, MiddlewareHooks>();
   #errors = new Map<string, string>();
   #paths = new Map<string, string>();
+  #tickState = new Map<string, { at: string; ms: number; error?: string; skipped?: boolean }>();
+  #runningTicks = new Map<string, Promise<unknown>>();
 
   async load() {
     this.#hooks.clear();
@@ -170,6 +176,10 @@ export class MiddlewareHost {
       path: this.#paths.get(id),
       error: this.#errors.get(id),
       ui: this.uiFor(id),
+      lastTickAt: this.#tickState.get(id)?.at,
+      lastTickMs: this.#tickState.get(id)?.ms,
+      lastTickError: this.#tickState.get(id)?.error,
+      tickSkipped: this.#tickState.get(id)?.skipped === true,
     }));
   }
 
@@ -226,13 +236,35 @@ export class MiddlewareHost {
 
   async tick(source = 'daemon') {
     const ctx = this.context(undefined, source);
-    for (const [id, hooks] of this.active()) {
-      try {
-        await hooks.onTick?.(ctx);
-      } catch (e) {
-        console.error(`[middleware:${id}] tick failed: ${e instanceof Error ? e.message : String(e)}`);
+    const configuredTimeoutMs = Number(process.env.DEVINPP_MIDDLEWARE_TICK_TIMEOUT_MS ?? 5_000);
+    const timeoutMs = Number.isFinite(configuredTimeoutMs) ? Math.max(100, configuredTimeoutMs) : 5_000;
+    await Promise.all(this.active().map(async ([id, hooks]) => {
+      if (typeof hooks.onTick !== 'function') return;
+      if (this.#runningTicks.has(id)) {
+        this.#tickState.set(id, { at: new Date().toISOString(), ms: 0, error: 'previous tick still running; skipped', skipped: true });
+        return;
       }
-    }
+      const started = Date.now();
+      const task = Promise.resolve().then(() => hooks.onTick!(ctx));
+      this.#runningTicks.set(id, task);
+      void task.catch(() => {}).finally(() => {
+        if (this.#runningTicks.get(id) === task) this.#runningTicks.delete(id);
+      });
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          task,
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`tick timed out after ${timeoutMs}ms`)), timeoutMs); }),
+        ]);
+        this.#tickState.set(id, { at: new Date().toISOString(), ms: Date.now() - started });
+      } catch (e) {
+        const error = e instanceof Error ? e.message : String(e);
+        this.#tickState.set(id, { at: new Date().toISOString(), ms: Date.now() - started, error });
+        console.error(`[middleware:${id}] tick failed: ${error}`);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }));
   }
 
   emitEvent(event: unknown, sessionId?: string, source = 'watch') {

@@ -1737,7 +1737,7 @@ async function renderSettings() {
   };
   const mwRows = (mw?.middleware || []).map((m) => `
     <div class="mw-row">
-      <div class="mw-id"><b>${esc(m.id)}</b><span>${m.builtin ? '内建' : '用户'} · ${m.error ? '加载失败' : m.enabled ? '运行中' : '已停用'}</span></div>
+      <div class="mw-id"><b>${esc(m.id)}</b><span>${m.builtin ? '内建' : '用户'} · ${m.error ? '加载失败' : m.enabled ? '运行中' : '已停用'}${m.lastTickError ? ` · tick ${esc(m.lastTickError)}` : m.lastTickAt ? ` · tick ${m.lastTickMs}ms` : ''}</span></div>
       <div class="mw-desc">${m.error ? `<span class="err">${esc(m.error)}</span>` : esc(mwText[m.id] || m.description || m.path || '没有说明')}</div>
       <div class="setting-control">${sw(m.enabled, `toggleMiddleware('${esc(m.id)}',${!m.enabled})`, m.id)}</div>
     </div>`).join('') || '<div class="mw-row"><div class="mw-desc">middleware API 不可用</div></div>';
