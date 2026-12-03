@@ -838,7 +838,9 @@ function usageReport() {
   };
   for (const session of sessions.filter((s) => !s.internal)) {
     const passiveParts = passiveMetrics.get(session.id)?.modelUsage ?? [];
-    if (passiveParts.length) {
+    const ledgerParts = (session.usageByModel ?? []) as Array<{ model: string; turns: number; input: number; output: number; cache: number }>;
+    const passiveHasKnownModel = passiveParts.some((part) => part.model !== 'unknown');
+    if (passiveParts.length && (passiveHasKnownModel || !ledgerParts.length)) {
       for (const part of passiveParts) {
         const entry = findModelCatalogEntry(catalog.entries, part.model);
         const key = entry?.uid ?? part.model ?? 'unknown';
@@ -851,12 +853,12 @@ function usageReport() {
       }
       continue;
     }
-    for (const part of session.usageByModel ?? []) {
+    for (const part of ledgerParts) {
       const entry = findModelCatalogEntry(catalog.entries, part.model);
       const key = entry?.uid ?? part.model ?? 'unknown';
       addModelUsage(key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, part);
     }
-    if (!(session.usageByModel ?? []).length) {
+    if (!ledgerParts.length) {
       const residual = {
         turns: Number(session.turns ?? 0),
         input: Number(session.input ?? 0),

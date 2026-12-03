@@ -1776,6 +1776,13 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     JSON.stringify({ message_id: 'passive-one', role: 'assistant', metadata: { finish_reason: 'stop', generation_model: 'swe-2-high-lightning', metrics: { input_tokens: 123, output_tokens: 4, cache_read_tokens: 5 } } }),
     '{}',
   );
+  passiveDb.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(
+    'spike-copy',
+    2,
+    2,
+    JSON.stringify({ message_id: 'legacy-without-model', role: 'assistant', metadata: { finish_reason: 'stop', metrics: { input_tokens: 999999, output_tokens: 999, cache_read_tokens: 999 } } }),
+    '{}',
+  );
   passiveDb.close();
   const now = Date.now();
   const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
@@ -1821,6 +1828,7 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     assert.equal(body?.modelUsage?.[0]?.model, 'swe-2-high', output);
     assert.equal(body?.modelUsage?.[0]?.free, true, output);
     assert.equal(body?.modelUsage?.[0]?.input > 0, true, output);
+    assert.equal(body?.modelUsage?.some((row: any) => row.model === 'unknown'), false, output);
     const passiveModel = body?.modelUsage?.find((row: any) => row.model === 'swe-2-high-lightning');
     assert.equal(passiveModel?.free, false, output);
     assert.equal(passiveModel?.input, 123, output);

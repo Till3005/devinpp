@@ -196,7 +196,7 @@ export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowS
     }
     for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows, nowSec).recent10m);
   } catch {
-    return new Map();
+    return new Map<string, BurnWindowMetrics>();
   }
   recentBurnCache = { at: Date.now(), key, metrics: out };
   return out;
@@ -237,7 +237,7 @@ export function readPassiveMetrics(dbPath: string) {
     }
     for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows));
   } catch {
-    return new Map();
+    return new Map<string, PassiveMetrics>();
   }
   cache = { at: Date.now(), key, metrics: out };
   return out;
