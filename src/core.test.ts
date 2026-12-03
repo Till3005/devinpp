@@ -248,6 +248,18 @@ test('cost guard enforce rewrites unsafe or missing model config before promptin
   assert.deepEqual(result, { model: 'swe-2-high', speed: 'standard' });
 });
 
+test('cost guard enforce rejects allowlisted models that are no longer official free', async () => {
+  let writes = 0;
+  const client = { async setConfigOption() { writes += 1; return { configOptions: [] }; } };
+  await assert.rejects(
+    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {}, [
+      { uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: false },
+    ]),
+    /no allowlisted model is currently official free/,
+  );
+  assert.equal(writes, 0);
+});
+
 test('cost guard enforce fails closed when final config cannot be verified', async () => {
   const client = {
     async setConfigOption() {
@@ -1532,6 +1544,13 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(freePolicy.ok, true);
     assert.equal((await freePolicy.json()).catalogValidated, true);
+    const labelPolicy = await fetch(`http://127.0.0.1:${port}/api/policy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ allowedModels: ['SWE-2 High'] }),
+    });
+    assert.equal(labelPolicy.ok, true);
+    assert.deepEqual((await labelPolicy.json()).policy.allowedModels, ['swe-2-high']);
     const usageResponse = await fetch(`http://127.0.0.1:${port}/api/usage`);
     const usageJson = await usageResponse.json();
     assert.equal(usageJson.modelCatalog.entries, 2);
