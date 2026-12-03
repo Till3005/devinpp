@@ -110,6 +110,18 @@ ${CONTEXT_PRESSURE_INSTRUCTION}` };
   };
 }
 
+function cacheKeeperMiddleware(): MiddlewareHooks & { description: string } {
+  return {
+    description: 'experimental cache keep-alive: queues a minimal visible prompt for explicitly enabled watched idle free-model sessions before the estimated cache TTL; disabled by default',
+    ui() {
+      const enabled = loadFeatures().cacheKeepalive;
+      return {
+        statusItems: [{ id: 'cache-keeper', text: enabled ? 'cache keepalive' : 'cache keepalive off', title: 'Experimental: warming uses one visible minimal prompt and can consume free-model rate capacity; it never runs unless enabled or manually requested', color: enabled ? '#d9a13c' : undefined }],
+      };
+    },
+  };
+}
+
 export class MiddlewareHost {
   #dir: string;
   #configPath: string;
@@ -129,6 +141,7 @@ export class MiddlewareHost {
     this.#paths.clear();
     this.#hooks.set('cost-guard', costGuardMiddleware());
     this.#hooks.set('context-guard', contextGuardMiddleware());
+    this.#hooks.set('cache-keeper', cacheKeeperMiddleware());
     mkdirSync(this.#dir, { recursive: true });
     for (const file of readdirSync(this.#dir).filter((f) => f.endsWith('.js') || f.endsWith('.mjs'))) {
       const id = file.replace(/\.m?js$/, '');
@@ -151,7 +164,7 @@ export class MiddlewareHost {
     return [...ids].sort().map((id) => ({
       id,
       enabled: enabled[id] ?? true,
-      builtin: id === 'cost-guard' || id === 'context-guard',
+      builtin: id === 'cost-guard' || id === 'context-guard' || id === 'cache-keeper',
       apiVersion: DEVINPLUS_API_VERSION,
       description: String((this.#hooks.get(id) as any)?.description ?? ''),
       path: this.#paths.get(id),

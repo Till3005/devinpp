@@ -26,6 +26,7 @@ import { buildProofs } from './proofs.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
 import { checkForUpdate } from './update.ts';
 import { readLocalSessions } from './local-sessions.ts';
+import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
@@ -305,6 +306,29 @@ async function scanAutoContinuity() {
   }
 }
 
+async function scanCacheKeepalive() {
+  if (!loadFeatures().cacheKeepalive) return;
+  const current = await state();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const queuePath = join(ledgerDir, 'queue.json');
+  const queueItems = readQueue(queuePath);
+  const keeperState = readCacheKeepaliveState(ledgerDir);
+  const probeIds = probeSessionIds(readProbeState(ledgerDir));
+  let changed = false;
+  for (const local of current.locals) {
+    if (probeIds.has(local.id) || keeperState.sessions?.[local.id]?.auto !== true || !cacheKeepaliveDue(local, queueItems, keeperState, nowSec)) continue;
+    const item = addQueueItem(queuePath, local.id, CACHE_KEEPALIVE_PROMPT, undefined, 5, 'cache-keepalive');
+    queueItems.push(item);
+    keeperState.sessions = { ...(keeperState.sessions ?? {}), [local.id]: { queuedAt: new Date().toISOString() } };
+    changed = true;
+    console.error(`cache-keepalive queued ${item.id} for ${local.id}; experimental warm prompt`);
+  }
+  if (changed) {
+    writeCacheKeepaliveState(ledgerDir, keeperState);
+    publishSse('change', { kind: 'cache-keepalive' });
+  }
+}
+
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
 
 function summarizeData(events: NormalizedEvent[]) {
@@ -390,6 +414,7 @@ async function state() {
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const nowSec = Math.floor(Date.now() / 1000);
   const localRows = localSessions();
+  const cacheState = readCacheKeepaliveState(ledgerDir);
   const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
   const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
@@ -421,7 +446,7 @@ async function state() {
     const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
     const burn = assessBurnPressure(burnWindow, activeSession);
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
-    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities) };
+    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
@@ -841,7 +866,7 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const features = loadFeatures();
-          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix']) {
+          for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix', 'cacheKeepalive']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
           }
           saveFeatures(features);
@@ -992,6 +1017,26 @@ export function serve() {
 
       if (url.pathname === '/api/official') {
         return jsonFor(req, res, officialCapabilities());
+      }
+
+      if (url.pathname === '/api/cache-keepalive' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = validApiSessionId(patch.sessionId);
+        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        if (typeof patch.auto === 'boolean') {
+          const keeperState = readCacheKeepaliveState(ledgerDir);
+          keeperState.sessions = { ...(keeperState.sessions ?? {}), [id]: { ...(keeperState.sessions?.[id] ?? {}), auto: patch.auto } };
+          writeCacheKeepaliveState(ledgerDir, keeperState);
+          publishSse('change', { kind: 'cache-keepalive', sessionId: id });
+          return jsonFor(req, res, { ok: true, sessionId: id, auto: patch.auto, boundary: 'experimental: automatic warming sends visible minimal prompts and consumes rate-limit capacity' });
+        }
+        const queuePath = join(ledgerDir, 'queue.json');
+        const existing = readQueue(queuePath).filter((q) => q.sessionId === id && q.reason === 'cache-keepalive' && q.state === 'pending').at(-1);
+        const item = existing ?? addQueueItem(queuePath, id, CACHE_KEEPALIVE_PROMPT, undefined, 5, 'cache-keepalive');
+        publishSse('change', { kind: 'cache-keepalive', sessionId: id });
+        return jsonFor(req, res, { ok: true, already: Boolean(existing), item, boundary: 'experimental: this sends one minimal visible prompt and may consume rate-limit capacity' });
       }
 
       if (url.pathname === '/api/interrupt' && req.method === 'POST') {
@@ -1228,6 +1273,15 @@ export function serve() {
       .finally(() => { continuityScanning = false; });
   }, Math.max(2_000, Number(process.env.DEVINPP_CONTINUITY_SCAN_MS ?? 10_000)));
   continuityScanner.unref();
+  let cacheKeepaliveScanning = false;
+  const cacheKeepaliveScanner = setInterval(() => {
+    if (cacheKeepaliveScanning) return;
+    cacheKeepaliveScanning = true;
+    void scanCacheKeepalive()
+      .catch((e) => console.error(`cache-keepalive scan failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => { cacheKeepaliveScanning = false; });
+  }, Math.max(5_000, Number(process.env.DEVINPP_CACHE_KEEPALIVE_SCAN_MS ?? 30_000)));
+  cacheKeepaliveScanner.unref();
   let middlewareTicking = false;
   const middlewareTicker = setInterval(() => {
     if (!loadFeatures().extensionHost || middlewareTicking) return;

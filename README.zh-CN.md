@@ -21,6 +21,7 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 - **用量归因**：append-only ledger 记录 token、cache、TTFT、TPS、完成回合、压缩轮次和精确 10 分钟 token 压力窗口；官方接口可用时显示 billable ACU。
 - **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed；活动回合可通过官方 daemon 下的 `session/load` + `session/cancel` 路径尽量停止。`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。
 - **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
+- **实验性缓存保温**：opt-in middleware 插件可在估算 prompt cache 过期前，为显式开启、上下文有实际规模的 watched 空闲免费模型 session 排队一条可见的最小 `OK` prompt。默认关闭且按 session 开启，因为保温本身也占用速率份额。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
 - **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列、续跑状态，并可取消尚未发送的续跑。
 - **云端预算可见性**：控制台对账可见 cloud session、组织额度和启用的 automations；启停操作需要确认。
@@ -80,6 +81,7 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 ## 安全与边界
 
 - 成本 enforce 不是系统防火墙；它覆盖 Devin++ 驱动的 session，手动 Desktop 漂移只能提示。`session/cancel` 只能尽量停止后续生成，需要官方 daemon mode，已消耗 token 不会退回。因为取消是连接/session 作用域，Devin++ 会先通过 daemon load 对应 session 再取消。
+- 缓存保温是实验能力且不可能完全隐身：ACP 没有纯 cache ping，保温必然是真实可见 prompt。它可能减少缓存重建，也可能在不再继续的 session 上浪费速率份额。
 - probe 成功只代表探测时刻可用，下一个 prompt 仍可能撞到供应商限流。
 - 自动权限批准只覆盖常规开发工具调用；高风险命令会拒绝或留给人处理。
 - compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。

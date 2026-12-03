@@ -803,6 +803,53 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           kv('ACU 费用', isFree ? '0（免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? 'swe-2 系列官方免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if (rescue) kv('自动续跑', rescue.label, rescue.color, rescue.title);
+          kv('缓存保温', l.cacheKeepaliveAuto ? (state.features?.cacheKeepalive ? '自动开启 · 实验' : '已开启 · 全局关闭') : '关闭/可手动', l.cacheKeepaliveAuto ? '#d9a13c' : null, '实验功能：保温是真实可见的最小 OK prompt，会占用免费模型速率份额');
+          if (/swe-2/i.test(l.model || '')) {
+            window.__devinppArm = window.__devinppArm || {};
+            const cacheRow = document.createElement('div');
+            cacheRow.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
+            const warm = document.createElement('button');
+            warm.type = 'button';
+            warm.textContent = '保温一次';
+            warm.title = '排队一条真实可见的最小 OK prompt，尝试刷新 prompt cache';
+            warm.style.cssText = 'height:24px;border:1px solid rgba(255,255,255,0.1);border-radius:6px;background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.78);font-size:11px;padding:0 8px;cursor:pointer;';
+            warm.onclick = (ev) => {
+              ev.stopPropagation();
+              const armKey = 'cache-warm-' + l.id;
+              if (!((window.__devinppArm[armKey] || 0) > Date.now() - 8000)) {
+                window.__devinppArm[armKey] = Date.now();
+                warm.textContent = '确认保温';
+                return;
+              }
+              delete window.__devinppArm[armKey];
+              warm.disabled = true;
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id }))
+                .then(() => { warm.textContent = '已排队'; })
+                .catch(() => { warm.textContent = '失败'; warm.disabled = false; });
+            };
+            const auto = document.createElement('button');
+            auto.type = 'button';
+            auto.textContent = l.cacheKeepaliveAuto ? '关闭自动' : '自动保温';
+            auto.title = '实验：只对这个 session 自动保温；每条都是真实 prompt';
+            auto.style.cssText = warm.style.cssText + (l.cacheKeepaliveAuto ? 'color:#ffb340;border-color:rgba(255,159,10,0.18);' : '');
+            auto.onclick = (ev) => {
+              ev.stopPropagation();
+              const next = !(l.cacheKeepaliveAuto === true);
+              const armKey = 'cache-auto-' + l.id;
+              if (next && !((window.__devinppArm[armKey] || 0) > Date.now() - 8000)) {
+                window.__devinppArm[armKey] = Date.now();
+                auto.textContent = '确认自动';
+                return;
+              }
+              delete window.__devinppArm[armKey];
+              auto.disabled = true;
+              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id, auto: next }))
+                .then(() => { auto.textContent = next ? '已开启' : '已关闭'; })
+                .catch(() => { auto.textContent = '失败'; auto.disabled = false; });
+            };
+            cacheRow.appendChild(warm); cacheRow.appendChild(auto);
+            det.appendChild(cacheRow);
+          }
           if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
             const steer = document.createElement('div');
             steer.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';

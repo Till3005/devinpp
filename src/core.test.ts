@@ -25,6 +25,7 @@ import { parseResetAtFromText } from './reset-time.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { riskNotificationKey } from './serve.ts';
+import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 
 let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
@@ -389,6 +390,31 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
   const official = parse('Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).', Date.parse('2026-12-02T20:56:26.444Z'));
   assert.equal(official.resetAt, '2026-12-02T21:01:00.000Z');
   assert.equal(parse('Software update available', now), null);
+});
+
+test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
+  const nowSec = 1_000_000;
+  const base = { id: 'cache-session', watching: true, priority: 50, model: 'swe-2-high', assessment: { status: 'idle' }, tokens: 12000, last_node_at: nowSec - 280 };
+  assert.equal(cacheKeepaliveDue(base, [], {}, nowSec), true);
+  assert.equal(cacheKeepaliveDue({ ...base, watching: false }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, priority: 0 }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, model: 'paid-model' }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, assessment: { status: 'possibly_active' } }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, tokens: 2000 }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue({ ...base, last_node_at: nowSec - 60 }, [], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue(base, [{ sessionId: 'cache-session', state: 'pending', reason: 'cache-keepalive' }], {}, nowSec), false);
+  assert.equal(cacheKeepaliveDue(base, [], { sessions: { 'cache-session': { queuedAt: new Date(nowSec * 1000 - 60_000).toISOString() } } }, nowSec), false);
+  assert.equal(cacheKeepaliveDue(base, [], { sessions: { 'cache-session': { queuedAt: new Date(nowSec * 1000 - 130_000).toISOString() } } }, nowSec), true);
+});
+
+test('cache keeper middleware is explicit, builtin, and off by default', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-cache-mw-'));
+  const host = new MiddlewareHost(dir, join(dir, 'config.json'));
+  await host.load();
+  const item = host.list().find((m) => m.id === 'cache-keeper');
+  assert.equal(item?.builtin, true);
+  assert.match(item?.description ?? '', /experimental/);
+  assert.equal(item?.ui?.statusItems?.[0]?.text, 'cache keepalive off');
 });
 
 test('middleware host loads user hooks and lets them rewrite prompts', async () => {
@@ -1024,20 +1050,48 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       });
       assert.equal(res.status, 400, path);
     }
+    const warm = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-c' }),
+    });
+    assert.equal(warm.ok, true, output);
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-c')?.reason, 'cache-keepalive');
+    assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-c')?.text, CACHE_KEEPALIVE_PROMPT);
+    const warmAgain = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-c' }),
+    });
+    assert.equal((await warmAgain.json()).already, true);
+    assert.equal(readQueue(queuePath).filter((q) => q.sessionId === 'session-c').length, 1);
+    const autoWarm = await fetch(`http://127.0.0.1:${port}/api/cache-keepalive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-c', auto: true }),
+    });
+    assert.equal((await autoWarm.json()).auto, true);
+    assert.equal(JSON.parse(readFileSync(join(ledgerDir, 'cache-keepalive.json'), 'utf8')).sessions['session-c'].auto, true);
+    const cancelWarm = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'session-c' }),
+    });
+    assert.equal(cancelWarm.ok, true, output);
     const hostile = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'https://evil.example' },
       body: JSON.stringify({ all: true }),
     });
     assert.equal(hostile.status, 403);
-    assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    assert.equal(readQueue(queuePath).filter((q) => ['session-a', 'session-b'].includes(q.sessionId)).every((q) => q.state === 'pending'), true);
     const desktopWithoutToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json' },
       body: JSON.stringify({ sessionId: 'session-a' }),
     });
     assert.equal(desktopWithoutToken.status, 403);
-    assert.equal(readQueue(queuePath).every((q) => q.state === 'pending'), true);
+    assert.equal(readQueue(queuePath).filter((q) => ['session-a', 'session-b'].includes(q.sessionId)).every((q) => q.state === 'pending'), true);
     const preflight = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'OPTIONS',
       headers: { origin: 'vscode-file://vscode-app', 'access-control-request-headers': 'content-type,x-devinpp-token', 'access-control-request-method': 'POST' },
@@ -1226,6 +1280,69 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
   } finally {
     child.kill();
     killPidFile(join(ledgerDir, 'auto-session.watch.pid'));
+  }
+});
+
+test('experimental cache keepalive queues and dispatches only for watched idle sessions', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-cache-keepalive-'));
+  const ledgerDir = join(dir, 'ledger');
+  const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(join(dir, '.config', 'devinpp'), { recursive: true });
+  writeFileSync(join(dir, '.config', 'devinpp', 'config.json'), JSON.stringify({ features: { cacheKeepalive: true, probeBeforeRescue: false } }));
+  writeFileSync(join(ledgerDir, 'cache-keepalive.json'), JSON.stringify({ sessions: { 'cache-session': { auto: true } } }));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = new DatabaseSync(join(dbDir, 'sessions.db'));
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT NOT NULL, backend_type TEXT NOT NULL, model TEXT NOT NULL, agent_mode TEXT NOT NULL, created_at INTEGER NOT NULL, last_activity_at INTEGER NOT NULL, title TEXT, main_chain_id INTEGER, shell_last_seen_index INTEGER DEFAULT 0, cogs_json TEXT, workspace_dirs TEXT, hidden INTEGER NOT NULL DEFAULT 0, metadata TEXT);
+CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT);`);
+  db.prepare('INSERT INTO sessions (id, working_directory, backend_type, model, agent_mode, created_at, last_activity_at, title, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('cache-session', dir, 'windsurf', 'swe-2-high', 'ask', nowSec - 600, nowSec - 320, 'cache keeper test');
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, created_at, chat_message, metadata) VALUES (?, ?, ?, ?, ?)')
+    .run('cache-session', 1, nowSec - 320, JSON.stringify({ message_id: 'a1', role: 'assistant', content: 'done', metadata: { metrics: { input_tokens: 12000, output_tokens: 20 } } }), JSON.stringify({ num_tokens_preceding: 12000, is_system_prefix: null }));
+  db.close();
+  const promptFile = join(dir, 'prompt.txt');
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '150',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '200',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_PROMPT_FILE: promptFile,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadlineUp = Date.now() + 10_000;
+    let up = false;
+    while (Date.now() < deadlineUp && !up) {
+      try { up = (await fetch(`http://127.0.0.1:${port}/api/queue`)).ok; } catch {}
+      if (!up) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(up, true, output);
+    const watch = await fetch(`http://127.0.0.1:${port}/api/watch?session=cache-session`, { method: 'POST' });
+    assert.equal(watch.ok, true, output);
+    const queuePath = join(ledgerDir, 'queue.json');
+    const deadline = Date.now() + 12_000;
+    while (!readQueue(queuePath).some((q) => q.sessionId === 'cache-session' && q.reason === 'cache-keepalive' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const item = readQueue(queuePath).find((q) => q.sessionId === 'cache-session' && q.reason === 'cache-keepalive');
+    assert.equal(item?.state, 'sent', output);
+    assert.equal(item?.priority, 5);
+    assert.equal(readFileSync(promptFile, 'utf8'), CACHE_KEEPALIVE_PROMPT);
+  } finally {
+    child.kill();
+    killPidFile(join(ledgerDir, 'cache-session.watch.pid'));
+    killPidFile(join(ledgerDir, 'cache-session.dispatch.pid'));
   }
 });
 
