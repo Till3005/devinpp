@@ -583,18 +583,47 @@ function quotaHistoryPath() {
   return join(ledgerDir, 'quota-history.jsonl');
 }
 
+const QUOTA_HISTORY_KEEP_LINES = 800;
+const QUOTA_HISTORY_REWRITE_LINES = 900;
+const QUOTA_SNAPSHOT_CHANGE_INTERVAL_MS = 2 * 60 * 1000;
+const QUOTA_SNAPSHOT_HEARTBEAT_MS = 30 * 60 * 1000;
+
+function quotaSnapshotSignature(snapshot: any) {
+  const quota = snapshot?.quota ?? {};
+  const sessions = (Array.isArray(snapshot?.sessions) ? snapshot.sessions : [])
+    .map((s: any) => [
+      String(s?.uuid ?? ''),
+      s?.acuUsed ?? null,
+      s?.acuUsedIncludingChildren ?? null,
+      s?.acuSinceReset ?? null,
+    ])
+    .sort((a: any[], b: any[]) => a[0].localeCompare(b[0]));
+  return JSON.stringify({
+    daily: quota.daily_percentage ?? null,
+    weekly: quota.weekly_percentage ?? null,
+    overage: quota.overage_balance ?? null,
+    sessions,
+  });
+}
+
 function recordQuotaSnapshot(snapshot: any) {
   if (!snapshot?.quota) return;
   const path = quotaHistoryPath();
+  let lines: string[] = [];
   let last: any = null;
   try {
-    const lines = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean);
+    lines = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean);
     if (lines.length) last = JSON.parse(lines[lines.length - 1]);
   } catch {
   }
-  const now = Date.parse(snapshot.at ?? new Date().toISOString());
-  const samePercent = last?.quota?.weekly_percentage === snapshot.quota.weekly_percentage && last?.quota?.daily_percentage === snapshot.quota.daily_percentage;
-  if (samePercent && now - Date.parse(last.at) < 30 * 60 * 1000) return;
+  const at = snapshot.at ?? new Date().toISOString();
+  const now = Date.parse(at);
+  const lastAt = Date.parse(last?.at ?? '');
+  const sameSignature = last && quotaSnapshotSignature(last) === quotaSnapshotSignature(snapshot);
+  if (Number.isFinite(lastAt)) {
+    if (sameSignature && now - lastAt < QUOTA_SNAPSHOT_HEARTBEAT_MS) return;
+    if (!sameSignature && now - lastAt < QUOTA_SNAPSHOT_CHANGE_INTERVAL_MS) return;
+  }
   const sessions = (Array.isArray(snapshot.sessions) ? snapshot.sessions : []).map((s: any) => ({
     uuid: s.uuid,
     title: s.title,
@@ -606,12 +635,18 @@ function recordQuotaSnapshot(snapshot: any) {
     overageIncludingChildren: s.overageIncludingChildren,
   }));
   mkdirSync(ledgerDir, { recursive: true });
-  appendFileSync(path, JSON.stringify({ at: snapshot.at ?? new Date().toISOString(), quota: snapshot.quota, sessions }) + '\n');
+  lines.push(JSON.stringify({ at, quota: snapshot.quota, sessions }));
+  if (lines.length > QUOTA_HISTORY_REWRITE_LINES) {
+    lines = lines.slice(-QUOTA_HISTORY_KEEP_LINES);
+    writeFileSync(path, lines.join('\n') + '\n');
+  } else {
+    appendFileSync(path, lines[lines.length - 1] + '\n');
+  }
 }
 
 function readQuotaHistory() {
   try {
-    return readFileSync(quotaHistoryPath(), 'utf8').trim().split('\n').filter(Boolean).slice(-200).map((line) => JSON.parse(line));
+    return readFileSync(quotaHistoryPath(), 'utf8').trim().split('\n').filter(Boolean).slice(-QUOTA_HISTORY_KEEP_LINES).map((line) => JSON.parse(line));
   } catch {
     return [];
   }

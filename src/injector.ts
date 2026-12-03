@@ -336,6 +336,13 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   function fmtBurnAcu(n) {
     return Number(n).toFixed(2).replace(/\.00$/, '');
   }
+  function burnSnapshotAge() {
+    const minutes = cloudBurn && cloudBurn.snapshotAgeMinutes != null ? Number(cloudBurn.snapshotAgeMinutes) : Number.NaN;
+    if (!Number.isFinite(minutes)) return '快照时间未知';
+    if (minutes < 1) return '快照刚更新';
+    if (minutes < 60) return '快照 ' + Math.round(minutes) + ' 分钟前';
+    return '快照 ' + (minutes / 60).toFixed(1) + ' 小时前';
+  }
   function burnTitle(uuid) {
     const burn = burnByUuid[uuid];
     if (!burn) return '';
@@ -521,7 +528,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       strip.appendChild(q);
     }
     if (cloudBurn && cloudBurn.totalDeltaAcu > 0) {
-      strip.appendChild(stripChip('24h +' + fmtBurnAcu(cloudBurn.totalDeltaAcu), '#d9a13c', '可见 cloud session 官方 ACU 增量\\n实观测 ' + cloudBurn.observedHours.toFixed(1) + 'h · 未覆盖隐藏/未曝光 session'));
+      const stale = cloudBurn.snapshotStale === true;
+      strip.appendChild(stripChip('24h +' + fmtBurnAcu(cloudBurn.totalDeltaAcu), stale ? '#8a8f98' : '#d9a13c', '可见 cloud session 官方 ACU 增量\\n实观测 ' + cloudBurn.observedHours.toFixed(1) + 'h · ' + burnSnapshotAge() + (stale ? '（已过期）' : '') + '\\n未覆盖隐藏/未曝光 session'));
     }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
