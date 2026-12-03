@@ -34,7 +34,7 @@ const walk = (node) => {
     const symbol = rootSymbol(checker.getSymbolAtLocation(node));
     const entry = exportsBySymbol.get(symbol);
     if (entry) {
-      const insideDeclaration = node.getStart() >= entry.declaration.getStart() && node.getEnd() <= entry.declaration.getEnd();
+      const insideDeclaration = node.getSourceFile() === entry.sourceFile && node.getStart() >= entry.declaration.getStart() && node.getEnd() <= entry.declaration.getEnd();
       if (!insideDeclaration) references.set(symbol, references.get(symbol) + 1);
     }
   }
