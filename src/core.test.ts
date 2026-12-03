@@ -769,6 +769,8 @@ test('web console and Desktop HUD scripts remain parseable', () => {
   assert.equal(scripts.length > 0, true);
   assert.match(html, /24h 模型归因/);
   assert.match(html, /modelUsage24hRows \? renderModelUsageTable/);
+  assert.match(html, /24h in\+cache/);
+  assert.match(html, /usage24hCell/);
   const sources = [['hud.js', HUD_PAYLOAD], ...scripts.map((source, index) => [`web-${index}.js`, source] as const)];
   for (const [name, source] of sources) {
     const file = join(dir, name);
@@ -1818,6 +1820,13 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     JSON.stringify({ message_id: 'legacy-without-model', role: 'assistant', metadata: { finish_reason: 'stop', metrics: { input_tokens: 999999, output_tokens: 999, cache_read_tokens: 999 } } }),
     '{}',
   );
+  passiveDb.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(
+    'probe-session',
+    3,
+    Math.floor(Date.now() / 1000),
+    JSON.stringify({ message_id: 'probe-passive-one', role: 'assistant', metadata: { finish_reason: 'stop', generation_model: 'swe-2-high-lightning', metrics: { input_tokens: 50, output_tokens: 3, cache_read_tokens: 7 } } }),
+    '{}',
+  );
   passiveDb.close();
   const now = Date.now();
   const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
@@ -1826,6 +1835,7 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     sessions: [{ uuid: 'cloud-one', title: 'Cloud One', acuUsedIncludingChildren: acu }],
   });
   writeFileSync(join(ledgerDir, 'quota-history.jsonl'), `${snapshot(2, 4, 50)}\n${snapshot(0, 7, 52)}\n`);
+  writeFileSync(join(ledgerDir, 'rate-limit-probe.json'), JSON.stringify({ sessionId: 'probe-session' }));
   const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
@@ -1871,6 +1881,10 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const passive24h = body?.modelUsage24h?.find((row: any) => row.model === 'swe-2-high-lightning');
     assert.equal(passive24h?.input, 123, output);
     assert.equal(body?.modelUsage24h?.some((row: any) => row.model === 'unknown'), false, output);
+    const passiveOnlyUsage = body?.sessions?.find((row: any) => row.id === 'passive-only')?.usage24h;
+    assert.deepEqual(passiveOnlyUsage, { turns: 1, input: 123, output: 4, cache: 5 }, output);
+    const probeUsage = body?.sessions?.find((row: any) => row.id === 'probe-session')?.usage24h;
+    assert.deepEqual(probeUsage, { turns: 1, input: 50, output: 3, cache: 7 }, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);

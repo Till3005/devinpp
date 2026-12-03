@@ -1584,6 +1584,8 @@ async function renderUsage() {
 
   const localRows = [...sessions, ...internalSessions].map((s) => {
     const cacheHit = s.input + s.cache > 0 ? Math.round((s.cache / (s.input + s.cache)) * 100) + '%' : '–';
+    const usage24hTotal = Number(s.usage24h?.input || 0) + Number(s.usage24h?.cache || 0);
+    const usage24hCell = usage24hTotal ? `${fmt(usage24hTotal)}<div class="note">${s.usage24h.turns} 调用 · out ${fmt(s.usage24h.output)}</div>` : '–';
     const coverage = s.incompleteCoverage ? '缺 stopped' : s.duplicateStopsIgnored ? `去重 ${s.duplicateStopsIgnored}` : '完整';
     const modelText = s.model || s.configuredModel || '未知模型';
     const modelState = s.modelCatalog ? (s.modelCatalog.free ? '官方免费' : '官方付费') : '目录未知';
@@ -1594,6 +1596,7 @@ async function renderUsage() {
       <td>${fmt(s.input)}</td>
       <td>${fmt(s.output)}</td>
       <td>${cacheHit}</td>
+      <td>${usage24hCell}</td>
       <td>${s.recent10m?.totalTokens ? fmt(s.recent10m.totalTokens) : '–'}</td>
       <td>${s.recent10m?.tokensPerMin ? fmt(Math.round(s.recent10m.tokensPerMin)) : '–'}</td>
       <td>${s.avgTps ? fmt(Math.round(s.avgTps)) : '–'}</td>
@@ -1703,7 +1706,7 @@ async function renderUsage() {
       <section class="usage-section">
         <header><h3>本地 session 吞吐</h3><span>${sessions.length} 个 ledger session · 观测 ACU ${fmt(totalAcu)}</span></header>
         <div class="section-body">
-          ${localRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache hit</th><th>10m tokens</th><th>tokens/min</th><th>平均 TPS</th><th>最新 TPS</th><th>TTFT</th><th>费用</th><th>覆盖</th></tr>${localRows}</table></div>` : emptyLocal}
+          ${localRows ? `<div class="table-scroll"><table class="utable"><tr><th>Session</th><th>轮次</th><th>Input</th><th>Output</th><th>Cache hit</th><th>24h in+cache</th><th>10m tokens</th><th>tokens/min</th><th>平均 TPS</th><th>最新 TPS</th><th>TTFT</th><th>费用</th><th>覆盖</th></tr>${localRows}</table></div>` : emptyLocal}
         </div>
       </section>
 
@@ -1724,7 +1727,7 @@ async function renderUsage() {
         </section>
         <section class="usage-section" style="margin-bottom:0">
           <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
-          <div class="section-body note" style="line-height:1.8">input 是未命中缓存、需要按普通输入处理的 tokens；cache 是缓存命中 tokens，cache hit = cache/(input+cache)。input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。云端 24h 增量只比较本地 quota 快照里同一 session 的官方 ACU 总数；snapshot 未覆盖、重置或官方修正时不推断。官方模型目录只用于识别免费/付费和上下文规格，不把模型标价换算成 Devin 实际扣费。</div>
+          <div class="section-body note" style="line-height:1.8">input 是未命中缓存、需要按普通输入处理的 tokens；cache 是缓存命中 tokens，cache hit = cache/(input+cache)。input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。session 表里的 24h in+cache 与 24h 模型归因使用同一 trailing window 和同一 passive/ledger 证据选择。云端 24h 增量只比较本地 quota 快照里同一 session 的官方 ACU 总数；snapshot 未覆盖、重置或官方修正时不推断。官方模型目录只用于识别免费/付费和上下文规格，不把模型标价换算成 Devin 实际扣费。</div>
         </section>
       </div>
     </div>`;
