@@ -767,6 +767,8 @@ test('web console and Desktop HUD scripts remain parseable', () => {
   const html = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   assert.equal(scripts.length > 0, true);
+  assert.match(html, /24h 模型归因/);
+  assert.match(html, /modelUsage24hRows \? renderModelUsageTable/);
   const sources = [['hud.js', HUD_PAYLOAD], ...scripts.map((source, index) => [`web-${index}.js`, source] as const)];
   for (const [name, source] of sources) {
     const file = join(dir, name);
