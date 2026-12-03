@@ -1353,6 +1353,11 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const lines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
     assert.equal(lines.length, 4);
     assert.equal(JSON.parse(lines.at(-1)!).sessions[0].acuUsedIncludingChildren, 9);
+    appendFileSync(join(ledgerDir, 'quota-history.jsonl'), '{"partial"');
+    assert.equal((await postSnapshot(150_000, 10)).ok, true);
+    const repairedLines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(repairedLines.at(-2), '{"partial"');
+    assert.equal(JSON.parse(repairedLines.at(-1)!).sessions[0].acuUsedIncludingChildren, 10);
   } finally {
     child.kill();
   }
