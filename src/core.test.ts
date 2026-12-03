@@ -8,7 +8,7 @@ import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
-import { analyzePassiveMessages, readRecentBurnMetrics } from './passive-metrics.ts';
+import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
@@ -258,8 +258,13 @@ test('passive sqlite metrics dedupe branches and measure compaction continuation
   const assistant = (nodeId: number, messageId: string, inputTokens: number, outputTokens: number, tokensPerSec: number, summarizedFrom: number | null = null) => ({
     node_id: nodeId,
     created_at: nodeId,
-    chat_message: JSON.stringify({ message_id: messageId, role: 'assistant', content: 'OK', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: tokensPerSec } } }),
-    metadata: JSON.stringify({ summarized_from: summarizedFrom, num_tokens_preceding: inputTokens, is_system_prefix: null }),
+    valid: 1,
+    message_id: messageId,
+    role: 'assistant',
+    finish_reason: 'stop',
+    metrics: JSON.stringify({ input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: tokensPerSec }),
+    summarized_from: summarizedFrom,
+    num_tokens_preceding: inputTokens,
   });
   const rows = [
     assistant(10, 'a1', 180000, 10, 10),
@@ -283,8 +288,11 @@ test('passive sqlite metrics expose exact recent token velocity', () => {
   const assistant = (nodeId: number, at: number, messageId: string, inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheCreationTokens = 0) => ({
     node_id: nodeId,
     created_at: at,
-    chat_message: JSON.stringify({ message_id: messageId, role: 'assistant', content: 'OK', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, cache_read_tokens: cacheReadTokens, cache_creation_tokens: cacheCreationTokens, tokens_per_sec: 100 } } }),
-    metadata: '{}',
+    valid: 1,
+    message_id: messageId,
+    role: 'assistant',
+    finish_reason: 'stop',
+    metrics: JSON.stringify({ input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, cache_read_tokens: cacheReadTokens, cache_creation_tokens: cacheCreationTokens, tokens_per_sec: 100 }),
   });
   const metrics = analyzePassiveMessages([
     assistant(1, nowSec - 1200, 'old', 999999, 9999),
@@ -328,6 +336,32 @@ test('local session snapshots invalidate when sqlite data changes', () => {
   writer.prepare('UPDATE sessions SET last_activity_at = ? WHERE id = ?').run(200, 's');
   writer.close();
   assert.equal(readLocalSessions(dbPath)[0]?.tokens, 200);
+});
+
+test('passive sqlite projection preserves compaction metrics and skips malformed rows', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-passive-projection-'));
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  const insert = db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)');
+  const assistant = (nodeId: number, messageId: string, inputTokens: number, outputTokens: number, summarizedFrom: number | null = null) => [
+    'visible',
+    nodeId,
+    nodeId,
+    JSON.stringify({ message_id: messageId, role: 'assistant', content: 'x', metadata: { finish_reason: 'stop', metrics: { input_tokens: inputTokens, context_input_tokens: inputTokens, output_tokens: outputTokens, tokens_per_sec: 20 } } }),
+    JSON.stringify({ summarized_from: summarizedFrom, num_tokens_preceding: inputTokens }),
+  ] as const;
+  insert.run(...assistant(12, 'pre', 180100, 30));
+  insert.run(...assistant(13, 'summary', 5000, 100, 12));
+  insert.run(...assistant(14, 'post', 60000, 20));
+  insert.run('visible', 15, 15, '{not-json', '{}');
+  insert.run('visible', 16, 16, null, '{}');
+  db.close();
+  const metrics = readPassiveMetrics(dbPath).get('visible');
+  assert.equal(metrics?.compactionRounds, 1);
+  assert.equal(metrics?.preCompactionTokens, 180100);
+  assert.equal(metrics?.postCompactionTokens, 60000);
+  assert.equal(metrics?.assistantTurns, 2);
 });
 
 test('recent burn metrics query only the visible recent window', () => {
