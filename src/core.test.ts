@@ -96,6 +96,7 @@ test('desktop queue cancellation uses confirmation and the injected write token'
   assert.match(HUD_PAYLOAD, /已发送给模型的 prompt 无法撤回/);
   assert.match(HUD_PAYLOAD, /续跑准备中/);
   assert.match(HUD_PAYLOAD, /localWriteInit/);
+  assert.match(HUD_PAYLOAD, /localReadInit/);
 });
 
 test('forced close uses the protocol force metadata without inventing load params', async () => {
@@ -899,7 +900,12 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
       body: JSON.stringify({ sessionId: 'session-a' }),
     });
     assert.equal(desktopWithToken.ok, true, output);
+    assert.equal(desktopWithToken.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
     assert.equal((await desktopWithToken.json()).cancelled, 1);
+    const hostileRead = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { origin: 'https://evil.example' } });
+    assert.equal(hostileRead.headers.get('access-control-allow-origin'), null);
+    const desktopRead = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { origin: 'vscode-file://vscode-app', 'x-devinpp-token': 'test-local-write-token' } });
+    assert.equal(desktopRead.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
     assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-a')?.state, 'cancelled');
     assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-b')?.state, 'pending');
     const valid = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, { method: 'POST', body: JSON.stringify({ all: true }) });
