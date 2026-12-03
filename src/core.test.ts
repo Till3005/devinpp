@@ -356,6 +356,7 @@ test('passive sqlite projection preserves compaction metrics and skips malformed
   insert.run(...assistant(14, 'post', 60000, 20));
   insert.run('visible', 15, 15, '{not-json', '{}');
   insert.run('visible', 16, 16, null, '{}');
+  insert.run('visible', 17, 17, 'null', JSON.stringify({ summarized_from: 12 }));
   db.close();
   const metrics = readPassiveMetrics(dbPath).get('visible');
   assert.equal(metrics?.compactionRounds, 1);

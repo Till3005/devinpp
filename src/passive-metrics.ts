@@ -183,7 +183,7 @@ const PASSIVE_ROW_PROJECTION = `
   session_id,
   node_id,
   created_at,
-  json_valid(chat_message) valid,
+  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message) = 'object' THEN 1 ELSE 0 END ELSE 0 END valid,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.message_id') END message_id,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') END role,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.metrics') END metrics,
