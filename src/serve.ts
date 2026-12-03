@@ -845,24 +845,38 @@ function usageReport() {
     map.set(key, row);
   };
   const since24hMs = Date.now() - 86400000;
+  const selectUsage24hParts = (sessionId: string) => {
+    const passive24hParts = passiveMetrics.get(sessionId)?.modelUsage24h ?? [];
+    const passive24hHasKnownModel = passive24hParts.some((part) => part.model !== 'unknown');
+    if (passive24hParts.length && passive24hHasKnownModel) return passive24hParts;
+    const ledger24hParts = aggregateUsageStopsByModel(computedById.get(sessionId)?.usageStopRows ?? [], since24hMs);
+    return passive24hParts.length && !ledger24hParts.length ? passive24hParts : ledger24hParts;
+  };
+  const usage24hBySession = new Map<string, Array<{ model: string; turns: number; input: number; output: number; cache: number }>>();
+  for (const session of sessions) {
+    const parts = selectUsage24hParts(session.id).map((part) => ({
+      model: part.model,
+      turns: 'assistantTurns' in part ? part.assistantTurns : part.turns,
+      input: 'assistantTurns' in part ? part.inputTokens : part.input,
+      output: 'assistantTurns' in part ? part.outputTokens : part.output,
+      cache: 'assistantTurns' in part ? part.cacheReadTokens : part.cache,
+    }));
+    usage24hBySession.set(session.id, parts);
+    for (const part of parts) {
+      session.usage24h.turns += part.turns;
+      session.usage24h.input += part.input;
+      session.usage24h.output += part.output;
+      session.usage24h.cache += part.cache;
+    }
+  }
   for (const session of sessions.filter((s) => !s.internal)) {
-    const usage24h = session.usage24h;
     const passiveParts = passiveMetrics.get(session.id)?.modelUsage ?? [];
     const ledgerParts = (session.usageByModel ?? []) as Array<{ model: string; turns: number; input: number; output: number; cache: number }>;
     const passiveHasKnownModel = passiveParts.some((part) => part.model !== 'unknown');
-    const passive24hParts = passiveMetrics.get(session.id)?.modelUsage24h ?? [];
-    const passive24hHasKnownModel = passive24hParts.some((part) => part.model !== 'unknown');
-    const ledger24hParts = passive24hHasKnownModel ? [] : aggregateUsageStopsByModel(computedById.get(session.id)?.usageStopRows ?? [], since24hMs);
-    const usePassive24h = passive24hParts.length && (passive24hHasKnownModel || !ledger24hParts.length);
-    for (const part of usePassive24h ? passive24hParts : ledger24hParts) {
-      const normalized = 'assistantTurns' in part ? { turns: part.assistantTurns, input: part.inputTokens, output: part.outputTokens, cache: part.cacheReadTokens } : part;
-      usage24h.turns += normalized.turns;
-      usage24h.input += normalized.input;
-      usage24h.output += normalized.output;
-      usage24h.cache += normalized.cache;
+    for (const part of usage24hBySession.get(session.id) ?? []) {
       const entry = findModelCatalogEntry(catalog.entries, part.model);
       const key = entry?.uid ?? part.model ?? 'unknown';
-      addModelUsage(modelUsage24hMap, key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, normalized);
+      addModelUsage(modelUsage24hMap, key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, part);
     }
     if (passiveParts.length && (passiveHasKnownModel || !ledgerParts.length)) {
       for (const part of passiveParts) {
