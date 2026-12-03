@@ -358,15 +358,24 @@ interface LedgerComputedSummary {
 
 const ledgerComputedCache = new Map<string, LedgerComputedSummary>();
 
-function computedLedgerSummary(path: string, events: NormalizedEvent[]) {
-  const stat = statSync(path);
-  const key = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-  const cached = ledgerComputedCache.get(path);
-  if (cached?.key === key) return cached;
-  const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events) };
-  if (ledgerComputedCache.size > 200) ledgerComputedCache.clear();
-  ledgerComputedCache.set(path, computed);
-  return computed;
+function ledgerVersionKey(stat: NonNullable<ReturnType<typeof statSync>>) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+function computedLedgerSummary(path: string) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const key = ledgerVersionKey(statSync(path));
+    const cached = ledgerComputedCache.get(path);
+    if (cached?.key === key) return cached;
+    const events = readEvents(path);
+    if (ledgerVersionKey(statSync(path)) !== key) continue;
+    const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+    if (ledgerComputedCache.size > 200) ledgerComputedCache.clear();
+    ledgerComputedCache.set(path, computed);
+    return computed;
+  }
+  const events = readEvents(path);
+  return { key: 'uncached', summary: summarizeData(events), usage: aggregateUsageEvents(events) };
 }
 
 function costFrom(events: NormalizedEvent[]) {
@@ -418,8 +427,7 @@ async function state() {
   for (const s of live.sessions) ids.add(String((s as any).sessionId ?? (s as any).id ?? (s as any).name));
   const sessions = [...ids].filter(Boolean).map((id) => {
     const path = join(ledgerDir, `${id}.jsonl`);
-    const events = existsSync(path) ? readEvents(path) : [];
-    const computed = existsSync(path) ? computedLedgerSummary(path, events) : { summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+    const computed = existsSync(path) ? computedLedgerSummary(path) : { summary: summarizeData([]), usage: aggregateUsageEvents([]) };
     const summary = computed.summary;
     const compactState = readCompactState(compactStatePath(path));
     return {
