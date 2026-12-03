@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, writeQueue } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -294,6 +294,7 @@ async function scanAutoContinuity() {
     if (ageSec < 120) continue;
     const existing = queueItems.filter((q) => q.sessionId === local.id).at(-1);
     if (existing?.state === 'pending') continue;
+    if (cancelledItemBlocksAutoRescue(existing, local.last_activity_at)) continue;
     const recentActivityAt = Date.parse(existing?.sentAt ?? existing?.createdAt ?? '') || 0;
     if (recentActivityAt && now - recentActivityAt < 30 * 60_000) continue;
     const item = addQueueItem(queuePath, local.id, recoveryPrompt('unfinished local session; automatic continuity rescue'), undefined, local.priority, 'auto-unfinished');
@@ -353,7 +354,7 @@ async function liveSessions() {
   try {
     const client = await connectAuthed({});
     try {
-      const res: any = await client.sessionList();
+      const res: any = await withTimeout(client.sessionList(), 4_000, 'ACP session/list timed out');
       const raw = Array.isArray(res) ? res : res?.sessions ?? [];
       listCache = { at: Date.now(), sessions: raw };
     } finally {
@@ -658,6 +659,18 @@ function usageReport() {
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
+
+function trustedWriteOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+    return loopback && Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80)) === PORT;
+  } catch {
+    return false;
+  }
+}
 
 export function serve() {
   const middleware = new MiddlewareHost();
@@ -977,6 +990,22 @@ export function serve() {
           return json(res, { ok: true, item });
         }
         return json(res, { items: readQueue(queuePath) });
+      }
+
+      if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
+        if (!trustedWriteOrigin(req)) return json(res, { error: 'untrusted origin' }, 403);
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const selector: { id?: string; sessionId?: string; all?: boolean } = {};
+        if (typeof patch.id === 'string' && patch.id.trim()) selector.id = patch.id.trim();
+        if (typeof patch.sessionId === 'string' && patch.sessionId.trim()) selector.sessionId = patch.sessionId.trim();
+        if (patch.all === true) selector.all = true;
+        if (Object.keys(selector).length !== 1) return json(res, { error: 'provide exactly one of id, sessionId, or all=true' }, 400);
+        const queuePath = join(ledgerDir, 'queue.json');
+        const cancelled = cancelQueueItems(queuePath, selector);
+        if (cancelled.length) publishSse('change', { kind: 'queue' });
+        return json(res, { ok: cancelled.length > 0, cancelled: cancelled.length, items: cancelled }, cancelled.length || !selector.id ? 200 : 404);
       }
 
       if (url.pathname === '/api/queue/dispatch' && req.method === 'POST') {

@@ -64,6 +64,7 @@ devinpp tui                     # terminal control plane
 devinpp policy                  # show cost policy
 devinpp watch <session-id>      # record a session ledger
 devinpp queue list              # inspect the recovery queue
+devinpp queue cancel --all      # cancel unsent recovery prompts
 devinpp probe                   # explain what a probe would do
 devinpp probe --yes             # send one minimal probe prompt
 devinpp compact <session-id>    # explain official compaction

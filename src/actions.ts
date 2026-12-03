@@ -4,14 +4,17 @@ import { homedir } from 'node:os';
 import { AcpClient } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
 
+const CLIENT_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
+
 export interface QueueItem {
   id: string;
   sessionId: string;
   text: string;
-  state: 'pending' | 'sent' | 'failed';
+  state: 'pending' | 'sent' | 'failed' | 'cancelled';
   createdAt: string;
   sentAt?: string;
   failedAt?: string;
+  cancelledAt?: string;
   error?: string;
   dueAt?: string;
   priority?: number;
@@ -86,6 +89,32 @@ export function updateQueueItem(path: string, id: string, patch: Partial<QueueIt
     writeQueueUnlocked(path, items);
     return item;
   });
+}
+
+export function cancelQueueItems(path: string, selector: { id?: string; sessionId?: string; all?: boolean }): QueueItem[] {
+  return withQueueLock(path, () => {
+    const items = readQueue(path);
+    const cancelledAt = new Date().toISOString();
+    const cancelled: QueueItem[] = [];
+    for (const item of items) {
+      if (item.state !== 'pending') continue;
+      const matches = selector.all === true || (selector.id != null && item.id === selector.id) || (selector.sessionId != null && item.sessionId === selector.sessionId);
+      if (!matches) continue;
+      item.state = 'cancelled';
+      item.cancelledAt = cancelledAt;
+      cancelled.push(item);
+    }
+    if (cancelled.length) writeQueueUnlocked(path, items);
+    return cancelled;
+  });
+}
+
+export function cancelledItemBlocksAutoRescue(item: QueueItem | undefined, lastActivityAtSec: number | undefined): boolean {
+  if (!item || item.state !== 'cancelled') return false;
+  const cancelledMs = Date.parse(item.cancelledAt ?? item.createdAt);
+  if (!Number.isFinite(cancelledMs)) return true;
+  const activityMs = (lastActivityAtSec ?? 0) * 1000;
+  return !activityMs || activityMs <= cancelledMs;
 }
 
 export function addQueueItem(path: string, sessionId: string, text: string, dueAt?: string, priority?: number, reason?: string): QueueItem {
@@ -190,7 +219,7 @@ export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent
   const apiKey = localApiKey();
   try {
     await withTimeout(
-      client.initialize({ name: 'devinpp', version: '0.0.1' }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
+      client.initialize({ name: 'devinpp', version: CLIENT_VERSION }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
       10_000,
       'ACP initialize timed out; check the bundled devin binary',
     );

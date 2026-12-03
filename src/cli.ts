@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
-import { addQueueItem, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addQueueItem, cancelQueueItems, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -84,6 +84,7 @@ usage:
   devinpp probe [--yes] [--cwd=DIR]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
+  devinpp queue cancel (--id=QUEUE_ID|--session=SESSION_ID|--all) [--queue=.devinpp/queue.json]
   devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
@@ -410,7 +411,7 @@ async function main() {
     const sub = args[1];
     if (sub === 'add') {
       const sessionId = args[2];
-      const text = args.slice(3).join(' ');
+      const text = args.slice(3).filter((arg) => !arg.startsWith('--queue=')).join(' ');
       if (!sessionId || !text) throw new Error('usage: queue add <sessionId> <text...>');
       const item = addQueueItem(queuePath, sessionId, text, undefined, sessionPriority(sessionId), 'cli');
       console.log(`queued ${item.id} for ${sessionId}`);
@@ -418,6 +419,17 @@ async function main() {
     }
     if (sub === 'list') {
       for (const item of readQueue(queuePath)) console.log(`${item.state}\t${item.id}\t${item.sessionId}\t${item.text}`);
+      return;
+    }
+    if (sub === 'cancel') {
+      const selector = flag('id') ? { id: flag('id') } : flag('session') ? { sessionId: flag('session') } : args.includes('--all') ? { all: true } : null;
+      if (!selector) throw new Error('usage: queue cancel (--id=QUEUE_ID|--session=SESSION_ID|--all)');
+      const cancelled = cancelQueueItems(queuePath, selector);
+      if (!cancelled.length) {
+        console.log('no matching pending queue item');
+        return;
+      }
+      for (const item of cancelled) console.log(`cancelled ${item.id} for ${item.sessionId}`);
       return;
     }
     if (sub === 'dispatch') {
@@ -439,10 +451,22 @@ async function main() {
       }
       const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
       const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
+      let promptSent = false;
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
         const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy());
+        const current = readQueue(queuePath).find((q) => q.id === item.id);
+        if (current?.state !== 'pending') {
+          console.log(`cancelled ${item.id}: no rescue prompt sent`);
+          return;
+        }
         const promptInput = await middleware.beforePrompt({ sessionId, text: item.text }, 'queue-dispatch');
+        const afterMiddleware = readQueue(queuePath).find((q) => q.id === item.id);
+        if (afterMiddleware?.state !== 'pending') {
+          console.log(`cancelled ${item.id}: no rescue prompt sent`);
+          return;
+        }
+        promptSent = true;
         const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'queue dispatch');
         middleware.emitResponse(res, sessionId, 'queue-dispatch');
         updateQueueItem(queuePath, item.id, {
@@ -458,7 +482,17 @@ async function main() {
         });
         console.log(`sent ${item.id}: stop=${res.stopReason} tokens=${res.usage?.totalTokens ?? '?'}`);
       } catch (e) {
+        const latest = readQueue(queuePath).find((q) => q.id === item.id);
         const message = e instanceof Error ? e.message : String(e);
+        if (latest?.state === 'cancelled') {
+          if (promptSent) {
+            updateQueueItem(queuePath, item.id, { state: 'failed', failedAt: new Date().toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
+            console.log(`cancelled ${item.id}: rescue prompt had already been sent and failed`);
+          } else {
+            console.log(`cancelled ${item.id}: no rescue prompt sent`);
+          }
+          return;
+        }
         if (/cooldown|rate limit|429|model_cooldown/i.test(message)) {
           const resetAt = parseResetAtFromText(message);
           updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
@@ -471,7 +505,7 @@ async function main() {
       }
       return;
     }
-    throw new Error('usage: queue add|list|dispatch');
+    throw new Error('usage: queue add|list|cancel|dispatch');
   }
 
   if (cmd === 'priority') {

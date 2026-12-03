@@ -35,28 +35,9 @@ process.stdin.on('data', (chunk) => {
         send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'session load failed' } });
         continue;
       }
-      reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
-      if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
-        jsonrpc: '2.0',
-        method: 'session/update',
-        params: {
-          sessionId: message.params.sessionId,
-          update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
-        },
-      }), 20);
-    } else if (message.method === 'session/set_config_option') {
-      config[message.params.configId] = message.params.value;
-      reply(message, { configOptions: configOptions() });
-    } else if (message.method === 'session/prompt') {
-      const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
-      if (promptFile) writeFileSync(promptFile, text);
-      if (process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE) appendFileSync(process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE, 'x\n');
-      if (process.env.DEVINPP_FAKE_HANG_PROMPT === '1') {
-        // Leave the request unanswered to exercise probe deadlines.
-      } else if (process.env.DEVINPP_FAKE_LIMITED === '1') {
-        send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
-      } else {
-        if (process.env.DEVINPP_FAKE_LIMITED === 'notify') setTimeout(() => send({
+      const finishLoad = () => {
+        reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
+        if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({
           jsonrpc: '2.0',
           method: 'session/update',
           params: {
@@ -64,16 +45,47 @@ process.stdin.on('data', (chunk) => {
             update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
           },
         }), 20);
-        send({
-          jsonrpc: '2.0',
-          method: 'session/update',
-          params: {
-            sessionId: message.params.sessionId,
-            update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.DEVINPP_FAKE_OUTPUT ?? 'OK' } },
-          },
-        });
-        reply(message, { stopReason: process.env.DEVINPP_FAKE_STOP_REASON ?? 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: Number(process.env.DEVINPP_FAKE_OUTPUT_TOKENS ?? 1) } });
-      }
+      };
+      const loadDelay = Number(process.env.DEVINPP_FAKE_SLOW_LOAD_MS ?? 0);
+      if (loadDelay > 0) setTimeout(finishLoad, loadDelay);
+      else finishLoad();
+    } else if (message.method === 'session/list') {
+      if (process.env.DEVINPP_FAKE_HANG_LIST !== '1') reply(message, { sessions: [] });
+    } else if (message.method === 'session/set_config_option') {
+      config[message.params.configId] = message.params.value;
+      reply(message, { configOptions: configOptions() });
+    } else if (message.method === 'session/prompt') {
+      const text = (message.params.prompt || []).map((part) => part.text || '').join('\n');
+      if (promptFile) writeFileSync(promptFile, text);
+      if (process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE) appendFileSync(process.env.DEVINPP_FAKE_PROMPT_COUNT_FILE, 'x\n');
+      const respond = () => {
+        if (process.env.DEVINPP_FAKE_HANG_PROMPT === '1') {
+          // Leave the request unanswered to exercise probe deadlines.
+        } else if (process.env.DEVINPP_FAKE_LIMITED === '1') {
+          send({ jsonrpc: '2.0', id: message.id, error: { code: 429, message: 'model_cooldown free model rate limit reset 2s' } });
+        } else {
+          if (process.env.DEVINPP_FAKE_LIMITED === 'notify') setTimeout(() => send({
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: {
+              sessionId: message.params.sessionId,
+              update: { sessionUpdate: 'error', message: 'model_cooldown free model rate limit 429', reset_seconds: 1 },
+            },
+          }), 20);
+          send({
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: {
+              sessionId: message.params.sessionId,
+              update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.DEVINPP_FAKE_OUTPUT ?? 'OK' } },
+            },
+          });
+          reply(message, { stopReason: process.env.DEVINPP_FAKE_STOP_REASON ?? 'end_turn', usage: { totalTokens: 2, inputTokens: 1, outputTokens: Number(process.env.DEVINPP_FAKE_OUTPUT_TOKENS ?? 1) } });
+        }
+      };
+      const promptDelay = Number(process.env.DEVINPP_FAKE_PROMPT_DELAY_MS ?? 0);
+      if (promptDelay > 0) setTimeout(respond, promptDelay);
+      else respond();
     } else if (message.id !== undefined) reply(message, {});
   }
 });
