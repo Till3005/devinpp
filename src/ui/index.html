@@ -1636,14 +1636,20 @@ async function renderUsage() {
       <td><div class="daybar"><i style="width:${Math.max(2, Math.round((row.input / maxInput) * 100))}%"></i></div></td>
     </tr>`).join('');
   const emptyLocal = `<div class="empty-block"><b>还没有可统计的本地完成回合</b><span>先观察一个 session；没有 agent_stopped 的记录不会被拿来推断消耗。</span></div>`;
-  const modelUsageRows = (d.modelUsage || []).map((row) => {
-    const total = Number(row.input || 0) + Number(row.cache || 0);
-    const cacheHit = total > 0 ? Math.round((row.cache / total) * 100) + '%' : '–';
-    const state = row.free === true ? '官方免费' : row.free === false ? '官方付费' : '目录未知';
-    const tone = row.free === true ? 'var(--green)' : row.free === false ? 'var(--amber)' : 'var(--faint)';
-    const width = Math.max(2, Math.round((total / Math.max(1, ...((d.modelUsage || []).map((x) => Number(x.input || 0) + Number(x.cache || 0))))) * 100));
-    return `<tr><td>${esc(row.label)}<div class="note">${esc(row.model)} · <span style="color:${tone}">${state}</span></div></td><td>${row.sessions}</td><td>${row.turns}</td><td>${fmt(row.input)}</td><td>${fmt(row.output)}</td><td>${fmt(row.cache)}</td><td>${cacheHit}</td><td><div class="daybar"><i style="width:${width}%"></i></div></td></tr>`;
-  }).join('');
+  const renderModelUsageRows = (rows) => {
+    const maxTotal = Math.max(1, ...rows.map((x) => Number(x.input || 0) + Number(x.cache || 0)));
+    return rows.map((row) => {
+      const total = Number(row.input || 0) + Number(row.cache || 0);
+      const cacheHit = total > 0 ? Math.round((row.cache / total) * 100) + '%' : '–';
+      const state = row.free === true ? '官方免费' : row.free === false ? '官方付费' : '目录未知';
+      const tone = row.free === true ? 'var(--green)' : row.free === false ? 'var(--amber)' : 'var(--faint)';
+      const width = Math.max(2, Math.round((total / maxTotal) * 100));
+      return `<tr><td>${esc(row.label)}<div class="note">${esc(row.model)} · <span style="color:${tone}">${state}</span></div></td><td>${row.sessions}</td><td>${row.turns}</td><td>${fmt(row.input)}</td><td>${fmt(row.output)}</td><td>${fmt(row.cache)}</td><td>${cacheHit}</td><td><div class="daybar"><i style="width:${width}%"></i></div></td></tr>`;
+    }).join('');
+  };
+  const modelUsageRows = renderModelUsageRows(d.modelUsage || []);
+  const modelUsage24hRows = renderModelUsageRows(d.modelUsage24h || []);
+  const renderModelUsageTable = (rows) => `<div class="table-scroll"><table class="utable"><tr><th>模型</th><th>Sessions</th><th>调用</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache hit</th><th>相对量</th></tr>${rows}</table></div>`;
 
   $('#content').innerHTML = `
     <div class="usage-wrap">
@@ -1664,9 +1670,16 @@ async function renderUsage() {
       ${incomplete ? `<div class="banner" style="margin:0 0 14px">${incomplete} 个 session 只有 hydration/usage 事件、没有观测到 agent_stopped；这些记录不参与消耗合计。</div>` : ''}
 
       <section class="usage-section">
+        <header><h3>24h 模型归因</h3><span>过去 24h 本地观测模型调用 token · 按 input+cache 降序</span></header>
+        <div class="section-body">
+          ${modelUsage24hRows ? renderModelUsageTable(modelUsage24hRows) : `<div class="empty-block"><b>24h 无本地模型调用</b><span>这表示过去 24h 没有观测到本地模型 token 压力；累计历史见下表。</span></div>`}
+        </div>
+      </section>
+
+      <section class="usage-section">
         <header><h3>累计模型归因</h3><span>全部本地观测模型调用 token · 按 input+cache 降序</span></header>
         <div class="section-body">
-          ${modelUsageRows ? `<div class="table-scroll"><table class="utable"><tr><th>模型</th><th>Sessions</th><th>调用</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache hit</th><th>相对量</th></tr>${modelUsageRows}</table></div>` : `<div class="empty-block"><b>暂无模型归因</b><span>发现本地模型调用后按官方模型目录聚合。</span></div>`}
+          ${modelUsageRows ? renderModelUsageTable(modelUsageRows) : `<div class="empty-block"><b>暂无模型归因</b><span>发现本地模型调用后按官方模型目录聚合。</span></div>`}
         </div>
       </section>
 
