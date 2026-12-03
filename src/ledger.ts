@@ -53,6 +53,7 @@ function storeLedgerReadCache(path: string, entry: LedgerReadCache) {
   const previous = ledgerReadCache.get(path);
   if (previous) ledgerReadCacheBytes -= previous.size;
   ledgerReadCache.delete(path);
+  if (entry.size > LEDGER_CACHE_MAX_BYTES) return;
   ledgerReadCache.set(path, entry);
   ledgerReadCacheBytes += entry.size;
   pruneLedgerReadCache();
@@ -96,7 +97,12 @@ export function readEvents(path: string): NormalizedEvent[] {
     ledgerReadCacheBytes += stat.size - cached.size;
     cached.size = stat.size;
     cached.mtimeMs = stat.mtimeMs;
-    pruneLedgerReadCache();
+    if (cached.size > LEDGER_CACHE_MAX_BYTES) {
+      ledgerReadCacheBytes -= cached.size;
+      ledgerReadCache.delete(path);
+    } else {
+      pruneLedgerReadCache();
+    }
     return cachedEvents(cached);
   }
 
