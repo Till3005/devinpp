@@ -1337,6 +1337,7 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
     while (!readQueue(queuePath).some((q) => q.sessionId === 'cache-session' && q.reason === 'cache-keepalive' && q.state === 'sent') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const item = readQueue(queuePath).find((q) => q.sessionId === 'cache-session' && q.reason === 'cache-keepalive');
     assert.equal(item?.state, 'sent', output);
+    assert.equal(JSON.parse(readFileSync(join(ledgerDir, 'cache-keepalive.json'), 'utf8')).sessions['cache-session'].auto, true);
     assert.equal(item?.priority, 5);
     assert.equal(readFileSync(promptFile, 'utf8'), CACHE_KEEPALIVE_PROMPT);
   } finally {

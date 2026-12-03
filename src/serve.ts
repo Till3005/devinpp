@@ -319,7 +319,7 @@ async function scanCacheKeepalive() {
     if (probeIds.has(local.id) || keeperState.sessions?.[local.id]?.auto !== true || !cacheKeepaliveDue(local, queueItems, keeperState, nowSec)) continue;
     const item = addQueueItem(queuePath, local.id, CACHE_KEEPALIVE_PROMPT, undefined, 5, 'cache-keepalive');
     queueItems.push(item);
-    keeperState.sessions = { ...(keeperState.sessions ?? {}), [local.id]: { queuedAt: new Date().toISOString() } };
+    keeperState.sessions = { ...(keeperState.sessions ?? {}), [local.id]: { ...(keeperState.sessions?.[local.id] ?? {}), queuedAt: new Date().toISOString() } };
     changed = true;
     console.error(`cache-keepalive queued ${item.id} for ${local.id}; experimental warm prompt`);
   }
