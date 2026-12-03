@@ -23,6 +23,8 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Browser boundary | Cross-origin browser pages cannot read or mutate the loopback daemon without an allowed origin or token. | regression |
 | Middleware ticks | A slow or throwing middleware tick cannot block or re-enter the daemon scheduler. | regression |
 | Session interruption | Cross-process cancel must load the target session through the official daemon before `session/cancel`. | regression |
+| Desktop sidebar rows | `textContent` is not semantic sidebar truth: shine animation duplicates visible status text and `sr-only` nodes add a second accessible label. Cloud session titles/statuses must prefer structured row children before heuristic text parsing. | regression + live Desktop capture |
+| Injected payload escaping | `HUD_PAYLOAD` is a nested JavaScript template literal; regex whitespace must be escaped in the TypeScript source so the evaluated payload still contains `\s`. An unescaped `/s+/g` corrupts notification text instead of collapsing whitespace. | regression |
 
 ## Open or unproven rules
 

@@ -194,6 +194,17 @@ test('desktop and web stop controls stay visible for externally locked active se
   assert.match(ui, /item\.lockOwner === 'external'/);
 });
 
+test('cloud sidebar extraction prefers structured accessible status over duplicated animation text', () => {
+  assert.match(HUD_PAYLOAD, /sidebar-menu-button-two-line-content/);
+  assert.match(HUD_PAYLOAD, /:scope > div:first-child \.truncate/);
+  assert.match(HUD_PAYLOAD, /\.sr-only/);
+  assert.match(HUD_PAYLOAD, /\.ds-shine-overlay/);
+  assert.match(HUD_PAYLOAD, /title: r\.title \|\| p\.title/);
+  assert.match(HUD_PAYLOAD, /sidebarStatus: r\.status \|\| p\.status/);
+  assert.ok(HUD_PAYLOAD.includes("replace(/\\s+/g, ' ')"));
+  assert.ok(!HUD_PAYLOAD.includes("replace(/s+/g, ' ')"));
+});
+
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
   assert.match(HUD_PAYLOAD, /取消/);
   assert.match(HUD_PAYLOAD, /确认取消/);

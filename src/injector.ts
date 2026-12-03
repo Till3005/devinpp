@@ -166,7 +166,20 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       seen.add(m[1]);
       const row = a.closest('li') || a.parentElement;
       const txt = ((row ? row.textContent : a.textContent) || '').replace(/\\s+/g, ' ').trim();
-      out.push({ uuid: m[1], rowText: txt.slice(0, 120), el: row });
+      const content = row ? row.querySelector('[data-slot="sidebar-menu-button-two-line-content"]') : null;
+      const titleNode = content ? content.querySelector(':scope > div:first-child .truncate') : null;
+      const statusLine = content ? content.querySelector('.text-12.text-text-secondary') : null;
+      const accessibleStatus = statusLine ? statusLine.querySelector('.sr-only') : null;
+      const shineStatus = statusLine ? (statusLine.querySelector('.ds-shine-overlay') || statusLine.querySelector('.ds-shine-sweep-content')) : null;
+      const plainStatus = statusLine ? statusLine.querySelector('.truncate') : null;
+      const clean = (node) => ((node && node.textContent) || '').replace(/\\s+/g, ' ').trim();
+      out.push({
+        uuid: m[1],
+        rowText: txt.slice(0, 120),
+        title: clean(titleNode).slice(0, 60),
+        status: (clean(accessibleStatus) || clean(shineStatus) || clean(plainStatus)).slice(0, 40),
+        el: row,
+      });
     });
     return out;
   }
@@ -246,8 +259,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         const p = parseRow(r.rowText);
         return {
           uuid: r.uuid,
-          title: p.title,
-          sidebarStatus: p.status,
+          title: r.title || p.title,
+          sidebarStatus: r.status || p.status,
           open: r.uuid === openUuid,
           acuUsed: c.billing ? c.billing.acu_used : null,
           acuUsedIncludingChildren: c.billing ? c.billing.acu_used_including_child_sessions : null,
@@ -275,7 +288,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const nodes = document.querySelectorAll('.notifications-toasts .notification-toast, .notifications-center .notification-list-item, [role="alert"], [class*="toast"], [class*="notification"]');
     const seenText = new Set();
     for (const node of nodes) {
-      const text = String(node.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = String(node.textContent || '').replace(/\\s+/g, ' ').trim();
       const visible = node.getClientRects && node.getClientRects().length > 0;
       if (!visible || !text || text.length > 1200 || seenText.has(text)) continue;
       seenText.add(text);
@@ -968,7 +981,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const c = cloud.sessions[r.uuid];
       const p = parseRow(r.rowText);
       if (c && c.billing) { total += c.billing.acu_used; counted++; }
-      panel.appendChild(item(short(p.title || r.uuid.slice(0, 8), 14) + (c && c.billing ? ' ' + c.billing.acu_used : ''), null, r.rowText));
+      panel.appendChild(item(short(r.title || p.title || r.uuid.slice(0, 8), 14) + (c && c.billing ? ' ' + c.billing.acu_used : ''), null, r.rowText));
     }
     panel.appendChild(item(total + ' ACU' + (counted ? '' : '?'), total === 0 && counted ? '#00ec7e' : '#d9a13c', '已证实 ACU 合计（仅计数有计费数据的 session）'));
     if (cloud.quota) panel.appendChild(item('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#f53b3a' : null));
