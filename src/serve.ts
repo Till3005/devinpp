@@ -702,9 +702,9 @@ function readQuotaHistory() {
 function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, passive: PassiveMetrics | undefined) {
   if (!passive) return usage;
   if (passive.assistantTurns > usage.turns) {
-    usage.input = passive.inputTokens;
-    usage.output = passive.outputTokens;
-    usage.cache = passive.cacheReadTokens;
+    usage.input = Math.max(usage.input, passive.inputTokens);
+    usage.output = Math.max(usage.output, passive.outputTokens);
+    usage.cache = Math.max(usage.cache, passive.cacheReadTokens);
     usage.turns = passive.assistantTurns;
     usage.avgTps = passive.avgTps;
     usage.tps = passive.latestTps;
@@ -841,13 +841,15 @@ function usageReport() {
       const key = entry?.uid ?? part.model ?? 'unknown';
       addModelUsage(key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, part);
     }
-    const residual = {
-      turns: Math.max(0, Number(session.turns ?? 0) - Number(session.ledgerUsage?.turns ?? 0)),
-      input: Math.max(0, Number(session.input ?? 0) - Number(session.ledgerUsage?.input ?? 0)),
-      output: Math.max(0, Number(session.output ?? 0) - Number(session.ledgerUsage?.output ?? 0)),
-      cache: Math.max(0, Number(session.cache ?? 0) - Number(session.ledgerUsage?.cache ?? 0)),
-    };
-    if (residual.turns || residual.input || residual.output || residual.cache) addModelUsage('unattributed', '未归因/被动记录', null, null, residual);
+    if (!(session.usageByModel ?? []).length) {
+      const residual = {
+        turns: Number(session.turns ?? 0),
+        input: Number(session.input ?? 0),
+        output: Number(session.output ?? 0),
+        cache: Number(session.cache ?? 0),
+      };
+      if (residual.turns || residual.input || residual.output || residual.cache) addModelUsage('unattributed', '未归因/被动记录', null, null, residual);
+    }
   }
   const modelUsage = [...modelUsageMap.values()].sort((a, b) => (b.input + b.cache) - (a.input + a.cache));
   return {
