@@ -65,9 +65,11 @@ export function usageStops(events: NormalizedEvent[]) {
   return { stops, duplicateStopsIgnored };
 }
 
-export function aggregateUsageEventsByModel(events: NormalizedEvent[]) {
+export function aggregateUsageStopsByModel(stops: ReturnType<typeof usageStops>['stops'], sinceMs?: number) {
   const rows = new Map<string, { model: string; turns: number; input: number; output: number; cache: number }>();
-  for (const stop of usageStops(events).stops) {
+  for (const stop of stops) {
+    const atMs = Date.parse(stop.at);
+    if (sinceMs != null && (!Number.isFinite(atMs) || atMs < sinceMs)) continue;
     const key = stop.modelLabel ?? 'unknown';
     const row = rows.get(key) ?? { model: key, turns: 0, input: 0, output: 0, cache: 0 };
     row.turns += Math.max(1, Number(stop.agentMessages ?? 1));
@@ -77,6 +79,10 @@ export function aggregateUsageEventsByModel(events: NormalizedEvent[]) {
     rows.set(key, row);
   }
   return [...rows.values()];
+}
+
+export function aggregateUsageEventsByModel(events: NormalizedEvent[], sinceMs?: number) {
+  return aggregateUsageStopsByModel(usageStops(events).stops, sinceMs);
 }
 
 export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregation {

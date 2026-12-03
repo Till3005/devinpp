@@ -381,17 +381,26 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .catch(() => {})
       .finally(() => { usageCache.busy = false; });
   }
-  const usageRows = (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
+  const usageRows = (((usageCache.data || {}).modelUsage24h) || []).filter((row) => row && Number(row.input || 0) + Number(row.cache || 0) > 0);
+  const allUsageRows = (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
   const topUsage = usageRows[0] || null;
   function usageChipTitle() {
     if (!topUsage) return '';
-    const lines = ['本地模型调用级观测 token（不是账单）'];
+    const lines = ['24h本地模型调用级观测 token（不是账单）'];
     for (const row of usageRows.slice(0, 3)) {
       const total = Number(row.input || 0) + Number(row.cache || 0);
       const official = row.free === true ? '官方免费' : row.free === false ? '官方付费' : '目录未知';
       lines.push(row.label + ' · ' + official + ' · ' + row.turns + ' 调用\\ninput ' + fmtStatusNum(row.input || 0) + ' · output ' + fmtStatusNum(row.output || 0) + ' · cache ' + fmtStatusNum(row.cache || 0) + ' · input+cache ' + fmtStatusNum(total));
     }
     if (usageRows.length > 3) lines.push('其余 ' + (usageRows.length - 3) + ' 个模型见控制台');
+    return lines.join('\\n');
+  }
+  function zeroUsageChipTitle() {
+    const lines = ['24h本地无模型调用（不是账单）'];
+    if (allUsageRows[0]) {
+      const row = allUsageRows[0];
+      lines.push('历史累计最高: ' + row.label + ' · input+cache ' + fmtStatusNum(Number(row.input || 0) + Number(row.cache || 0)) + '；完整明细见控制台');
+    }
     return lines.join('\\n');
   }
 
@@ -563,7 +572,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       }));
       if (topUsage) {
         const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
-        strip.appendChild(stripChip('本地 ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false ? '#d9a13c' : null, usageChipTitle()));
+        strip.appendChild(stripChip('24h ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false || topUsage.model === 'unknown' || topUsage.model === 'unattributed' ? '#d9a13c' : null, usageChipTitle()));
+      } else if (allUsageRows.length) {
+        strip.appendChild(stripChip('24h 本地 0', null, zeroUsageChipTitle()));
       }
     } else {
       const empty = document.createElement('span');
