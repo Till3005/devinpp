@@ -12,6 +12,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Ledger reads | Rewrite or truncation invalidates cached incremental reads. Atomic replacement changes the inode; truncation changes size. Ledger files are otherwise append-only, so arbitrary in-place rewrite is outside the cache contract. | regression |
 | Ledger summaries | A cached computed summary is stored only when the ledger version is unchanged before and after reading, so a concurrent append cannot bind old totals to a new version. | regression + bounded TLA+ model |
 | Local session cache | Cached SQLite session rows invalidate when the database or WAL changes. | regression |
+| Passive SQLite rows | `message_nodes` is not an immutable append-only table: the local schema maintains an update trigger for `chat_message`, and the official binary contains replace-style insertion for message nodes. Incremental metric caches keyed only by row count or maximum row id are therefore unsound. | counterexample evidence |
 | Rescue queue | Cancellation before `session/prompt` prevents the prompt; cancellation cannot claim success after submission. | regression |
 | Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
