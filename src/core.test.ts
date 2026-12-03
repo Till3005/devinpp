@@ -130,6 +130,29 @@ GPT-6 Sol (gpt-6-sol)
   assert.equal(officialModelFree(entries, 'gpt-6-sol-high'), false);
 });
 
+test('official model catalog parser invariants hold across generated spacing noise', () => {
+  for (let seed = 0; seed < 40; seed++) {
+    const gap = (n: number) => ' '.repeat(2 + ((seed + n) % 4));
+    const free = seed % 2 === 0;
+    const contextK = 32 + seed;
+    const text = [
+      'SWE (swe)',
+      '  aliases: swe, swe2',
+      `  swe-2-1${gap(0)}SWE-2.1${gap(1)}[${contextK}K context${free ? ', Free' : ''}]`,
+      seed % 3 === 0 ? '  aliases: repeated noise' : '',
+      `  swe-21${gap(2)}SWE-21${gap(3)}[1K context]`,
+    ].join('\n');
+    const entries = parseModelCatalog(text);
+    assert.deepEqual(entries.map((entry) => entry.uid), ['swe-2-1', 'swe-21']);
+    assert.equal(entries[0].label, 'SWE-2.1');
+    assert.equal(entries[0].contextTokens, contextK * 1000);
+    assert.equal(entries[0].free, free);
+    assert.equal(entries[1].free, false);
+    assert.equal(officialModelFree(entries, 'swe-2-1'), free);
+    assert.equal(officialModelFree(entries, 'swe-21'), false);
+  }
+});
+
 test('official model catalog matching does not collapse punctuation-distinct ids', () => {
   const entries = [
     { uid: 'swe-2-1', label: 'SWE-2.1', contextTokens: 262000, free: true },
