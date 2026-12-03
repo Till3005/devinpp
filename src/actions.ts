@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { AcpClient } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
 
@@ -201,6 +202,39 @@ export function unattendedPermissionOutcome(params: any) {
       : { outcome: { outcome: 'cancelled' }, _devinppEvidence: evidence };
   }
   return { outcome: { outcome: 'selected', optionId: allow }, _devinppEvidence: evidence };
+}
+
+
+function localSessionWorkingDirectory(sessionId: string) {
+  const dbPath = join(homedir(), '.local/share/devin/cli/sessions.db');
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const row = db.prepare('SELECT working_directory FROM sessions WHERE id = ?').get(sessionId) as { working_directory?: string } | undefined;
+      return row?.working_directory || null;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function interruptActiveTurn(sessionId: string, opts: { bin?: string; auth?: string; cwd?: string } = {}) {
+  if (!loadFeatures().officialDaemon) {
+    throw new Error('active-turn interrupt requires official daemon mode; run devinpp setup and enable the Devin daemon first');
+  }
+  const client = await connectAuthed(opts);
+  try {
+    const cwd = opts.cwd ?? localSessionWorkingDirectory(sessionId) ?? process.cwd();
+    await withTimeout(client.sessionLoad(sessionId, cwd, []), 10_000, 'session/load before cancel timed out');
+    client.cancel(sessionId);
+    await withTimeout(client.flush(), 5_000, 'session/cancel write timed out');
+    await withTimeout(client.sessionList(), 5_000, 'session/cancel processing timed out');
+    return { sessionId, sent: true };
+  } finally {
+    client.dispose();
+  }
 }
 
 export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent?: (method: string, params: any) => void; onMessage?: (message: any) => void }) {

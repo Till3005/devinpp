@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop, readInstance } from './desktop.ts';
-import { addQueueItem, cancelQueueItems, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -81,6 +81,7 @@ usage:
   devinpp watch <sessionId> [--cwd=DIR] [--out=.devinpp/ledger.jsonl] [--auto-queue|--auto-rescue] [--compact-threshold=0.7] [--force]
   devinpp rescue <sessionId> [--cwd=DIR] [--yes] [--reason=TEXT] [--force]
   devinpp compact <sessionId> [--cwd=DIR] [--yes] [--force]
+  devinpp interrupt <sessionId> [--cwd=DIR] [--yes]
   devinpp probe [--yes] [--cwd=DIR]
   devinpp queue add <sessionId> <text...>
   devinpp queue list [--queue=.devinpp/queue.json]
@@ -536,6 +537,20 @@ async function main() {
     }
     const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: flag('cwd') ?? cwd, bin: flag('bin') });
     console.log(`probe ${probe.state}: session=${probe.sessionId ?? 'unknown'}${probe.resetAt ? ` resetAt=${probe.resetAt}` : ''}${probe.error ? ` error=${probe.error}` : ''}`);
+    return;
+  }
+
+  if (cmd === 'interrupt') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: interrupt <sessionId> [--yes]');
+    if (!args.includes('--yes')) {
+      console.log(`dry run: would load ${sessionId} through the official daemon and send session/cancel`);
+      console.log('this is a best-effort stop for future generation; already consumed tokens are not refunded');
+      console.log('rerun with --yes to execute');
+      return;
+    }
+    await interruptActiveTurn(sessionId, { bin: flag('bin'), auth: flag('auth'), cwd: flag('cwd') });
+    console.log(`interrupt sent for ${sessionId}; cancellation is best-effort and does not refund consumed tokens`);
     return;
   }
 
