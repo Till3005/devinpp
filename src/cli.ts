@@ -496,7 +496,7 @@ async function main() {
         }
         if (/cooldown|rate limit|429|model_cooldown/i.test(message)) {
           const resetAt = parseResetAtFromText(message);
-          updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500) });
+          updateQueueItem(queuePath, item.id, { dueAt: resetAt ?? new Date(Date.now() + 5 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500), promptStartedAt: undefined });
         } else {
           updateQueueItem(queuePath, item.id, { state: 'failed', failedAt: new Date().toISOString(), error: message });
         }

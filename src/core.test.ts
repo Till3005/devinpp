@@ -685,6 +685,8 @@ test('queue dispatch rate-limit failure stays pending with a future retry instea
   assert.equal(after.state, 'pending');
   assert.equal(after.attempts, 1);
   assert.ok(Date.parse(after.dueAt ?? '') > Date.now() - 1000);
+  assert.equal(after.promptStartedAt, undefined);
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
 });
 
 test('probe backoff never hot-loops on an already-past reset', () => {
