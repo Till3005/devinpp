@@ -1,5 +1,13 @@
 #!/usr/bin/env node
 import { appendFileSync, writeFileSync } from 'node:fs';
+
+if (process.argv.includes('models') && process.argv.includes('list')) {
+  console.log(`SWE-2 (swe-2)
+  swe-2-high                                                                 SWE-2 High  [262K context, Free]
+  swe-2-high-lightning                                                       SWE-2 High Ultrafast  [262K context, $1 / 1M Input · $0.1 / 1M Cached input · $5 / 1M Output]
+`);
+  process.exit(0);
+}
 const promptFile = process.env.DEVINPP_FAKE_PROMPT_FILE;
 const config = { model: 'swe-2-high', speed: 'standard' };
 let buffer = '';

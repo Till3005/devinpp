@@ -133,8 +133,8 @@ export function aggregateUsageEvents(events: NormalizedEvent[]): UsageAggregatio
     cooldownEvents,
   };
   const tpsStops = stops.filter((s) => Number(s.tokensPerSec) > 0);
-  const weightedOutput = tpsStops.reduce((n, s) => n + Number(s.outputTokens ?? 0), 0);
-  const weightedSeconds = tpsStops.reduce((n, s) => n + (Number(s.outputTokens ?? 0) / Number(s.tokensPerSec)), 0);
+  const weightedOutput = tpsStops.reduce((n, s) => n + Number(s.streamOutputTokens ?? s.outputTokens ?? 0), 0);
+  const weightedSeconds = tpsStops.reduce((n, s) => n + (Number(s.streamOutputTokens ?? s.outputTokens ?? 0) / Number(s.tokensPerSec)), 0);
   const avgTps = weightedSeconds > 0 && weightedOutput > 0
     ? weightedOutput / weightedSeconds
     : tpsStops.length

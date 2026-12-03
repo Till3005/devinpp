@@ -29,6 +29,7 @@ import { readLocalSessions } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
+import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './model-catalog.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -263,6 +264,10 @@ function spawnWatcher(id: string, force = false) {
 
 const autoWatchRetryAt = new Map<string, number>();
 
+function freeLocalModel(entries: ReturnType<typeof readModelCatalog>['entries'], model: unknown) {
+  return officialModelFree(entries, model) === true;
+}
+
 async function scanAutoContinuity() {
   const features = loadFeatures();
   if (!features.autoWatch && !features.autoResume) return;
@@ -272,7 +277,7 @@ async function scanAutoContinuity() {
   const queueItems = readQueue(queuePath);
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
   const candidates = current.locals
-    .filter((l: any) => !probeIds.has(l.id) && /swe-2/i.test(l.model ?? '') && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
+    .filter((l: any) => !probeIds.has(l.id) && l.modelFree === true && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
     .sort((a: any, b: any) => (b.priority - a.priority) || ((b.last_activity_at ?? 0) - (a.last_activity_at ?? 0)));
   if (features.autoWatch) {
     const maxWatchers = Math.max(1, Number(process.env.DEVINPP_MAX_AUTO_WATCHERS ?? 3));
@@ -292,7 +297,7 @@ async function scanAutoContinuity() {
   if (!features.autoResume) return;
   const nowSec = Math.floor(now / 1000);
   for (const local of current.locals) {
-    if (probeIds.has(local.id) || !/swe-2/i.test(local.model ?? '') || local.priority <= 0 || local.assessment?.status !== 'needs_rescue') continue;
+    if (probeIds.has(local.id) || local.modelFree !== true || local.priority <= 0 || local.assessment?.status !== 'needs_rescue') continue;
     const ageSec = local.last_node_at ? nowSec - local.last_node_at : 9999;
     if (ageSec < 120) continue;
     const existing = queueItems.filter((q) => q.sessionId === local.id).at(-1);
@@ -445,13 +450,16 @@ async function state() {
   const localRows = localSessions();
   const cacheState = readCacheKeepaliveState(ledgerDir);
   const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
+  const modelCatalog = readModelCatalog();
   const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
     const watcherPid = liveWatcherPid(l.id);
     const watching = ledger?.watching ?? watcherPid !== null;
     const lock = liveAcpLock(l.id);
     const lockOwner = lock ? (lock.ppid === watcherPid ? 'devinpp' : 'external') : null;
-    const contextWindow = ledger?.ctx?.size ?? (/swe-2/i.test(l.model ?? '') ? 262000 : null);
+    const catalogEntry = findModelCatalogEntry(modelCatalog.entries, l.model);
+    const contextWindow = ledger?.ctx?.size ?? catalogEntry?.contextTokens ?? null;
+    const modelFree = freeLocalModel(modelCatalog.entries, l.model);
     const assessment = assessLocalSession({
       lastRole: l.last_role,
       lastNodeAt: l.last_node_at,
@@ -460,6 +468,7 @@ async function state() {
       lockAlive: lockOwner === 'external',
       alerts: ledger?.alerts ?? [],
       model: l.model,
+      modelFree,
       tokens: l.tokens,
       contextWindow,
       stoppedTurns: ledger?.usage?.turns ?? null,
@@ -475,10 +484,10 @@ async function state() {
     const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
     const burn = assessBurnPressure(burnWindow, activeSession);
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
-    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
+    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
-  const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
+  const activeFreeIds = visibleLocals.filter((l) => l.modelFree === true && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
   if (activeFreeIds.length > 1) {
     globalRisks.push({
@@ -775,19 +784,52 @@ function localSessionModel(id: string) {
   }
 }
 
+function localSessionModelMap() {
+  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+  const models = new Map<string, string>();
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    for (const row of db.prepare('SELECT id, model FROM sessions').all() as Array<{ id?: string; model?: string }>) {
+      if (row.id && row.model) models.set(row.id, row.model);
+    }
+    db.close();
+  } catch {
+  }
+  return models;
+}
+
 function usageReport() {
   const sessions = [];
   const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
   const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
+  const catalog = readModelCatalog();
+  const configuredModels = localSessionModelMap();
   for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
     const computed = existsSync(path) ? computedLedgerSummary(path) : { usage: aggregateUsageEvents([]) };
     const internal = probeIds.has(id);
-    sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(structuredClone(computed.usage), passiveMetrics.get(id)) });
+    const usage = mergePassiveMetrics(structuredClone(computed.usage), passiveMetrics.get(id));
+    const configuredModel = configuredModels.get(id) ?? null;
+    const catalogEntry = findModelCatalogEntry(catalog.entries, usage.model ?? configuredModel);
+    sessions.push({
+      id,
+      internal,
+      kind: internal ? 'probe' : 'session',
+      ...usage,
+      configuredModel,
+      modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null,
+    });
   }
   const quotaHistory = readQuotaHistory();
-  return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory, cloudUsage: analyzeCloudUsageHistory(quotaHistory), generatedAt: new Date().toISOString() };
+  return {
+    sessions,
+    days: mergeDailyUsage(sessions.filter((s) => !s.internal)),
+    quotaHistory,
+    cloudUsage: analyzeCloudUsageHistory(quotaHistory),
+    modelCatalog: { fetchedAt: catalog.fetchedAt, entries: catalog.entries.length, freeModels: catalog.entries.filter((entry) => entry.free).length, error: catalog.error ?? null },
+    generatedAt: new Date().toISOString(),
+  };
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
@@ -1009,14 +1051,27 @@ export function serve() {
           if (patch.mode && ['off', 'warn', 'enforce'].includes(patch.mode)) policy.mode = patch.mode as PolicyMode;
           if (typeof patch.masterSwitch === 'boolean') policy.masterSwitch = patch.masterSwitch;
           if (typeof patch.requireStandardSpeed === 'boolean') policy.requireStandardSpeed = patch.requireStandardSpeed;
+          let catalogValidated = false;
           if (Array.isArray(patch.allowedModels) && patch.allowedModels.every((m: unknown) => typeof m === 'string' && m.trim()) && patch.allowedModels.length) {
-            policy.allowedModels = patch.allowedModels.map((m: string) => m.trim());
+            const allowedModels = patch.allowedModels.map((m: string) => m.trim());
+            const entries = readModelCatalog().entries;
+            if (!entries.length) return jsonFor(req, res, { error: 'official model catalog unavailable; refusing to save unvalidated free-model policy' }, 503);
+            catalogValidated = true;
+            const matched: Array<ReturnType<typeof findModelCatalogEntry>> = allowedModels.map((model: string) => findModelCatalogEntry(entries, model));
+            const paidOrUnknown = allowedModels.filter((model: string, index: number) => matched[index]?.free !== true);
+            if (paidOrUnknown.length) return jsonFor(req, res, { error: `allowed models must be exact official free models: ${paidOrUnknown.join(', ')}` }, 400);
+            policy.allowedModels = matched.map((entry) => entry!.uid);
           }
           savePolicy(policy);
           publishSse('change', { kind: 'policy' });
-          return jsonFor(req, res, { ok: true, policy });
+          return jsonFor(req, res, { ok: true, policy, catalogValidated });
         }
-        return jsonFor(req, res, loadPolicy());
+        const catalog = readModelCatalog();
+        return jsonFor(req, res, {
+          ...loadPolicy(),
+          officialFreeModels: catalog.entries.filter((entry) => entry.free).map((entry) => ({ uid: entry.uid, label: entry.label, contextTokens: entry.contextTokens })),
+          modelCatalogError: catalog.error ?? null,
+        });
       }
 
       if (url.pathname === '/api/bookmarks') {
@@ -1114,7 +1169,7 @@ export function serve() {
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const model = localSessionModel(id);
-        const freeModel = /swe-2/i.test(model ?? '');
+        const freeModel = freeLocalModel(readModelCatalog().entries, model);
         if (typeof patch.auto === 'boolean') {
           if (patch.auto && !freeModel) return jsonFor(req, res, { error: 'cache keepalive requires an observed free-model local session' }, 400);
           const keeperState = readCacheKeepaliveState(ledgerDir);
@@ -1156,7 +1211,7 @@ export function serve() {
         try {
           const cwd = sessionWorkingDirectory(id);
           const session = await client.sessionLoad(id, cwd, []);
-          await applyPolicy(client, id, session, loadPolicy(), () => {});
+          await applyPolicy(client, id, session, loadPolicy(), { log: () => {} });
           const result = assertPromptCompleted(await client.prompt(id, text), 'steer prompt');
           appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'steer_sent', at: new Date().toISOString(), data: { text: text.slice(0, 500), stopReason: result.stopReason, outputTokens: result.usage?.outputTokens ?? null, userMessageId: result?._meta?.['cognition.ai/userMessageId'] ?? null } });
           publishSse('change', { kind: 'steer', sessionId: id });

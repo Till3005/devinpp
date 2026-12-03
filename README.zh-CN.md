@@ -19,7 +19,7 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 ## 功能
 
 - **用量归因**：append-only ledger 记录 token、cache、TTFT、TPS、完成回合、压缩轮次和精确 10 分钟 token 压力窗口；官方接口可用时显示 billable ACU；quota 快照按计数变化采样并保留约一天；24 小时窗口内测量周额度消耗速率，并把正向 ACU 增量归因到可见 cloud session，缺失数据不伪造。
-- **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed；活动回合可通过官方 daemon 下的 `session/load` + `session/cancel` 路径尽量停止。`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。
+- **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed。官方 `devin models list` 目录决定当前哪些模型 ID 免费以及对应上下文窗口；付费或未知 ID 不能保存成免费救援目标。活动回合可通过官方 daemon 下的 `session/load` + `session/cancel` 路径尽量停止。`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。模型目录里的标价不会被换算成推断的 Devin 实际美元扣费。
 - **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
 - **实验性缓存保温**：opt-in middleware 插件可在估算 prompt cache 过期前，为显式开启、上下文有实际规模的 watched 空闲免费模型 session 排队一条可见的最小 `OK` prompt。默认关闭且按 session 开启，因为保温本身也占用速率份额。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。

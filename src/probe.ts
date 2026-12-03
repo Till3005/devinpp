@@ -132,7 +132,7 @@ export async function runRateLimitProbe(opts: { ledgerDir: string; cwd: string; 
       sessionId = String((loaded as any).sessionId ?? (loaded as any).id);
     }
     if (!sessionId) throw new Error('probe session id missing');
-    const appliedPolicy = await withTimeout(applyPolicy(client, sessionId, loaded, loadPolicy(), () => {}), PROBE_CONTROL_TIMEOUT_MS, 'probe policy application timed out');
+    const appliedPolicy = await withTimeout(applyPolicy(client, sessionId, loaded, loadPolicy(), { log: () => {}, catalogBin: opts.bin }), PROBE_CONTROL_TIMEOUT_MS, 'probe policy application timed out');
     const policyEvidence = { ...(appliedPolicy.model ? { model: appliedPolicy.model } : {}), ...(appliedPolicy.speed ? { speed: appliedPolicy.speed } : {}) };
     const probesInSession = probesBefore + 1;
     try {
