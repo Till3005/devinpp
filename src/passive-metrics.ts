@@ -5,8 +5,13 @@ export interface PassiveMessageRow {
   session_id?: string;
   node_id: number;
   created_at: number;
-  chat_message: string;
-  metadata?: string | null;
+  valid: number;
+  message_id?: string | null;
+  role?: string | null;
+  metrics?: string | null;
+  finish_reason?: string | null;
+  num_tokens_preceding?: number | string | null;
+  summarized_from?: number | string | null;
 }
 
 export interface PassiveMetrics {
@@ -72,23 +77,20 @@ function contextTokens(message: ParsedMessage) {
 export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.floor(Date.now() / 1000)): PassiveMetrics {
   const byMessageId = new Map<string, ParsedMessage>();
   for (const row of rows) {
-    const chat = parseJson(row.chat_message);
-    if (!chat || typeof chat !== 'object') continue;
-    const nodeMeta = parseJson(row.metadata);
-    const chatMeta = chat.metadata && typeof chat.metadata === 'object' ? chat.metadata : {};
-    const messageId = String(chat.message_id ?? `node-${row.node_id}`);
+    if (!row.valid) continue;
+    const metrics = parseJson(row.metrics);
     const parsed: ParsedMessage = {
       nodeId: Number(row.node_id),
       createdAt: Number(row.created_at),
-      messageId,
-      role: String(chat.role ?? ''),
-      metrics: chatMeta.metrics && typeof chatMeta.metrics === 'object' ? chatMeta.metrics : null,
-      finishReason: chatMeta.finish_reason ?? null,
-      numTokensPreceding: numberOrNull(nodeMeta?.num_tokens_preceding),
-      summarizedFrom: numberOrNull(nodeMeta?.summarized_from),
+      messageId: String(row.message_id ?? `node-${row.node_id}`),
+      role: String(row.role ?? ''),
+      metrics: metrics && typeof metrics === 'object' ? metrics : null,
+      finishReason: row.finish_reason ?? null,
+      numTokensPreceding: numberOrNull(row.num_tokens_preceding),
+      summarizedFrom: numberOrNull(row.summarized_from),
     };
-    const prior = byMessageId.get(messageId);
-    if (!prior || parsed.nodeId >= prior.nodeId) byMessageId.set(messageId, parsed);
+    const prior = byMessageId.get(parsed.messageId);
+    if (!prior || parsed.nodeId >= prior.nodeId) byMessageId.set(parsed.messageId, parsed);
   }
   const messages = [...byMessageId.values()].sort((a, b) => a.nodeId - b.nodeId);
   const compactionMessages = messages.filter((m) => m.summarizedFrom != null);
@@ -161,7 +163,7 @@ export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowS
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
     const placeholders = ids.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT session_id, node_id, created_at, chat_message, metadata FROM message_nodes WHERE created_at >= ? AND session_id IN (${placeholders}) ORDER BY session_id, node_id`).all(nowSec - windowSec, ...ids) as unknown as PassiveMessageRow[];
+    const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes WHERE created_at >= ? AND session_id IN (${placeholders}) ORDER BY session_id, node_id`).all(nowSec - windowSec, ...ids) as unknown as PassiveMessageRow[];
     db.close();
     const grouped = new Map<string, PassiveMessageRow[]>();
     for (const row of rows) {
@@ -177,6 +179,19 @@ export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowS
   return out;
 }
 
+const PASSIVE_ROW_PROJECTION = `
+  session_id,
+  node_id,
+  created_at,
+  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message) = 'object' THEN 1 ELSE 0 END ELSE 0 END valid,
+  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.message_id') END message_id,
+  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') END role,
+  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message, '$.metadata.metrics') = 'object' THEN json_extract(chat_message, '$.metadata.metrics') END END metrics,
+  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.finish_reason') END finish_reason,
+  CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.num_tokens_preceding') END num_tokens_preceding,
+  CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.summarized_from') END summarized_from
+`;
+
 let recentBurnCache: { at: number; key: string; metrics: Map<string, BurnWindowMetrics> } | null = null;
 
 let cache: { at: number; key: string; metrics: Map<string, PassiveMetrics> } | null = null;
@@ -188,7 +203,7 @@ export function readPassiveMetrics(dbPath: string) {
   const out = new Map<string, PassiveMetrics>();
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
-    const rows = db.prepare('SELECT session_id, node_id, created_at, chat_message, metadata FROM message_nodes ORDER BY session_id, node_id').all() as unknown as PassiveMessageRow[];
+    const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes ORDER BY session_id, node_id`).all() as unknown as PassiveMessageRow[];
     db.close();
     const grouped = new Map<string, PassiveMessageRow[]>();
     for (const row of rows) {
