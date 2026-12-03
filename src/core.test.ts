@@ -254,6 +254,39 @@ test('local session state model treats alerts as observed rescue evidence and co
 
 const freePolicyCatalog = [{ uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: true }];
 
+test('cost guard enforcement refreshes the official catalog instead of trusting a stale cache', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-model-state-'));
+  const state = join(dir, 'state');
+  const bin = join(dir, 'devin-mutable');
+  writeFileSync(bin, `#!/bin/sh
+if [ "$(cat '${state}')" = free ]; then
+  printf '%s\n' 'SWE (swe)' '  free-x  Free X  [1K context, Free]'
+else
+  printf '%s\n' 'SWE (swe)' '  free-x  Free X  [1K context]'
+fi
+`, { mode: 0o755 });
+  const current: Record<string, string> = { model: 'paid-model', speed: 'fast' };
+  let writes = 0;
+  const client = {
+    async setConfigOption(_sessionId: string, configId: string, value: string) {
+      writes += 1;
+      current[configId] = value;
+      return { configOptions: Object.entries(current).map(([id, currentValue]) => ({ id, currentValue })) };
+    },
+  };
+  const policy = { ...DEFAULT_POLICY, mode: 'enforce' as const, allowedModels: ['free-x'] };
+  writeFileSync(state, 'free');
+  const first = await applyPolicy(client, 's1', { configOptions: [] }, policy, { log: () => {}, catalogBin: bin });
+  assert.equal(first.model, 'free-x');
+  const firstWrites = writes;
+  writeFileSync(state, 'paid');
+  await assert.rejects(
+    applyPolicy(client, 's1', { configOptions: [] }, policy, { log: () => {}, catalogBin: bin }),
+    /no allowlisted model is currently official free/,
+  );
+  assert.equal(writes, firstWrites);
+});
+
 test('cost guard enforce rewrites unsafe or missing model config before prompting', async () => {
   const writes: Array<[string, string, string]> = [];
   const current: Record<string, string> = { model: 'paid-model', speed: 'fast' };

@@ -88,7 +88,7 @@ export async function applyPolicy(
     if (!verdict.allowed || verdict.reasons.length) log(`cost-guard warn: ${verdict.reasons.join('; ')}`);
     return { model: before.model, speed: before.speed };
   }
-  const entries = opts.catalogEntries ?? readModelCatalog({ bin: opts.catalogBin }).entries;
+  const entries = opts.catalogEntries ?? readModelCatalog({ bin: opts.catalogBin, maxAgeMs: 0 }).entries;
   if (!entries.length) throw new Error('cost-guard enforce: official model catalog unavailable');
   const freeModels = policy.allowedModels.flatMap((allowed) => {
     const entry = findModelCatalogEntry(entries, allowed);
