@@ -350,6 +350,25 @@ function summarizeData(events: NormalizedEvent[]) {
   };
 }
 
+interface LedgerComputedSummary {
+  key: string;
+  summary: ReturnType<typeof summarizeData>;
+  usage: ReturnType<typeof aggregateUsageEvents>;
+}
+
+const ledgerComputedCache = new Map<string, LedgerComputedSummary>();
+
+function computedLedgerSummary(path: string, events: NormalizedEvent[]) {
+  const stat = statSync(path);
+  const key = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  const cached = ledgerComputedCache.get(path);
+  if (cached?.key === key) return cached;
+  const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+  if (ledgerComputedCache.size > 200) ledgerComputedCache.clear();
+  ledgerComputedCache.set(path, computed);
+  return computed;
+}
+
 function costFrom(events: NormalizedEvent[]) {
   for (let i = events.length - 1; i >= 0; i--) {
     const d: any = events[i].data;
@@ -400,14 +419,15 @@ async function state() {
   const sessions = [...ids].filter(Boolean).map((id) => {
     const path = join(ledgerDir, `${id}.jsonl`);
     const events = existsSync(path) ? readEvents(path) : [];
-    const summary = summarizeData(events);
+    const computed = existsSync(path) ? computedLedgerSummary(path, events) : { summary: summarizeData(events), usage: aggregateUsageEvents(events) };
+    const summary = computed.summary;
     const compactState = readCompactState(compactStatePath(path));
     return {
       id,
       watching: liveWatcherPid(id) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
       ...summary,
-      usage: aggregateUsageEvents(events),
+      usage: computed.usage,
       compaction: compactState.lastResult ? compactState : summary.compaction,
       priority: sessionPriority(id, priorities),
     };

@@ -1760,6 +1760,9 @@ test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, 
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-hanging-list-'));
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
+  const ledgerPath = join(ledgerDir, 'demo.jsonl');
+  const eventLine = (method: string) => JSON.stringify({ type: 'notification', at: new Date().toISOString(), method, data: {} }) + '\n';
+  writeFileSync(ledgerPath, eventLine('one'));
   const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
@@ -1797,6 +1800,11 @@ test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, 
     assert.ok(body, output);
     assert.ok(Date.now() - started < 8000, output);
     assert.match(String(body.liveError ?? ''), /session\/list timed out/);
+    assert.equal(body.sessions?.find((session: any) => session.id === 'demo')?.events, 1);
+    appendFileSync(ledgerPath, eventLine('two'));
+    const refreshed = await fetch(`http://127.0.0.1:${port}/api/state`);
+    const refreshedBody = await refreshed.json();
+    assert.equal(refreshedBody.sessions?.find((session: any) => session.id === 'demo')?.events, 2);
   } finally {
     child.kill();
   }
