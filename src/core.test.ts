@@ -9,6 +9,7 @@ import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages, readRecentBurnMetrics } from './passive-metrics.ts';
+import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
@@ -301,6 +302,34 @@ test('passive sqlite metrics expose exact recent token velocity', () => {
   assert.equal(metrics.recent10m.active, true);
 });
 
+test('local session snapshots invalidate when sqlite data changes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-local-cache-'));
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, model TEXT, created_at INTEGER, last_activity_at INTEGER, hidden INTEGER)');
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?)').run('s', 'Session', 'swe-2-high', 100, 100, 0);
+  const insert = db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)');
+  const message = (nodeId: number, at: number) => [
+    's',
+    nodeId,
+    at,
+    JSON.stringify({ message_id: `m${nodeId}`, role: 'assistant' }),
+    JSON.stringify({ num_tokens_preceding: nodeId * 100 }),
+  ] as const;
+  insert.run(...message(1, 100));
+  db.close();
+  assert.equal(readLocalSessions(dbPath)[0]?.tokens, 100);
+  const mutable = readLocalSessions(dbPath);
+  mutable[0].tokens = 999999;
+  assert.equal(readLocalSessions(dbPath)[0]?.tokens, 100);
+  const writer = new DatabaseSync(dbPath);
+  writer.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(...message(2, 200));
+  writer.prepare('UPDATE sessions SET last_activity_at = ? WHERE id = ?').run(200, 's');
+  writer.close();
+  assert.equal(readLocalSessions(dbPath)[0]?.tokens, 200);
+});
+
 test('recent burn metrics query only the visible recent window', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-burn-window-'));
   const dbPath = join(dir, 'sessions.db');
@@ -529,6 +558,43 @@ test('quota burn measures weekly percentage velocity without crossing resets', (
     { at: at(0), quota: { weekly_percentage: null }, sessions: [] },
   ], now);
   assert.equal(missing.quotaBurn, null);
+});
+
+test('quota burn invariants hold across generated reset histories', () => {
+  const random = (seed: number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  };
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const rand = random(seed);
+    const now = Date.parse('2026-02-10T00:00:00.000Z');
+    let resetMs = now + 2 * 24 * 3600_000;
+    let value = Math.floor(rand() * 70);
+    const entries = [];
+    for (let index = 12; index >= 0; index -= 1) {
+      if (index === 5 && rand() > 0.35) {
+        resetMs += 7 * 24 * 3600_000;
+        value = Math.floor(rand() * 25);
+      } else {
+        value = Math.min(100, value + Math.floor(rand() * 5));
+      }
+      entries.push({
+        at: new Date(now - index * 90 * 60_000).toISOString(),
+        quota: { weekly_percentage: value, weekly_reset_at: rand() > 0.08 ? new Date(resetMs).toISOString() : undefined },
+        sessions: [],
+      });
+    }
+    const burn = analyzeCloudUsageHistory(entries, now).quotaBurn;
+    if (!burn) continue;
+    assert.ok(Number.isFinite(burn.observedHours) && burn.observedHours > 0);
+    assert.ok(Number.isFinite(burn.percentagePerHour));
+    assert.ok(burn.projectedHoursToFull == null || (Number.isFinite(burn.projectedHoursToFull) && burn.projectedHoursToFull >= 0));
+    if (burn.decreased || burn.deltaPercentage <= 0) assert.equal(burn.projectedHoursToFull, null);
+    if (burn.projectedHoursToFull != null) assert.ok(Date.parse(burn.projectedExhaustionAt ?? '') <= now + 8 * 24 * 3600_000);
+  }
 });
 
 test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
