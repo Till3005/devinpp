@@ -705,6 +705,34 @@ test('official rate-limit reset prefers exact UTC time over inaccurate relative 
   assert.equal(parseResetAtFromText(text, now), '2026-12-02T21:01:00.000Z');
 });
 
+test('core reset parser covers the same notification formats as Desktop ingestion', () => {
+  const now = Date.parse('2026-12-02T20:00:00.000Z');
+  assert.equal(Date.parse(parseResetAtFromText('Reached free model rate limit. Try again in 5 minutes.', now)!) - now, 5 * 60_000);
+  assert.equal(Date.parse(parseResetAtFromText('免费模型限流，3分钟后重置', now)!) - now, 3 * 60_000);
+  assert.ok(Date.parse(parseResetAtFromText('Rate limit resets at 4:35 PM', now)!) > now);
+  assert.equal(parseResetAtFromText('Reached free model rate limit. Retry at 9:01 PM UTC.', now), '2026-12-02T21:01:00.000Z');
+});
+
+test('core and Desktop reset parsers agree on generated supported notifications', () => {
+  const parseDesktop = new Function(RATE_LIMIT_NOTIFICATION_PARSER + '; return parseRateLimitNotificationText;')();
+  const now = Date.parse('2026-12-02T20:00:00.000Z');
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const amount = 1 + (seed % 180);
+    const cases = [
+      `Reached free model rate limit. Try again in ${amount} minutes.`,
+      `Reached free model rate limit. Retry after ${amount} seconds.`,
+      `免费模型限流，${amount}分钟后重置`,
+      `免费模型限流，还有${amount}秒`,
+      `Reached free model rate limit. Your limit will reset in ${amount} minutes (at 9:01 PM UTC).`,
+    ];
+    for (const text of cases) {
+      const core = parseResetAtFromText(text, now);
+      const desktop = parseDesktop(text, now)?.resetAt ?? undefined;
+      assert.equal(core, desktop, `${seed}: ${text}`);
+    }
+  }
+});
+
 test('ledger append reads preserve the event prefix across generated chunk boundaries', () => {
   const random = (seed: number) => {
     let state = seed >>> 0;
