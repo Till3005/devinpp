@@ -8,7 +8,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Quota burn | Samples from different weekly reset cycles are never averaged together. | regression + property |
 | Quota burn | Counter decreases suppress projection instead of being treated as negative burn. | regression + property |
 | Quota burn | Linear exhaustion estimates age toward zero and never cross an official weekly reset. | regression + property |
-| Ledger reads | Appending valid JSONL, including split UTF-8 and unterminated final lines, never loses already readable events. | regression |
+| Ledger reads | Appending valid JSONL, including split UTF-8 and unterminated final lines, never loses already readable events. | regression + property |
 | Ledger reads | Rewrite or truncation invalidates cached incremental reads. Atomic replacement changes the inode; truncation changes size. Ledger files are otherwise append-only, so arbitrary in-place rewrite is outside the cache contract. | regression |
 | Ledger summaries | A cached computed summary is stored only when the ledger version is unchanged before and after reading, so a concurrent append cannot bind old totals to a new version. | regression + bounded TLA+ model |
 | Local session cache | Cached SQLite session rows invalidate when the database or WAL changes. | regression |

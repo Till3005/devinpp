@@ -444,6 +444,41 @@ test('official rate-limit reset prefers exact UTC time over inaccurate relative 
   assert.equal(parseResetAtFromText(text, now), '2026-12-02T21:01:00.000Z');
 });
 
+test('ledger append reads preserve the event prefix across generated chunk boundaries', () => {
+  const random = (seed: number) => {
+    let state = seed >>> 0;
+    return () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 0x100000000;
+    };
+  };
+  for (let seed = 1; seed <= 80; seed += 1) {
+    const rand = random(seed);
+    const dir = mkdtempSync(join(tmpdir(), 'devinpp-ledger-property-'));
+    const path = join(dir, 'events.jsonl');
+    writeFileSync(path, '');
+    const expected: any[] = [];
+    let previous: any[] = [];
+    for (let eventIndex = 0; eventIndex < 5; eventIndex += 1) {
+      const event = { type: 'notification', at: `2026-01-01T00:00:0${eventIndex}.000Z`, method: `m${seed}-${eventIndex}`, data: { text: `事件${seed}-${eventIndex} unicode` } };
+      const bytes = Buffer.from(JSON.stringify(event) + '\n', 'utf8');
+      let offset = 0;
+      while (offset < bytes.length) {
+        const remaining = bytes.length - offset;
+        const length = remaining === 1 ? 1 : Math.max(1, Math.floor(rand() * Math.min(remaining, 17)));
+        appendFileSync(path, bytes.subarray(offset, offset + length));
+        offset += length;
+        const current = readEvents(path);
+        assert.ok(current.length >= previous.length, `seed ${seed} event ${eventIndex}: event count regressed`);
+        for (let i = 0; i < previous.length; i += 1) assert.deepEqual(current[i], previous[i], `seed ${seed} event ${eventIndex}: prefix changed at ${i}`);
+        previous = current;
+      }
+      expected.push(event);
+      assert.deepEqual(readEvents(path), expected, `seed ${seed} lost ordering after complete event ${eventIndex}`);
+    }
+  }
+});
+
 test('ledger reads reuse complete lines and append incrementally without losing unicode or final lines', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-ledger-cache-'));
   const path = join(dir, 'events.jsonl');
