@@ -53,15 +53,20 @@ export function parseLaunchctlPid(output: string) {
 }
 
 export function parseLsofPortOwners(output: string) {
-  const owners: { pid: number; command: string }[] = [];
-  let pid: number | null = null;
+  const owners: { pid: number; command: string; name?: string }[] = [];
+  let current: { pid: number; command: string } | null = null;
   for (const line of output.split('\n')) {
     if (line.startsWith('p')) {
       const value = Number(line.slice(1));
-      pid = Number.isInteger(value) && value > 0 ? value : null;
-    } else if (line.startsWith('c') && pid != null) {
-      owners.push({ pid, command: line.slice(1) });
-      pid = null;
+      current = Number.isInteger(value) && value > 0 ? { pid: value, command: '' } : null;
+    } else if (line.startsWith('c') && current) {
+      current.command = line.slice(1);
+    } else if (line.startsWith('n') && current) {
+      const name = line.slice(1);
+      const host = name.slice(0, name.lastIndexOf(':')).replace(/^\[|\]$/g, '');
+      if ((host === '127.0.0.1' || host === '0.0.0.0' || host === '*') && !owners.some((owner) => owner.pid === current?.pid)) {
+        owners.push({ ...current, name });
+      }
     }
   }
   return owners;
@@ -77,7 +82,7 @@ function launchctlServiceOutput() {
 
 function portOwners(port = SERVICE_PORT) {
   try {
-    return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-i4TCP:${port}`, '-sTCP:LISTEN', '-Fpc'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpcn'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return [];
   }
@@ -92,13 +97,15 @@ function canonicalPath(path: string) {
 }
 
 function daemonRepoRootOnPort(port: number) {
-  try {
-    const body = execFileSync('curl', ['-fsS', '--max-time', '1', `http://127.0.0.1:${port}/api/state`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const repoRoot = JSON.parse(body)?.repoRoot;
-    return typeof repoRoot === 'string' && repoRoot ? repoRoot : null;
-  } catch {
-    return null;
+  for (const path of ['/api/identity', '/api/state']) {
+    try {
+      const body = execFileSync('curl', ['-fsS', '--noproxy', '*', '--max-time', '5', `http://127.0.0.1:${port}${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const repoRoot = JSON.parse(body)?.repoRoot;
+      if (typeof repoRoot === 'string' && repoRoot) return repoRoot;
+    } catch {
+    }
   }
+  return null;
 }
 
 export function stopUnmanagedDaemonPortOwners(port = SERVICE_PORT) {

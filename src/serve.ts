@@ -1019,6 +1019,7 @@ export function serve() {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
         return res.end(readFileSync(join(repoRoot, 'design', 'devinpp-mark-white.png')));
       }
+      if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
       if (url.pathname === '/api/cloud-usage') return jsonFor(req, res, analyzeCloudUsageHistory(readQuotaHistory()));

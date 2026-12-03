@@ -830,7 +830,9 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
 });
 
 test('service port ownership helpers recognize orphaned devinpp daemons', () => {
-  assert.deepEqual(parseLsofPortOwners('p28433\ncnode\nf16\n'), [{ pid: 28433, command: 'node' }]);
+  assert.deepEqual(parseLsofPortOwners('p28433\ncnode\nf16\nn127.0.0.1:3426\n'), [{ pid: 28433, command: 'node', name: '127.0.0.1:3426' }]);
+  assert.deepEqual(parseLsofPortOwners('p1\ncnode\nn[::1]:3426\n'), []);
+  assert.deepEqual(parseLsofPortOwners('p2\ncnode\nn*:3426\n'), [{ pid: 2, command: 'node', name: '*:3426' }]);
   assert.equal(parseLaunchctlPid('state = running\n\tpid = 38894\n'), 38894);
 });
 
@@ -839,7 +841,7 @@ test('service restart helper kills an orphaned devinpp daemon port owner', async
   mkdirSync(join(dir, 'src'), { recursive: true });
   const script = join(dir, 'src', 'cli.ts');
   const port = Number(testPort());
-  writeFileSync(script, `require('node:http').createServer((req, res) => { if (req.url === '/api/state') { res.end(JSON.stringify({ repoRoot: process.env.DEVINPP_TEST_REPO_ROOT })); } else { res.statusCode = 404; res.end(); } }).listen(${port}, '127.0.0.1');\n`);
+  writeFileSync(script, `require('node:http').createServer((req, res) => { if (req.url === '/api/identity') { res.end(JSON.stringify({ repoRoot: process.env.DEVINPP_TEST_REPO_ROOT })); } else { res.statusCode = 404; res.end(); } }).listen(${port}, '127.0.0.1');\n`);
   const child = spawn(process.execPath, [script, 'serve'], { env: { ...process.env, DEVINPP_TEST_REPO_ROOT: process.cwd() }, stdio: 'ignore' });
   try {
     const deadline = Date.now() + 5000;
