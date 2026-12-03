@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,14 +67,6 @@ export function parseLsofPortOwners(output: string) {
   return owners;
 }
 
-export function isDevinppServeCommand(command: string) {
-  const parts = command.trim().split(/\s+/);
-  return parts.length >= 3
-    && /(?:^|\/)node(?:\d+)?$/.test(parts[0])
-    && (parts[1] === 'src/cli.ts' || parts[1].endsWith('/src/cli.ts'))
-    && parts[2] === 'serve';
-}
-
 function launchctlServiceOutput() {
   try {
     return execFileSync('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -85,7 +77,7 @@ function launchctlServiceOutput() {
 
 function portOwners(port = SERVICE_PORT) {
   try {
-    return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpc'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-i4TCP:${port}`, '-sTCP:LISTEN', '-Fpc'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return [];
   }
@@ -95,11 +87,17 @@ function sleepSync(ms: number) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function processCommand(pid: number) {
+function canonicalPath(path: string) {
+  try { return realpathSync(path); } catch { return path; }
+}
+
+function daemonRepoRootOnPort(port: number) {
   try {
-    return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const body = execFileSync('curl', ['-fsS', '--max-time', '1', `http://127.0.0.1:${port}/api/state`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const repoRoot = JSON.parse(body)?.repoRoot;
+    return typeof repoRoot === 'string' && repoRoot ? repoRoot : null;
   } catch {
-    return '';
+    return null;
   }
 }
 
@@ -108,10 +106,10 @@ export function stopUnmanagedDaemonPortOwners(port = SERVICE_PORT) {
   const killed: number[] = [];
   for (const owner of portOwners(port)) {
     if (owner.pid === managedPid) continue;
-    const command = processCommand(owner.pid);
-    if (!command) continue;
-    if (!isDevinppServeCommand(command)) {
-      throw new Error(`port ${port} is owned by pid ${owner.pid} (${command}), not the devinpp daemon`);
+    const endpointRoot = daemonRepoRootOnPort(port);
+    const canonicalEndpointRoot = endpointRoot ? canonicalPath(endpointRoot) : null;
+    if (canonicalEndpointRoot !== canonicalPath(defaultRepoRoot)) {
+      throw new Error(`port ${port} is owned by pid ${owner.pid}, but the HTTP endpoint is not the devinpp daemon for ${defaultRepoRoot}`);
     }
     try {
       process.kill(owner.pid, 'SIGTERM');
