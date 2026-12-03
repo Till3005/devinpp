@@ -56,10 +56,6 @@ export function judgeModel(policy: Policy, model: string | undefined, speed: str
   return { allowed: !blocking, action: blocking ? 'block' : 'warn', reasons };
 }
 
-export function isFreeSafe(policy: Policy, model: string | undefined, speed: string | undefined): boolean {
-  return Boolean(model && policy.allowedModels.includes(model) && (!policy.requireStandardSpeed || !speed || speed === 'standard'));
-}
-
 interface ConfigLike {
   configOptions?: { id?: string; currentValue?: string }[];
 }

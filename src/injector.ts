@@ -4,16 +4,6 @@
 
 export type InjectorState = 'detached' | 'attached' | 'live' | 'stale';
 
-export interface HudSession {
-  id: string;
-  watching: boolean;
-  ctx: { used: number; size: number; input: number; output: number; cache: number } | null;
-  turn: { model: string | null; ttftMs: number | null; tps: number | null; cause: string | null } | null;
-  cost: { acu: number; credit: number } | null;
-  alerts: { severity: string; kind: string; message: string }[];
-}
-
-
 export const RATE_LIMIT_NOTIFICATION_PARSER = String.raw`
 function parseRateLimitNotificationText(text, nowMs) {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();

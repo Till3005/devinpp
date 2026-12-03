@@ -277,7 +277,3 @@ export class MiddlewareHost {
     for (const [, hooks] of this.active()) void hooks.onResponse?.(response, ctx);
   }
 }
-
-export function middlewareDirectory() {
-  return middlewareDir;
-}
