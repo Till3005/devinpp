@@ -1,0 +1,28 @@
+# Operational invariants
+
+This catalog records the rules that keep Devin++ safe when sessions, quota, and local state change underneath it. Each invariant has the strongest check currently available. “Property” means generated cases; “regression” means a fixed example; “unproven” means the rule still depends on review and runtime evidence.
+
+| Area | Invariant | Current check |
+| --- | --- | --- |
+| Quota history | A partial trailing JSONL write must not cause the next valid snapshot to be discarded. | regression |
+| Quota burn | Samples from different weekly reset cycles are never averaged together. | regression + property |
+| Quota burn | Counter decreases suppress projection instead of being treated as negative burn. | regression + property |
+| Quota burn | Linear exhaustion estimates age toward zero and never cross an official weekly reset. | regression + property |
+| Ledger reads | Appending valid JSONL, including split UTF-8 and unterminated final lines, never loses already readable events. | regression |
+| Ledger reads | Rewrite or truncation invalidates cached incremental reads. | regression |
+| Local session cache | Cached SQLite session rows invalidate when the database or WAL changes. | regression |
+| Rescue queue | Cancellation before `session/prompt` prevents the prompt; cancellation cannot claim success after submission. | regression |
+| Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
+| Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
+| Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. | regression |
+| Cloud billing | Missing counters are unknown, never zero; counter decreases exclude a session from positive burn totals. | regression |
+| Browser boundary | Cross-origin browser pages cannot read or mutate the loopback daemon without an allowed origin or token. | regression |
+| Middleware ticks | A slow or throwing middleware tick cannot block or re-enter the daemon scheduler. | regression |
+| Session interruption | Cross-process cancel must load the target session through the official daemon before `session/cancel`. | regression |
+
+## Open or unproven rules
+
+- ACP cache TTL is inferred from observed prompt-cache behavior, not vendor documentation.
+- Official per-session billing counters can remain zero even when aggregate quota percentage increases.
+- Desktop notification DOM parsing depends on text formats that Devin may change.
+- Aggregate quota velocity is observational evidence, not invoice-grade accounting.

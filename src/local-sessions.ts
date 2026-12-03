@@ -1,6 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
+import { statSync } from 'node:fs';
+
+let cache: { key: string; rows: any[] } | null = null;
+
+function fileStamp(path: string) {
+  try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+}
+
+function copyRows(rows: any[]) {
+  return rows.map((row) => ({ ...row }));
+}
 
 export function readLocalSessions(dbPath: string, limit = 20): any[] {
+  const key = `${dbPath}:` + [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map(fileStamp).join('|') + `:${limit}`;
+  if (cache?.key === key) return copyRows(cache.rows);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const rows = db.prepare(
@@ -36,11 +49,13 @@ export function readLocalSessions(dbPath: string, limit = 20): any[] {
        LEFT JOIN last_roles ON last_roles.session_id = s.id
        ORDER BY s.last_activity_at DESC`
     ).all(limit) as any[];
-    return rows.map((r) => {
+    const sessions = rows.map((r) => {
       const spanSec = Math.max(1, (r.last_node_at ?? r.created_at) - (r.first_at ?? r.created_at));
       const tokensPerMin = r.tokens && spanSec > 30 ? Math.round((r.tokens / spanSec) * 60) : null;
       return { ...r, kind: 'local', tokensPerMin, durationSec: spanSec, unfinished: r.last_role === 'user' };
     });
+    cache = { key, rows: sessions };
+    return copyRows(sessions);
   } finally {
     db.close();
   }
