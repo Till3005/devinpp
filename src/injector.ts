@@ -345,7 +345,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   function fmtBurnHours(n) {
     if (!Number.isFinite(Number(n))) return '未知';
-    if (n < 1) return Math.max(1, Math.round(n * 60)) + 'm';
+    if (n < 1) return (n === 0 ? 0 : Math.max(1, Math.round(n * 60))) + 'm';
     return Number(n).toFixed(1).replace(/\.0$/, '') + 'h';
   }
   function quotaBurnInfo() {
@@ -353,7 +353,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (!burn) return null;
     if (burn.decreased) return { label: '', title: '24h周额度: 官方计数重置/修正，未推断' };
     if (!(burn.deltaPercentage > 0)) return null;
-    const projection = burn.projectedHoursToFull != null ? '\\n线性估算约 ' + fmtBurnHours(burn.projectedHoursToFull) + ' 到 100%（不代表官方预测）' : '';
+    const projection = burn.projectedHoursToFull != null ? (burn.projectedHoursToFull === 0 ? '\\n线性估算已到期（不代表官方预测）' : '\\n线性估算约 ' + fmtBurnHours(burn.projectedHoursToFull) + ' 到 100%（不代表官方预测）') : '';
     return {
       label: ' · 24h+' + fmtBurnAcu(burn.deltaPercentage) + '点',
       title: '24h周额度: +' + fmtBurnAcu(burn.deltaPercentage) + '点 / 实观测 ' + burn.observedHours.toFixed(1) + 'h\\n速率 ' + fmtBurnAcu(burn.percentagePerHour) + '点/h' + projection,

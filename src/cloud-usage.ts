@@ -153,7 +153,9 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     const latestResetAt = [...cycleSamples].reverse().find((sample) => sample.resetAt)?.resetAt;
     const resetAtMs = Date.parse(latestResetAt ?? '');
     const rawProjectedHours = !decreased && percentagePerHour > 0 ? Math.max(0, (100 - lastQuota.value) / percentagePerHour) : null;
-    const projectedHoursToFull = rawProjectedHours != null && Number.isFinite(resetAtMs) && lastQuota.atMs + rawProjectedHours * 3600_000 > resetAtMs ? null : rawProjectedHours;
+    const projectedExhaustionMs = rawProjectedHours == null ? null : lastQuota.atMs + rawProjectedHours * 3600_000;
+    const crossesReset = projectedExhaustionMs != null && Number.isFinite(resetAtMs) && projectedExhaustionMs > resetAtMs;
+    const projectedHoursToFull = projectedExhaustionMs == null || crossesReset ? null : Math.max(0, (projectedExhaustionMs - nowMs) / 3600_000);
     quotaBurn = {
       samples: cycleSamples.length,
       firstAt: firstQuota.at,
@@ -165,7 +167,7 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
       percentagePerHour,
       decreased,
       projectedHoursToFull,
-      projectedExhaustionAt: projectedHoursToFull == null ? null : new Date(lastQuota.atMs + projectedHoursToFull * 3600_000).toISOString(),
+      projectedExhaustionAt: projectedExhaustionMs == null || crossesReset ? null : new Date(projectedExhaustionMs).toISOString(),
       resetAt: latestResetAt,
     };
   }

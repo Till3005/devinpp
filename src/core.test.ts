@@ -493,6 +493,14 @@ test('quota burn measures weekly percentage velocity without crossing resets', (
   assert.equal(result.quotaBurn?.projectedHoursToFull, 28 / 3);
   assert.equal(result.quotaBurn?.projectedExhaustionAt, new Date(now + (28 / 3) * 3600_000).toISOString());
   assert.equal(result.quotaBurn?.resetAt, '2026-01-09T00:00:00.000Z');
+  const entries = [
+    { at: at(4), quota: { weekly_percentage: 80, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: 86, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+  ];
+  const elapsed = analyzeCloudUsageHistory(entries, now + 3600_000);
+  assert.ok(Math.abs((elapsed.quotaBurn?.projectedHoursToFull ?? 0) - ((28 / 3) - 1)) < 1e-9);
+  const expired = analyzeCloudUsageHistory(entries, now + 10 * 3600_000);
+  assert.equal(expired.quotaBurn?.projectedHoursToFull, 0);
   const reset = analyzeCloudUsageHistory([
     { at: at(3), quota: { weekly_percentage: 90 }, sessions: [] },
     { at: at(2), quota: { weekly_percentage: 20 }, sessions: [] },

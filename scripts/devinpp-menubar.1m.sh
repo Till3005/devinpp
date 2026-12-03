@@ -35,7 +35,7 @@ const quotaBurn = cloudUsage?.quotaBurn;
 if (quotaBurn && !quotaBurn.decreased) {
   const delta = Number(quotaBurn.deltaPercentage).toFixed(2).replace(/\.00$/, '');
   const rate = Number(quotaBurn.percentagePerHour).toFixed(2).replace(/\.00$/, '');
-  const projection = quotaBurn.projectedHoursToFull != null ? ` · 约${quotaBurn.projectedHoursToFull < 1 ? Math.max(1, Math.round(quotaBurn.projectedHoursToFull * 60)) + 'm' : quotaBurn.projectedHoursToFull.toFixed(1) + 'h'}到100%` : '';
+  const projection = quotaBurn.projectedHoursToFull != null ? quotaBurn.projectedHoursToFull === 0 ? ' · 估算已到期' : ` · 约${quotaBurn.projectedHoursToFull < 1 ? Math.max(1, Math.round(quotaBurn.projectedHoursToFull * 60)) + 'm' : quotaBurn.projectedHoursToFull.toFixed(1) + 'h'}到100%` : '';
   console.log(`24h周额消耗 +${delta}点 · ${rate}点/h${projection} | color=${quotaBurn.projectedHoursToFull != null && quotaBurn.projectedHoursToFull < 24 ? '#d95c5c' : quotaBurn.deltaPercentage > 0 ? '#d9a13c' : '#8a8f98'}`);
 }
 if (pendingQueue.length || dispatching.size) console.log(`续跑队列 ${pendingQueue.length} 待跑 · ${dispatching.size} 续跑中 | color=${pendingQueue.length ? '#d9a13c' : '#5b8dd9'}`);
