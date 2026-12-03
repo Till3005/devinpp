@@ -70,7 +70,7 @@ export function aggregateUsageEventsByModel(events: NormalizedEvent[]) {
   for (const stop of usageStops(events).stops) {
     const key = stop.modelLabel ?? 'unknown';
     const row = rows.get(key) ?? { model: key, turns: 0, input: 0, output: 0, cache: 0 };
-    row.turns += 1;
+    row.turns += Math.max(1, Number(stop.agentMessages ?? 1));
     row.input += Number(stop.inputTokens ?? 0);
     row.output += Number(stop.outputTokens ?? 0);
     row.cache += Number(stop.cachedInputTokens ?? 0);

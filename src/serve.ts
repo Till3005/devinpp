@@ -810,7 +810,8 @@ function usageReport() {
     const path = join(ledgerDir, `${id}.jsonl`);
     const computed = existsSync(path) ? computedLedgerSummary(path) : { usage: aggregateUsageEvents([]), usageByModel: aggregateUsageEventsByModel([]) };
     const internal = probeIds.has(id);
-    const usage = mergePassiveMetrics(structuredClone(computed.usage), passiveMetrics.get(id));
+    const passive = passiveMetrics.get(id);
+    const usage = mergePassiveMetrics(structuredClone(computed.usage), passive);
     const configuredModel = configuredModels.get(id) ?? null;
     const catalogEntry = findModelCatalogEntry(catalog.entries, usage.model ?? configuredModel);
     sessions.push({
@@ -836,12 +837,28 @@ function usageReport() {
     modelUsageMap.set(key, row);
   };
   for (const session of sessions.filter((s) => !s.internal)) {
-    for (const part of session.usageByModel ?? []) {
+    const passiveParts = passiveMetrics.get(session.id)?.modelUsage ?? [];
+    const ledgerParts = (session.usageByModel ?? []) as Array<{ model: string; turns: number; input: number; output: number; cache: number }>;
+    const passiveHasKnownModel = passiveParts.some((part) => part.model !== 'unknown');
+    if (passiveParts.length && (passiveHasKnownModel || !ledgerParts.length)) {
+      for (const part of passiveParts) {
+        const entry = findModelCatalogEntry(catalog.entries, part.model);
+        const key = entry?.uid ?? part.model ?? 'unknown';
+        addModelUsage(key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, {
+          turns: part.assistantTurns,
+          input: part.inputTokens,
+          output: part.outputTokens,
+          cache: part.cacheReadTokens,
+        });
+      }
+      continue;
+    }
+    for (const part of ledgerParts) {
       const entry = findModelCatalogEntry(catalog.entries, part.model);
       const key = entry?.uid ?? part.model ?? 'unknown';
       addModelUsage(key, entry?.label ?? part.model ?? '未知模型', entry?.free ?? null, entry?.contextTokens ?? null, part);
     }
-    if (!(session.usageByModel ?? []).length) {
+    if (!ledgerParts.length) {
       const residual = {
         turns: Number(session.turns ?? 0),
         input: Number(session.input ?? 0),

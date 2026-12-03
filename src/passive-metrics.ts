@@ -10,6 +10,7 @@ export interface PassiveMessageRow {
   role?: string | null;
   metrics?: string | null;
   finish_reason?: string | null;
+  generation_model?: string | null;
   num_tokens_preceding?: number | string | null;
   summarized_from?: number | string | null;
 }
@@ -28,7 +29,16 @@ export interface PassiveMetrics {
   cacheReadTokens: number;
   avgTps: number | null;
   latestTps: number | null;
+  modelUsage: PassiveModelUsage[];
   recent10m: BurnWindowMetrics;
+}
+
+export interface PassiveModelUsage {
+  model: string;
+  assistantTurns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
 }
 
 export interface BurnWindowMetrics {
@@ -53,6 +63,7 @@ interface ParsedMessage {
   role: string;
   metrics: Record<string, any> | null;
   finishReason: string | null;
+  generationModel: string | null;
   numTokensPreceding: number | null;
   summarizedFrom: number | null;
 }
@@ -86,6 +97,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
       role: String(row.role ?? ''),
       metrics: metrics && typeof metrics === 'object' ? metrics : null,
       finishReason: row.finish_reason ?? null,
+      generationModel: row.generation_model ? String(row.generation_model) : null,
       numTokensPreceding: numberOrNull(row.num_tokens_preceding),
       summarizedFrom: numberOrNull(row.summarized_from),
     };
@@ -115,6 +127,16 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
   const windowOutput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.output_tokens) ?? 0), 0);
   const windowCache = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_read_tokens) ?? 0), 0);
   const windowCacheCreation = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_creation_tokens) ?? 0), 0);
+  const modelUsageMap = new Map<string, PassiveModelUsage>();
+  for (const message of operationalAssistants) {
+    const key = message.generationModel ?? 'unknown';
+    const row = modelUsageMap.get(key) ?? { model: key, assistantTurns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+    row.assistantTurns += 1;
+    row.inputTokens += numberOrNull(message.metrics?.input_tokens) ?? 0;
+    row.outputTokens += numberOrNull(message.metrics?.output_tokens) ?? 0;
+    row.cacheReadTokens += numberOrNull(message.metrics?.cache_read_tokens) ?? 0;
+    modelUsageMap.set(key, row);
+  }
   const firstAt = windowRows.length ? Math.min(...windowRows.map((m) => m.createdAt)) : null;
   const latestAt = windowRows.length ? Math.max(...windowRows.map((m) => m.createdAt)) : null;
   const elapsedSec = firstAt == null ? null : Math.min(windowSec, Math.max(60, nowSec - firstAt));
@@ -133,6 +155,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
     cacheReadTokens,
     avgTps: weightedSeconds > 0 ? timedOutput / weightedSeconds : null,
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
+    modelUsage: [...modelUsageMap.values()],
     recent10m: {
       windowSec,
       turns: windowRows.length,
@@ -173,7 +196,7 @@ export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowS
     }
     for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows, nowSec).recent10m);
   } catch {
-    return new Map();
+    return new Map<string, BurnWindowMetrics>();
   }
   recentBurnCache = { at: Date.now(), key, metrics: out };
   return out;
@@ -188,6 +211,7 @@ const PASSIVE_ROW_PROJECTION = `
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') END role,
   CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message, '$.metadata.metrics') = 'object' THEN json_extract(chat_message, '$.metadata.metrics') END END metrics,
   CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.finish_reason') END finish_reason,
+  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.generation_model') END generation_model,
   CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.num_tokens_preceding') END num_tokens_preceding,
   CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.summarized_from') END summarized_from
 `;
@@ -213,7 +237,7 @@ export function readPassiveMetrics(dbPath: string) {
     }
     for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows));
   } catch {
-    return new Map();
+    return new Map<string, PassiveMetrics>();
   }
   cache = { at: Date.now(), key, metrics: out };
   return out;
