@@ -117,6 +117,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .then((d) => { if (d) cb(d); })
       .catch(() => {});
   }
+  function localReadInit() {
+    return { headers: { 'x-devinpp-token': String((state && state.localWriteToken) || '') } };
+  }
   function localWriteInit(payload) {
     return {
       method: 'POST',
@@ -132,7 +135,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const token = getToken();
     if (!token || !org) return;
     cloud.actionsBusy = true;
-    fetch('http://127.0.0.1:' + port + '/api/cloud-actions/pending')
+    fetch('http://127.0.0.1:' + port + '/api/cloud-actions/pending', localReadInit())
       .then((r) => (r.ok ? r.json() : { actions: [] }))
       .then(async (d) => {
         for (const action of (d.actions || []).slice(0, 3)) {
@@ -303,7 +306,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
   if (!mwCache.at || now - mwCache.at > 30000) {
     mwCache.at = now;
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/middleware')
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/middleware', localReadInit())
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (d) mwCache.data = d; })
       .catch(() => {});

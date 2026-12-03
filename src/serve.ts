@@ -480,7 +480,7 @@ async function scanNotifications() {
 }
 
 function json(res: ServerResponse, data: any, status = 200) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
 
@@ -662,6 +662,26 @@ function usageReport() {
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
 export const LOCAL_WRITE_TOKEN = process.env.DEVINPP_LOCAL_WRITE_TOKEN ?? randomBytes(24).toString('hex');
 
+function trustedBrowserOrigin(req: IncomingMessage) {
+  const origin = req.headers.origin;
+  if (!origin) return null;
+  if (req.headers['x-devinpp-token'] === LOCAL_WRITE_TOKEN) return origin;
+  try {
+    const parsed = new URL(origin);
+    const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
+    if (loopback && Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80)) === PORT) return origin;
+  } catch {
+  }
+  return null;
+}
+
+function jsonFor(req: IncomingMessage, res: ServerResponse, data: any, status = 200) {
+  const origin = trustedBrowserOrigin(req);
+  res.setHeader('vary', 'origin');
+  if (origin) res.setHeader('access-control-allow-origin', origin);
+  json(res, data, status);
+}
+
 function trustedWriteOrigin(req: IncomingMessage) {
   if (req.headers['x-devinpp-token'] === LOCAL_WRITE_TOKEN) return true;
   const origin = req.headers.origin;
@@ -683,7 +703,6 @@ export function serve() {
     try {
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
-          'access-control-allow-origin': '*',
           'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
           'access-control-allow-headers': 'content-type,x-devinpp-token',
           'access-control-max-age': '600',
@@ -691,7 +710,7 @@ export function serve() {
         return res.end();
       }
       if (req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req)) {
-        return json(res, { error: 'untrusted origin' }, 403);
+        return jsonFor(req, res, { error: 'untrusted origin' }, 403);
       }
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
@@ -701,9 +720,9 @@ export function serve() {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
         return res.end(readFileSync(join(repoRoot, 'design', 'devinpp-mark-white.png')));
       }
-      if (url.pathname === '/api/state') return json(res, await state());
-      if (url.pathname === '/api/usage') return json(res, usageReport());
-      if (url.pathname === '/api/proofs') return json(res, await proofsReport());
+      if (url.pathname === '/api/state') return jsonFor(req, res, await state());
+      if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
+      if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());
       if (url.pathname === '/api/cloud') {
         if (req.method === 'POST') {
           let body = '';
@@ -713,9 +732,9 @@ export function serve() {
           writeCloudSnapshot(cloudSnapshot);
           recordQuotaSnapshot(cloudSnapshot);
           publishSse('change', { kind: 'cloud' });
-          return json(res, { ok: true });
+          return jsonFor(req, res, { ok: true });
         }
-        return json(res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
+        return jsonFor(req, res, cloudSnapshot ?? { quota: null, sessions: [], at: null });
       }
 
       if (url.pathname === '/api/cloud-actions') {
@@ -724,23 +743,23 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
           const automationId = String(patch.automationId ?? '');
-          if (patch.kind !== 'automation-toggle') return json(res, { error: 'unsupported cloud action' }, 400);
-          if (!/^auto-[0-9a-f]{32}$/.test(automationId)) return json(res, { error: 'invalid automationId' }, 400);
-          if (typeof patch.enabled !== 'boolean') return json(res, { error: 'enabled must be boolean' }, 400);
-          if (patch.confirmAutomationId !== automationId) return json(res, { error: 'confirmAutomationId must exactly match automationId' }, 400);
+          if (patch.kind !== 'automation-toggle') return jsonFor(req, res, { error: 'unsupported cloud action' }, 400);
+          if (!/^auto-[0-9a-f]{32}$/.test(automationId)) return jsonFor(req, res, { error: 'invalid automationId' }, 400);
+          if (typeof patch.enabled !== 'boolean') return jsonFor(req, res, { error: 'enabled must be boolean' }, 400);
+          if (patch.confirmAutomationId !== automationId) return jsonFor(req, res, { error: 'confirmAutomationId must exactly match automationId' }, 400);
           const actions = readCloudActions();
-          if (actions.some((a) => a.status === 'pending' && a.automationId === automationId)) return json(res, { error: 'automation already has a pending action' }, 409);
+          if (actions.some((a) => a.status === 'pending' && a.automationId === automationId)) return jsonFor(req, res, { error: 'automation already has a pending action' }, 409);
           const now = new Date().toISOString();
           const action: CloudAction = { id: `ca-${Date.now().toString(36)}`, kind: 'automation-toggle', automationId, enabled: patch.enabled, status: 'pending', createdAt: now, updatedAt: now };
           actions.push(action);
           writeCloudActions(actions);
           publishSse('change', { kind: 'cloud-actions' });
-          return json(res, { ok: true, action });
+          return jsonFor(req, res, { ok: true, action });
         }
-        return json(res, { actions: readCloudActions().slice().reverse() });
+        return jsonFor(req, res, { actions: readCloudActions().slice().reverse() });
       }
       if (url.pathname === '/api/cloud-actions/pending') {
-        return json(res, { actions: readCloudActions().filter((a) => a.status === 'pending') });
+        return jsonFor(req, res, { actions: readCloudActions().filter((a) => a.status === 'pending') });
       }
       if (url.pathname === '/api/cloud-actions/complete' && req.method === 'POST') {
         let body = '';
@@ -748,9 +767,9 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const status = patch.status === 'done' ? 'done' : 'failed';
         const action = completeCloudAction(String(patch.id ?? ''), status, patch.result, patch.error);
-        if (!action) return json(res, { error: 'unknown action' }, 404);
+        if (!action) return jsonFor(req, res, { error: 'unknown action' }, 404);
         publishSse('change', { kind: 'cloud-actions' });
-        return json(res, { ok: true, action });
+        return jsonFor(req, res, { ok: true, action });
       }
 
       if (url.pathname === '/api/ui-registry') {
@@ -766,9 +785,9 @@ export function serve() {
             writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
           } else registry = upsertUiItem(kind, patch.item ?? {});
           publishSse('change', { kind: 'ui-registry' });
-          return json(res, { ok: true, registry: mergeMiddlewareUi(middleware) });
+          return jsonFor(req, res, { ok: true, registry: mergeMiddlewareUi(middleware) });
         }
-        return json(res, { apiVersion: 1, registry: mergeMiddlewareUi(middleware) });
+        return jsonFor(req, res, { apiVersion: 1, registry: mergeMiddlewareUi(middleware) });
       }
 
       if (url.pathname === '/api/middleware') {
@@ -779,16 +798,16 @@ export function serve() {
           if (patch.reload === true) {
             await middleware.load();
             publishSse('change', { kind: 'middleware' });
-            return json(res, { ok: true, middleware: middleware.list() });
+            return jsonFor(req, res, { ok: true, middleware: middleware.list() });
           }
           const id = String(patch.id ?? '');
-          if (!id) return json(res, { error: 'missing id' }, 400);
+          if (!id) return jsonFor(req, res, { error: 'missing id' }, 400);
           middleware.setEnabled(id, patch.enabled !== false);
           publishSse('change', { kind: 'middleware' });
-          return json(res, { ok: true, middleware: middleware.list() });
+          return jsonFor(req, res, { ok: true, middleware: middleware.list() });
         }
         await middleware.load();
-        return json(res, { apiVersion: 1, directory: join(process.env.HOME ?? '', '.config', 'devinpp', 'middleware'), middleware: middleware.list(), uiStatusItems: readUiRegistry().statusItems ?? [] });
+        return jsonFor(req, res, { apiVersion: 1, directory: join(process.env.HOME ?? '', '.config', 'devinpp', 'middleware'), middleware: middleware.list(), uiStatusItems: readUiRegistry().statusItems ?? [] });
       }
 
       if (url.pathname === '/api/features') {
@@ -802,19 +821,19 @@ export function serve() {
           }
           saveFeatures(features);
           publishSse('change', { kind: 'features' });
-          return json(res, { ok: true, features });
+          return jsonFor(req, res, { ok: true, features });
         }
-        return json(res, loadFeatures());
+        return jsonFor(req, res, loadFeatures());
       }
 
       if (url.pathname === '/api/update') {
-        if (req.method === 'POST') return json(res, await checkForUpdate(repoRoot, true));
-        return json(res, await checkForUpdate(repoRoot));
+        if (req.method === 'POST') return jsonFor(req, res, await checkForUpdate(repoRoot, true));
+        return jsonFor(req, res, await checkForUpdate(repoRoot));
       }
       if (url.pathname === '/api/notification-webhook') {
         if (req.method === 'GET') {
           const config = readWebhookConfig();
-          return json(res, { configured: Boolean(config.url), kind: config.kind ?? 'generic', redactedUrl: redactWebhookUrl(config.url) });
+          return jsonFor(req, res, { configured: Boolean(config.url), kind: config.kind ?? 'generic', redactedUrl: redactWebhookUrl(config.url) });
         }
         if (req.method === 'POST') {
           let body = '';
@@ -823,7 +842,7 @@ export function serve() {
             const patch = JSON.parse(body || '{}');
             if (patch.test === true) {
               const result = await sendWebhookNotification('Devin++ webhook 测试', '如果你收到这条消息，通知通道已经连通。', { key: 'manual-test', kind: 'test' });
-              return json(res, result, result.sent ? 200 : 502);
+              return jsonFor(req, res, result, result.sent ? 200 : 502);
             }
             const update: any = {};
             if (typeof patch.url === 'string' && patch.url.trim()) {
@@ -837,9 +856,9 @@ export function serve() {
             }
             if (patch.clear === true) update.url = '';
             const saved = saveWebhookConfig(update);
-            return json(res, { ok: true, configured: Boolean(saved.url), kind: saved.kind ?? 'generic', redactedUrl: redactWebhookUrl(saved.url) });
+            return jsonFor(req, res, { ok: true, configured: Boolean(saved.url), kind: saved.kind ?? 'generic', redactedUrl: redactWebhookUrl(saved.url) });
           } catch (e) {
-            return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
           }
         }
       }
@@ -857,16 +876,16 @@ export function serve() {
           }
           savePolicy(policy);
           publishSse('change', { kind: 'policy' });
-          return json(res, { ok: true, policy });
+          return jsonFor(req, res, { ok: true, policy });
         }
-        return json(res, loadPolicy());
+        return jsonFor(req, res, loadPolicy());
       }
 
       if (url.pathname === '/api/bookmarks') {
         if (req.method === 'GET') {
           const sessionId = url.searchParams.get('session');
           const items = readBookmarks().filter((b) => !sessionId || b.sessionId === sessionId);
-          return json(res, { items });
+          return jsonFor(req, res, { items });
         }
         if (req.method === 'POST') {
           let body = '';
@@ -874,37 +893,37 @@ export function serve() {
           try {
             const patch = JSON.parse(body || '{}');
             const bookmark = addBookmark(String(patch.sessionId ?? ''), String(patch.note ?? ''), patch.messageId ? String(patch.messageId) : undefined);
-            return json(res, { ok: true, bookmark });
+            return jsonFor(req, res, { ok: true, bookmark });
           } catch (e) {
-            return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
           }
         }
         if (req.method === 'DELETE') {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          return json(res, { ok: removeBookmark(String(patch.id ?? '')) });
+          return jsonFor(req, res, { ok: removeBookmark(String(patch.id ?? '')) });
         }
       }
       if (url.pathname === '/api/session/export') {
         const id = url.searchParams.get('session') ?? '';
-        if (!id) return json(res, { error: 'missing session' }, 400);
-        if (req.method === 'POST') return json(res, { ok: true, exportPath: writeExport(id) });
-        return json(res, exportSession(id));
+        if (!id) return jsonFor(req, res, { error: 'missing session' }, 400);
+        if (req.method === 'POST') return jsonFor(req, res, { ok: true, exportPath: writeExport(id) });
+        return jsonFor(req, res, exportSession(id));
       }
-      if (url.pathname === '/api/exports') return json(res, { exports: listExports() });
+      if (url.pathname === '/api/exports') return jsonFor(req, res, { exports: listExports() });
 
       if (url.pathname === '/api/session/delete' && req.method === 'POST') {
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
         const id = String(patch.sessionId ?? '');
-        if (!id) return json(res, { error: 'missing sessionId' }, 400);
-        if (patch.confirmId !== id) return json(res, { error: 'confirmId must exactly match sessionId' }, 400);
+        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        if (patch.confirmId !== id) return jsonFor(req, res, { error: 'confirmId must exactly match sessionId' }, 400);
         const watcherPid = liveWatcherPid(id);
         const lock = liveAcpLock(id);
         const externalLock = lock && lock.ppid !== watcherPid;
-        if (watcherPid || externalLock) return json(res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
+        if (watcherPid || externalLock) return jsonFor(req, res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
         await middleware.beforeAction({ type: 'session/delete', sessionId: id });
         const exportPath = writeExport(id);
         const client = await connectAuthed({});
@@ -913,7 +932,7 @@ export function serve() {
         } finally {
           client.dispose();
         }
-        return json(res, { ok: true, exportPath });
+        return jsonFor(req, res, { ok: true, exportPath });
       }
 
       if (url.pathname === '/api/plugins') {
@@ -926,7 +945,7 @@ export function serve() {
           else if (patch.action === 'prune') args = ['prune'];
           else {
             const plugin = pluginCatalog.find((p) => p.id === patch.id);
-            if (!plugin) return json(res, { error: 'unknown curated plugin' }, 404);
+            if (!plugin) return jsonFor(req, res, { error: 'unknown curated plugin' }, 404);
             args = patch.action === 'remove'
               ? ['remove', plugin.id, '--local', '--yes']
               : patch.action === 'update'
@@ -934,18 +953,18 @@ export function serve() {
                 : ['install', plugin.source, '--local', '--yes'];
           }
           const result = runDevinPlugins(args);
-          return json(res, { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr }, result.status === 0 ? 200 : 500);
+          return jsonFor(req, res, { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr }, result.status === 0 ? 200 : 500);
         }
         try {
           const installed = installedPluginIds();
-          return json(res, { plugins: pluginCatalog.map((p) => ({ ...p, installed: installed.has(p.id) })) });
+          return jsonFor(req, res, { plugins: pluginCatalog.map((p) => ({ ...p, installed: installed.has(p.id) })) });
         } catch (e) {
-          return json(res, { error: e instanceof Error ? e.message : String(e), plugins: pluginCatalog.map((p) => ({ ...p, installed: null })) }, 500);
+          return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e), plugins: pluginCatalog.map((p) => ({ ...p, installed: null })) }, 500);
         }
       }
 
       if (url.pathname === '/api/official') {
-        return json(res, officialCapabilities());
+        return jsonFor(req, res, officialCapabilities());
       }
 
       if (url.pathname === '/api/steer' && req.method === 'POST') {
@@ -954,9 +973,9 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const id = String(patch.sessionId ?? '');
         const text = String(patch.text ?? '').trim();
-        if (!id) return json(res, { error: 'missing sessionId' }, 400);
-        if (!text) return json(res, { error: 'missing text' }, 400);
-        if (text.length > 4000) return json(res, { error: 'text too long' }, 400);
+        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
+        if (text.length > 4000) return jsonFor(req, res, { error: 'text too long' }, 400);
         const client = await connectAuthed({});
         try {
           const cwd = sessionWorkingDirectory(id);
@@ -965,7 +984,7 @@ export function serve() {
           const result = assertPromptCompleted(await client.prompt(id, text), 'steer prompt');
           appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'steer_sent', at: new Date().toISOString(), data: { text: text.slice(0, 500), stopReason: result.stopReason, outputTokens: result.usage?.outputTokens ?? null, userMessageId: result?._meta?.['cognition.ai/userMessageId'] ?? null } });
           publishSse('change', { kind: 'steer', sessionId: id });
-          return json(res, { ok: true, result });
+          return jsonFor(req, res, { ok: true, result });
         } finally {
           client.dispose();
         }
@@ -976,7 +995,7 @@ export function serve() {
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
         const id = String(patch.sessionId ?? '');
-        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
         const priority = setSessionPriority(id, patch.priority);
         const queuePath = join(ledgerDir, 'queue.json');
         const items = readQueue(queuePath);
@@ -989,7 +1008,7 @@ export function serve() {
         }
         if (changed) writeQueue(queuePath, items);
         publishSse('change', { kind: 'priority', sessionId: id, priority });
-        return json(res, { ok: true, sessionId: id, priority, priorities: readSessionPriorities() });
+        return jsonFor(req, res, { ok: true, sessionId: id, priority, priorities: readSessionPriorities() });
       }
 
       if (url.pathname === '/api/queue') {
@@ -998,13 +1017,13 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          if (!patch.sessionId) return json(res, { error: 'missing sessionId' }, 400);
+          if (!patch.sessionId) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
           const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(String(patch.sessionId));
           const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')), patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
           publishSse('change', { kind: 'queue' });
-          return json(res, { ok: true, item });
+          return jsonFor(req, res, { ok: true, item });
         }
-        return json(res, { items: readQueue(queuePath) });
+        return jsonFor(req, res, { items: readQueue(queuePath) });
       }
 
       if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
@@ -1015,11 +1034,11 @@ export function serve() {
         if (typeof patch.id === 'string' && patch.id.trim()) selector.id = patch.id.trim();
         if (typeof patch.sessionId === 'string' && patch.sessionId.trim()) selector.sessionId = patch.sessionId.trim();
         if (patch.all === true) selector.all = true;
-        if (Object.keys(selector).length !== 1) return json(res, { error: 'provide exactly one of id, sessionId, or all=true' }, 400);
+        if (Object.keys(selector).length !== 1) return jsonFor(req, res, { error: 'provide exactly one of id, sessionId, or all=true' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         const cancelled = cancelQueueItems(queuePath, selector);
         if (cancelled.length) publishSse('change', { kind: 'queue' });
-        return json(res, { ok: cancelled.length > 0, cancelled: cancelled.length, items: cancelled }, cancelled.length || !selector.id ? 200 : 404);
+        return jsonFor(req, res, { ok: cancelled.length > 0, cancelled: cancelled.length, items: cancelled }, cancelled.length || !selector.id ? 200 : 404);
       }
 
       if (url.pathname === '/api/queue/dispatch' && req.method === 'POST') {
@@ -1027,14 +1046,14 @@ export function serve() {
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
         const id = String(patch.sessionId ?? '');
-        if (!id) return json(res, { error: 'missing sessionId' }, 400);
+        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         try {
           const started = startQueueDispatch(id, queuePath, true);
-          return json(res, { ok: true, already: started.already, pending: !started.already, item: started.item });
+          return jsonFor(req, res, { ok: true, already: started.already, pending: !started.already, item: started.item });
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
-          return json(res, { error: message }, message === 'no pending queue item' ? 404 : 409);
+          return jsonFor(req, res, { error: message }, message === 'no pending queue item' ? 404 : 409);
         }
       }
 
@@ -1045,7 +1064,7 @@ export function serve() {
           const patch = JSON.parse(body || '{}');
           const resetMs = Date.parse(String(patch.resetAt || ''));
           if (!Number.isFinite(resetMs) || resetMs <= Date.now() || resetMs > Date.now() + 24 * 60 * 60 * 1000) {
-            return json(res, { error: 'resetAt must be a future timestamp within 24 hours' }, 400);
+            return jsonFor(req, res, { error: 'resetAt must be a future timestamp within 24 hours' }, 400);
           }
           const probe = recordDesktopRateLimit(ledgerDir, { resetAt: new Date(resetMs).toISOString(), evidence: patch.text });
           const queuePath = join(ledgerDir, 'queue.json');
@@ -1061,9 +1080,9 @@ export function serve() {
           }
           if (rescheduled) writeQueue(queuePath, items);
           publishSse('change', { kind: 'desktop-rate-limit' });
-          return json(res, { ok: true, probe, rescheduled });
+          return jsonFor(req, res, { ok: true, probe, rescheduled });
         } catch (e) {
-          return json(res, { error: e instanceof Error ? e.message : String(e) }, 400);
+          return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
         }
       }
       if (url.pathname === '/api/probe') {
@@ -1071,12 +1090,12 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          if (patch.confirm !== true) return json(res, { error: 'confirm must be true; probe sends one minimal free-model prompt' }, 400);
+          if (patch.confirm !== true) return jsonFor(req, res, { error: 'confirm must be true; probe sends one minimal free-model prompt' }, 400);
           const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot });
           publishSse('change', { kind: 'probe' });
-          return json(res, { ok: true, probe });
+          return jsonFor(req, res, { ok: true, probe });
         }
-        return json(res, { probe: decorateProbeState(readProbeState(ledgerDir)) });
+        return jsonFor(req, res, { probe: decorateProbeState(readProbeState(ledgerDir)) });
       }
 
       if (url.pathname === '/api/events/stream') {
@@ -1084,7 +1103,6 @@ export function serve() {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache',
           connection: 'keep-alive',
-          'access-control-allow-origin': '*',
         });
         res.write('event: hello\ndata: {"ok":true}\n\n');
         sseClients.add(res);
@@ -1098,28 +1116,28 @@ export function serve() {
       if (url.pathname === '/api/events') {
         const id = url.searchParams.get('session') ?? '';
         const path = join(ledgerDir, `${id}.jsonl`);
-        if (!existsSync(path)) return json(res, { events: [] });
-        return json(res, { events: readEvents(path).slice(-40) });
+        if (!existsSync(path)) return jsonFor(req, res, { events: [] });
+        return jsonFor(req, res, { events: readEvents(path).slice(-40) });
       }
       if (url.pathname === '/api/watch' && req.method === 'POST') {
         const id = url.searchParams.get('session') ?? '';
-        if (!id) return json(res, { error: 'missing session' }, 400);
-        if (liveWatcherPid(id) !== null) return json(res, { ok: true, already: true });
+        if (!id) return jsonFor(req, res, { error: 'missing session' }, 400);
+        if (liveWatcherPid(id) !== null) return jsonFor(req, res, { ok: true, already: true });
         const started = spawnWatcher(id, url.searchParams.get('force') === '1');
         const child = started.child!;
         const logPath = started.logPath!;
         for (let i = 0; i < 40; i++) {
           if (existsSync(logPath) && readFileSync(logPath, 'utf8').includes(`watching ${id}`)) {
             publishSse('change', { kind: 'watch', sessionId: id });
-            return json(res, { ok: true });
+            return jsonFor(req, res, { ok: true });
           }
           if (child.exitCode !== null || child.signalCode !== null) {
             const tail = existsSync(logPath) ? readFileSync(logPath, 'utf8').trim().split('\n').at(-1) : '';
-            return json(res, { error: tail || 'watch exited before attaching' }, 500);
+            return jsonFor(req, res, { error: tail || 'watch exited before attaching' }, 500);
           }
           await sleep(200);
         }
-        return json(res, { ok: true, pending: true });
+        return jsonFor(req, res, { ok: true, pending: true });
       }
       if (url.pathname === '/api/unwatch' && req.method === 'POST') {
         const id = url.searchParams.get('session') ?? '';
@@ -1134,11 +1152,11 @@ export function serve() {
         try { unlinkSync(watchPidPath(id)); } catch {
         }
         publishSse('change', { kind: 'unwatch', sessionId: id });
-        return json(res, { ok: true });
+        return jsonFor(req, res, { ok: true });
       }
-      json(res, { error: 'not found' }, 404);
+      jsonFor(req, res, { error: 'not found' }, 404);
     } catch (e) {
-      json(res, { error: e instanceof Error ? e.message : String(e) }, 500);
+      jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 500);
     }
   });
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));
