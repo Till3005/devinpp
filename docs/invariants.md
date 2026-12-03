@@ -18,6 +18,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Model catalog | Cost-policy enforcement bypasses the local catalog cache, so a model that stops being official free cannot remain approved because of a stale one-hour UI cache. | regression |
 | Rescue queue | Cancellation before `session/prompt` prevents the prompt; cancellation cannot claim success after submission. | regression |
 | Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
+| Rescue queue | Future higher-priority items never starve currently due lower-priority work; dispatch selection chooses only among due pending items. | regression + property |
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
 | Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. Any pending or recent keepalive suppresses another regardless of queue ordering. | regression + property |
 | Cloud billing | Missing counters are unknown, never zero; counter decreases exclude a session from positive burn totals. | regression |
