@@ -1,6 +1,6 @@
 {
   "name": "devinpp",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "private": true,
   "description": "Local cost control, observability, and continuity for Devin Desktop and Devin CLI",
   "keywords": [
