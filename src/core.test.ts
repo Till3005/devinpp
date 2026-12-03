@@ -27,7 +27,7 @@ import { parseResetAtFromText } from './reset-time.ts';
 import { findModelCatalogEntry, officialModelFree, parseModelCatalog, readModelCatalog } from './model-catalog.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
-import { riskNotificationKey } from './serve.ts';
+import { officialCloudHistorySnapshot, riskNotificationKey } from './serve.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
@@ -859,6 +859,30 @@ test('official cloud snapshot refuses to guess across multiple orgs', async () =
   writeFileSync(credentials, 'windsurf_api_key = "fixture-key"\n');
   const fetchImpl = async () => ({ ok: true, status: 200, json: async () => [{ org_id: 'org-one' }, { org_id: 'org-two' }], text: async () => '' });
   await assert.rejects(fetchOfficialCloudSnapshot({ credentialsPath: credentials, fetchImpl }), /multiple organizations/);
+});
+
+test('cloud usage history does not mix quota counters across organizations', () => {
+  const now = Date.parse('2026-01-02T00:00:00.000Z');
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+  const result = analyzeCloudUsageHistory([
+    { at: at(4), orgId: 'org-one', quota: { weekly_percentage: 80 }, sessions: [] },
+    { at: at(3), orgId: 'org-one', quota: { weekly_percentage: 90 }, sessions: [] },
+    { at: at(2), orgId: 'org-two', quota: { weekly_percentage: 40 }, sessions: [] },
+    { at: at(0), orgId: 'org-two', quota: { weekly_percentage: 41 }, sessions: [] },
+  ], now);
+  assert.equal(result.quotaBurn?.samples, 2);
+  assert.equal(result.quotaBurn?.startPercentage, 40);
+  assert.equal(result.quotaBurn?.deltaPercentage, 1);
+});
+
+test('official cloud history samples never reuse stale renderer session counters', () => {
+  const sample = officialCloudHistorySnapshot({
+    at: '2026-01-02T00:00:00.000Z',
+    quota: { weekly_percentage: 80 },
+    sessions: [{ uuid: 'stale-session', acuUsedIncludingChildren: 12 }],
+  });
+  assert.deepEqual(sample.sessions, []);
+  assert.equal(sample.quota.weekly_percentage, 80);
 });
 
 test('cloud usage history attributes positive ACU deltas to sessions', () => {
@@ -2040,6 +2064,7 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         at: new Date(now + offsetMs).toISOString(),
+        orgId: 'org-one',
         quota: { weekly_percentage: 50, daily_percentage: 10 },
         sessions: [{ uuid: 'cloud-one', title: 'Cloud One', acuUsedIncludingChildren: acu }],
       }),
@@ -2055,6 +2080,27 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const repairedLines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
     assert.equal(repairedLines.at(-2), '{"partial"');
     assert.equal(JSON.parse(repairedLines.at(-1)!).sessions[0].acuUsedIncludingChildren, 10);
+    const historyCount = repairedLines.length;
+    const sessionsOnly = await fetch(`http://127.0.0.1:${port}/api/cloud`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ at: new Date(now + 180_000).toISOString(), orgId: 'org-one', sessions: [{ uuid: 'cloud-one', acuUsedIncludingChildren: 11 }] }),
+    });
+    assert.equal(sessionsOnly.ok, true);
+    const merged = await (await fetch(`http://127.0.0.1:${port}/api/cloud`)).json();
+    assert.equal(merged.quota?.weekly_percentage, 50);
+    assert.equal(merged.quotaAt, new Date(now + 150_000).toISOString());
+    assert.equal(merged.sessions[0]?.acuUsedIncludingChildren, 11);
+    assert.equal(readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n').length, historyCount);
+    const foreignOrg = await fetch(`http://127.0.0.1:${port}/api/cloud`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ at: new Date(now + 181_000).toISOString(), orgId: 'org-two', sessions: [] }),
+    });
+    assert.equal(foreignOrg.ok, true);
+    const scoped = await (await fetch(`http://127.0.0.1:${port}/api/cloud`)).json();
+    assert.equal(scoped.quota, null);
+    assert.deepEqual(scoped.automations, []);
   } finally {
     child.kill();
   }

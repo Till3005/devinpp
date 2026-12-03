@@ -106,7 +106,7 @@ export function buildProofs(input: {
     boundary: 'pass 要求 CDP Runtime.evaluate 返回 HUD sentinel；仅端口可达不算注入成功。',
   });
 
-  const cloudAgeMs = Date.parse(input.cloud?.at ?? '');
+  const cloudAgeMs = Date.parse(input.cloud?.quotaAt ?? input.cloud?.at ?? '');
   const cloudFresh = Number.isFinite(cloudAgeMs) && Date.now() - cloudAgeMs < 15 * 60_000;
   items.push({
     id: 'cloud-visibility',

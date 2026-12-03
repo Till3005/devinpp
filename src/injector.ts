@@ -260,6 +260,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     cloud.reportedAt = now;
     const snapshot = {
       at: new Date(now).toISOString(),
+      source: 'desktop-renderer',
+      orgId: org,
       quota: cloud.quota,
       automations: cloud.automations || [],
       sessions: rows.slice(0, 8).map((r) => {
