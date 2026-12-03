@@ -904,6 +904,9 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     assert.equal((await desktopWithToken.json()).cancelled, 1);
     const hostileRead = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { origin: 'https://evil.example' } });
     assert.equal(hostileRead.headers.get('access-control-allow-origin'), null);
+    const hostileStream = await fetch(`http://127.0.0.1:${port}/api/events/stream`, { headers: { origin: 'https://evil.example' } });
+    assert.equal(hostileStream.headers.get('access-control-allow-origin'), null);
+    await hostileStream.body?.cancel();
     const desktopRead = await fetch(`http://127.0.0.1:${port}/api/state`, { headers: { origin: 'vscode-file://vscode-app', 'x-devinpp-token': 'test-local-write-token' } });
     assert.equal(desktopRead.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
     assert.equal(readQueue(queuePath).find((q) => q.sessionId === 'session-a')?.state, 'cancelled');

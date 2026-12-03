@@ -703,7 +703,6 @@ export function serve() {
     try {
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
-          'access-control-allow-origin': '*',
           'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
           'access-control-allow-headers': 'content-type,x-devinpp-token',
           'access-control-max-age': '600',
@@ -1104,7 +1103,6 @@ export function serve() {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache',
           connection: 'keep-alive',
-          'access-control-allow-origin': '*',
         });
         res.write('event: hello\ndata: {"ok":true}\n\n');
         sseClients.add(res);
