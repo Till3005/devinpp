@@ -12,7 +12,7 @@ function copyRows(rows: any[]) {
 }
 
 export function readLocalSessions(dbPath: string, limit = 20): any[] {
-  const key = `${dbPath}:` + [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map(fileStamp).join('|') + `:${limit}`;
+  const key = `${dbPath}:` + [dbPath, `${dbPath}-wal`].map(fileStamp).join('|') + `:${limit}`;
   if (cache?.key === key) return copyRows(cache.rows);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
