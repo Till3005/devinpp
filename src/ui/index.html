@@ -1562,6 +1562,14 @@ async function renderUsage() {
   }).join('');
   const quotaTone = quota?.weekly_percentage >= 80 ? 'var(--red)' : quota?.weekly_percentage >= 60 ? 'var(--amber)' : 'var(--green)';
   const quotaRing = quota?.weekly_percentage == null ? '' : `<div class="quota-ring" style="--pct:${Math.max(0, Math.min(100, quota.weekly_percentage))}%;--tone:${quotaTone}"><div><b>${quota.weekly_percentage}%</b><span>周额度</span></div></div>`;
+  const cloudUsage = d?.cloudUsage;
+  const burnByUuid = new Map((cloudUsage?.sessions || []).map((s) => [s.uuid, s]));
+  const cloudBurnLabel = (uuid) => {
+    const burn = burnByUuid.get(uuid);
+    if (!burn) return '–';
+    if (burn.decreased) return '重置/修正';
+    return `+${fmtDecimal(burn.deltaAcu)} / ${burn.observedHours.toFixed(1)}h`;
+  };
 
   const metric = (label, value, sub, pct, tone) => metricCardHtml({ label, value, sub, pct, tone });
 
@@ -1585,8 +1593,8 @@ async function renderUsage() {
   }).join('');
 
   const cloudRows = sortedCloud.map((c) => {
-    const main = `<tr><td><a href="https://app.devin.ai/sessions/${esc(c.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(c.title || c.uuid)}</a><div class="note">${esc(c.uuid)}</div></td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`;
-    const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div class="note">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
+    const main = `<tr><td><a href="https://app.devin.ai/sessions/${esc(c.uuid)}" target="_blank" style="color:inherit;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.16)">${esc(c.title || c.uuid)}</a><div class="note">${esc(c.uuid)}</div></td><td>${c.open ? '当前' : esc(c.sidebarStatus || '–')}</td><td>${c.acuUsed ?? '未知'}${c.acuLimit ? ' / ' + c.acuLimit : ''}</td><td>${c.acuUsedIncludingChildren ?? '–'}</td><td>${c.acuSinceReset ?? '–'}</td><td>${cloudBurnLabel(c.uuid)}</td><td>${c.childSessionCount ?? '–'}/${c.descendantSessions ?? '–'}</td><td>${c.overageIncludingChildren ?? c.overageDollars ?? '–'}</td></tr>`;
+    const children = (c.descendants || []).map((d) => `<tr style="color:var(--faint)"><td style="padding-left:26px">↳ <a href="https://app.devin.ai/sessions/${esc(d.id)}" target="_blank" style="color:inherit;text-decoration:none">${esc(d.title || d.id)}</a><div class="note">${esc(d.id)}</div></td><td>子会话</td><td>${d.acuUsed ?? '–'}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>${d.overageDollars ?? '–'}</td></tr>`).join('');
     return main + children;
   }).join('');
 
@@ -1623,6 +1631,7 @@ async function renderUsage() {
       <div class="metric-grid">
         <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
         ${metric('官方计费 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 免费/未结算可为 0`, null, null)}
+        ${metric('云端增量', cloudUsage?.totalDeltaAcu ? `+${fmtDecimal(cloudUsage.totalDeltaAcu)}` : '–', cloudUsage?.samples >= 2 ? `${cloudUsage.windowHours}h 窗口 · 实观测 ${cloudUsage.observedHours.toFixed(1)}h` : '至少需要两次 quota 快照', null, cloudUsage?.totalDeltaAcu > 0 ? 'var(--amber)' : null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
       </div>
@@ -1657,7 +1666,7 @@ async function renderUsage() {
         <header><h3>云端 session 对账</h3><span>官方 billing/usage/session · 按含子会话降序</span></header>
         <div class="section-body">
           <div class="note" style="margin-bottom:10px">标题可点开官方 session 对账。若周额度高但可见归因全是 0，消耗可能来自 sidebar 外、隐藏或官方未暴露明细；这里不伪造归因。</div>
-          ${cloudRows ? `<div class="table-scroll"><table class="utable"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table></div>` : `<div class="empty-block"><b>还没有云端归因</b><span>打开带注入的 Desktop 后会自动同步可见 session。</span></div>`}
+          ${cloudRows ? `<div class="table-scroll"><table class="utable"><tr><th>Cloud session</th><th>状态</th><th>ACU/上限</th><th>含子会话</th><th>reset后</th><th>24h增量</th><th>子/后代</th><th>透支$</th></tr>${cloudRows}</table></div>` : `<div class="empty-block"><b>还没有云端归因</b><span>打开带注入的 Desktop 后会自动同步可见 session。</span></div>`}
         </div>
       </section>
 
@@ -1670,7 +1679,7 @@ async function renderUsage() {
         </section>
         <section class="usage-section" style="margin-bottom:0">
           <header><h3>口径</h3><span>先解释数字，再使用数字</span></header>
-          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。</div>
+          <div class="section-body note" style="line-height:1.8">input/output/cache 优先取 ACP 唯一 requestId；ACP 未 watch 时回退到 sessions.db 的 assistant metrics，并按 message_id 去重分支复制。平均 TPS 按 output tokens 加权。压缩轮次/压缩前上下文由 sessions.db 的 summarized_from/num_tokens_preceding 被动识别；压缩后是否有产出只统计压缩边界后的完成回合。10m token 压力是最近 10 分钟 input/output/cache read/write 的精确窗口合计，不代表官方计费。云端 24h 增量只比较本地 quota 快照里同一 session 的官方 ACU 总数；snapshot 未覆盖、重置或官方修正时不推断。</div>
         </section>
       </div>
     </div>`;
