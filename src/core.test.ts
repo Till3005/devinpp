@@ -1098,6 +1098,7 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     });
     assert.equal(preflight.status, 204);
     assert.match(preflight.headers.get('access-control-allow-headers') || '', /x-devinpp-token/);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'vscode-file://vscode-app');
     const desktopWithToken = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'vscode-file://vscode-app', 'content-type': 'application/json', 'x-devinpp-token': 'test-local-write-token' },

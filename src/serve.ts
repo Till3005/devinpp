@@ -753,6 +753,7 @@ export function serve() {
     try {
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
+          ...(typeof req.headers.origin === 'string' ? { 'access-control-allow-origin': req.headers.origin, vary: 'origin' } : {}),
           'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
           'access-control-allow-headers': 'content-type,x-devinpp-token',
           'access-control-max-age': '600',
