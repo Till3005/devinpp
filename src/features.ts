@@ -14,6 +14,7 @@ export interface Features {
   autoResume: boolean;
   autoApproveSafeTools: boolean;
   pasteFix: boolean;
+  cacheKeepalive: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -28,6 +29,7 @@ export const DEFAULT_FEATURES: Features = {
   autoResume: true,
   autoApproveSafeTools: true,
   pasteFix: true,
+  cacheKeepalive: false,
 };
 
 const configPath = join(homedir(), '.config', 'devinpp', 'config.json');

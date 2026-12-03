@@ -989,6 +989,8 @@ async function renderDetail() {
         </div>
         ${state.features?.rescueQueue === false ? '<div style="color:var(--amber);font-size:11px;margin-top:8px">救援队列功能已在设置中关闭</div>' : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
           <button class="btn primary" onclick="queueRescue()">排队恢复</button>
+          ${/swe-2/i.test(local?.model || '') ? `<button class="btn" title="实验：排队一条可见的最小 OK prompt 来尝试刷新 prompt cache；会占用免费模型速率份额" onclick="cacheKeepalive()">保温缓存</button>
+          <button class="btn ${local?.cacheKeepaliveAuto ? 'danger' : ''}" title="实验：仅对这个 session 自动保温；每条都是真实可见 prompt，会占用免费模型速率份额" onclick="toggleCacheKeepaliveAuto()">${local?.cacheKeepaliveAuto ? '关闭自动保温' : '自动保温'}</button>` : ''}
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
         </div>`}
@@ -1122,6 +1124,24 @@ window.runProbe = async () => {
   load();
 };
 window.copyRescue = () => copyRescueCommand(selected);
+window.cacheKeepalive = async () => {
+  if (!confirm('缓存保温是实验功能：会排队一条可见的最小 OK prompt，可能刷新 prompt cache，但本身也占用免费模型速率份额。确认排队？')) return;
+  const r = await fetch('/api/cache-keepalive', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('缓存保温排队失败：' + (body.error || r.status));
+  else showToast('缓存保温已排队');
+  renderDetail();
+};
+window.toggleCacheKeepaliveAuto = async () => {
+  const local = (state.locals || []).find(x => x.id === selected);
+  const next = !(local?.cacheKeepaliveAuto === true);
+  if (next && !confirm('自动保温是实验功能：会在这个 session 空闲且接近估算缓存过期时，反复排队真实可见的最小 OK prompt。它能降低缓存重建，但会持续占用免费模型速率份额。还需要在设置里开启「缓存保温（实验）」总开关。确认只对这个 session 开启？')) return;
+  const r = await fetch('/api/cache-keepalive', { method: 'POST', body: JSON.stringify({ sessionId: selected, auto: next }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('自动保温设置失败：' + (body.error || r.status));
+  else showToast(next ? '已开启此 session 自动保温' : '已关闭此 session 自动保温');
+  renderDetail();
+};
 window.queueRescue = async () => {
   const r = await fetch('/api/queue', { method: 'POST', body: JSON.stringify({ sessionId: selected }) });
   const body = await r.json().catch(() => ({}));
@@ -1696,6 +1716,7 @@ async function renderSettings() {
     ['autoResume', '自动续跑排队', '发现未完成回合后自动写入恢复队列；发送前仍会经过限流探针和 cost-guard。把 session 优先级设为 P0 可单独暂停。'],
     ['autoApproveSafeTools', '无人值守安全工具批准', '自动续跑需要能继续写文件和跑常规开发命令。官方 smart mode + 内置高风险模式会拦截常见危险命令，但不能证明覆盖所有危险操作；关闭后救援可能停在权限提示。'],
     ['pasteFix', '粘贴修复', '在 Devin Desktop 输入框粘贴 Word/富文本时降级为纯文本，避免误生成附件和带入隐藏格式；超过 20k 字符仍交给 Devin 原生长文本处理。'],
+    ['cacheKeepalive', '缓存保温（实验）', '只对显式开启自动保温、正在 watch、空闲、P>0、上下文至少约 8k tokens 的免费模型 session，在估算缓存 TTL 前排队一条可见的最小 OK prompt。它能降低缓存重建，但会持续占用免费模型速率份额；默认关闭。'],
     ['officialDaemon', '官方后台 daemon', '使用 Devin 官方 process-model daemon：session 可跨 CLI/Desktop 客户端存活并共享；关闭后回到旧 in-process ACP。'],
     ['pluginManager', '插件目录', '允许从 Devin++ 安装或移除官方插件；关闭后插件页只读。'],
     ['extensionHost', '拓展宿主', '启用 middleware 钩子；关闭后不再改写 prompt、事件或响应。'],
