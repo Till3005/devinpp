@@ -18,10 +18,11 @@
     "cli": "node src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl && node src/cli.ts rescue demo-session",
-    "verify": "npm run typecheck && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl",
+    "verify": "npm run typecheck && npm run audit:dead-exports && node --test src/core.test.ts && node src/cli.ts replay fixtures/spike-session.jsonl --stats && node src/cli.ts watch-fixture fixtures/cooldown-session.jsonl",
     "release:check": "npm run verify && node src/cli.ts doctor",
     "release": "npm run release:check && npm pack",
-    "bench:local-index": "node scripts/benchmark-local-index.mjs"
+    "bench:local-index": "node scripts/benchmark-local-index.mjs",
+    "audit:dead-exports": "node scripts/audit-dead-exports.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
