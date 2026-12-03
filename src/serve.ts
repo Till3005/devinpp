@@ -15,7 +15,7 @@ import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
-import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
+import { readPassiveMetrics, readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
@@ -389,8 +389,9 @@ async function state() {
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const nowSec = Math.floor(Date.now() / 1000);
-  const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
-  const locals = localSessions().map((l) => {
+  const localRows = localSessions();
+  const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
+  const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
     const watcherPid = liveWatcherPid(l.id);
     const watching = ledger?.watching ?? watcherPid !== null;
@@ -416,9 +417,9 @@ async function state() {
       try { watcherSince = Math.floor(statSync(watchPidPath(l.id)).mtimeMs / 1000); } catch {
       }
     }
-    const burnWindow = passiveMetrics.get(l.id)?.recent10m ?? null;
+    const burnWindow = burnMetrics.get(l.id) ?? null;
     const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
-    const burn = assessBurnPressure(burnWindow, l.model, activeSession);
+    const burn = assessBurnPressure(burnWindow, activeSession);
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
     return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities) };
   });
