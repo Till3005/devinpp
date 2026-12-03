@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -1127,6 +1127,31 @@ test('rescue queue is idempotent for the same pending session prompt', () => {
   assert.equal(readQueue(path).length, 1);
 });
 
+test('future high-priority queue items do not starve dispatchable work', () => {
+  const now = Date.parse('2026-12-03T22:00:00.000Z');
+  const item = (id: string, priority: number, dueAt?: string, state: 'pending' | 'sent' | 'failed' | 'cancelled' = 'pending') => ({
+    id,
+    sessionId: 's',
+    text: id,
+    state,
+    createdAt: '2026-12-03T21:00:00.000Z',
+    priority,
+    ...(dueAt ? { dueAt } : {}),
+  });
+  for (let seed = 0; seed < 80; seed += 1) {
+    const futureMinutes = 5 + (seed % 120);
+    const dueMinutesAgo = 1 + (seed % 30);
+    const noise = seed % 3 === 0 ? [item(`sent-${seed}`, 100, undefined, 'sent')] : seed % 3 === 1 ? [item(`cancelled-${seed}`, 90, undefined, 'cancelled')] : [];
+    const selected = nextDispatchableQueueItem([
+      item(`future-${seed}`, 100, new Date(now + futureMinutes * 60_000).toISOString()),
+      ...noise,
+      item(`due-${seed}`, 10, new Date(now - dueMinutesAgo * 60_000).toISOString()),
+    ], now);
+    assert.equal(selected?.id, `due-${seed}`);
+  }
+  assert.equal(nextDispatchableQueueItem([item('future-only', 100, new Date(now + 60_000).toISOString())], now), undefined);
+});
+
 test('queue cancellation is durable and scoped', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-'));
   const path = join(dir, 'queue.json');
@@ -1140,6 +1165,20 @@ test('queue cancellation is durable and scoped', () => {
   const bySession = cancelQueueItems(path, { sessionId: 's2' });
   assert.equal(bySession.length, 1);
   assert.equal(readQueue(path).find((q) => q.id === 'q-sent')?.state, 'sent');
+});
+
+test('queue dispatch CLI skips future items instead of starving due work', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-dispatch-due-'));
+  const queuePath = join(dir, 'queue.json');
+  const now = Date.now();
+  writeQueue(queuePath, [
+    { id: 'future-high', sessionId: 's-cli', text: 'future', state: 'pending', createdAt: new Date(now - 10_000).toISOString(), priority: 100, dueAt: new Date(now + 60_000).toISOString() },
+    { id: 'due-low', sessionId: 's-cli', text: 'due', state: 'pending', createdAt: new Date(now - 20_000).toISOString(), priority: 10, dueAt: new Date(now - 1_000).toISOString() },
+  ]);
+  const cli = join(process.cwd(), 'src/cli.ts');
+  const res = spawnSync(process.execPath, [cli, 'queue', 'dispatch', 's-cli', `--queue=${queuePath}`], { env: { ...process.env, HOME: dir }, encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /dry run: would send due-low/);
 });
 
 test('queue cancel CLI persists cancellation', () => {

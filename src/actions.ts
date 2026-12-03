@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { AcpClient } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
+import { sortRescueQueue } from './priority.ts';
 
 const CLIENT_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
@@ -145,6 +146,10 @@ export function addQueueItem(path: string, sessionId: string, text: string, dueA
 
 export function queueItemDue(item: QueueItem, nowMs = Date.now()) {
   return !item.dueAt || Date.parse(item.dueAt) <= nowMs;
+}
+
+export function nextDispatchableQueueItem(items: QueueItem[], nowMs = Date.now()) {
+  return sortRescueQueue(items.filter((item) => item.state === 'pending' && queueItemDue(item, nowMs)))[0];
 }
 
 export function recoveryPrompt(reason: string) {

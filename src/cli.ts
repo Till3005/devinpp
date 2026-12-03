@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop } from './desktop.ts';
-import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableQueueItem, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -19,7 +19,7 @@ import { compactStatePath, compactionFailed, compactionTerminal, readCompactStat
 import { readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
-import { readSessionPriorities, sessionPriority, setSessionPriority, sortRescueQueue } from './priority.ts';
+import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -436,13 +436,12 @@ async function main() {
     if (sub === 'dispatch') {
       const sessionId = args[2];
       if (!sessionId) throw new Error('usage: queue dispatch <sessionId> [--yes]');
-      const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.sessionId === sessionId && q.state === 'pending'))[0];
+      const pending = readQueue(queuePath).filter((q) => q.sessionId === sessionId && q.state === 'pending');
+      const item = nextDispatchableQueueItem(pending);
       if (!item) {
-        console.log('no pending queue item');
-        return;
-      }
-      if (!queueItemDue(item)) {
-        console.log(`queue item ${item.id} is not due until ${item.dueAt}; refusing to spend a rescue prompt before the cooldown reset`);
+        const future = pending.filter((q) => q.dueAt).sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!))[0];
+        if (future) console.log(`queue item ${future.id} is not due until ${future.dueAt}; refusing to spend a rescue prompt before the cooldown reset`);
+        else console.log('no pending queue item');
         return;
       }
       if (!args.includes('--yes')) {

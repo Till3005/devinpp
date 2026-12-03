@@ -4,7 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, interruptActiveTurn, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -216,9 +216,9 @@ function reusableProbeAvailability() {
 }
 
 function startQueueDispatch(id: string, queuePath: string, ignoreDue = false) {
-  const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending'))[0];
-  if (!item) throw new Error('no pending queue item');
-  if (!ignoreDue && !queueItemDue(item)) throw new Error(`queue item is not due until ${item.dueAt}`);
+  const pending = readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending');
+  const item = ignoreDue ? sortRescueQueue(pending)[0] : nextDispatchableQueueItem(pending);
+  if (!item) throw new Error('no dispatchable queue item');
   const running = liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
   const logPath = join(ledgerDir, `${id}.dispatch.log`);
@@ -1531,7 +1531,7 @@ export function serve() {
   const rescueScheduler = setInterval(() => {
     if (anyLiveDispatch()) return;
     const queuePath = join(ledgerDir, 'queue.json');
-    const item = sortRescueQueue(readQueue(queuePath).filter((q) => q.state === 'pending' && queueItemDue(q)))[0];
+    const item = nextDispatchableQueueItem(readQueue(queuePath));
     if (item && !probeInFlight) {
       probeInFlight = true;
       void (async () => {
