@@ -130,20 +130,32 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
       resetAt: typeof quota?.weekly_reset_at === 'string' ? quota.weekly_reset_at : undefined,
     };
   }).filter((sample): sample is NonNullable<typeof sample> => sample != null);
+  const resetKey = (resetAt?: string) => {
+    if (!resetAt) return null;
+    const ms = Date.parse(resetAt);
+    return Number.isFinite(ms) ? `time:${ms}` : `text:${resetAt}`;
+  };
+  let currentCycleStart = 0;
+  for (let index = 1; index < quotaSamples.length; index += 1) {
+    const previousKey = resetKey(quotaSamples[index - 1].resetAt);
+    const currentKey = resetKey(quotaSamples[index].resetAt);
+    if (previousKey && currentKey && previousKey !== currentKey) currentCycleStart = index;
+  }
+  const cycleSamples = quotaSamples.slice(currentCycleStart);
   let quotaBurn: QuotaBurn | null = null;
-  const firstQuota = quotaSamples[0];
-  const lastQuota = quotaSamples.at(-1);
+  const firstQuota = cycleSamples[0];
+  const lastQuota = cycleSamples.at(-1);
   if (firstQuota && lastQuota && lastQuota.atMs > firstQuota.atMs) {
     const hours = (lastQuota.atMs - firstQuota.atMs) / 3600_000;
     const deltaPercentage = lastQuota.value - firstQuota.value;
     const percentagePerHour = deltaPercentage / hours;
-    const decreased = quotaSamples.some((sample, index) => index > 0 && sample.value < quotaSamples[index - 1].value);
-    const latestResetAt = [...quotaSamples].reverse().find((sample) => sample.resetAt)?.resetAt;
+    const decreased = cycleSamples.some((sample, index) => index > 0 && sample.value < cycleSamples[index - 1].value);
+    const latestResetAt = [...cycleSamples].reverse().find((sample) => sample.resetAt)?.resetAt;
     const resetAtMs = Date.parse(latestResetAt ?? '');
     const rawProjectedHours = !decreased && percentagePerHour > 0 ? Math.max(0, (100 - lastQuota.value) / percentagePerHour) : null;
     const projectedHoursToFull = rawProjectedHours != null && Number.isFinite(resetAtMs) && lastQuota.atMs + rawProjectedHours * 3600_000 > resetAtMs ? null : rawProjectedHours;
     quotaBurn = {
-      samples: quotaSamples.length,
+      samples: cycleSamples.length,
       firstAt: firstQuota.at,
       lastAt: lastQuota.at,
       observedHours: hours,
