@@ -28,6 +28,7 @@ import { checkForUpdate } from './update.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
+import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -713,7 +714,8 @@ function usageReport() {
     const internal = probeIds.has(id);
     sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
   }
-  return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory: readQuotaHistory(), generatedAt: new Date().toISOString() };
+  const quotaHistory = readQuotaHistory();
+  return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory, cloudUsage: analyzeCloudUsageHistory(quotaHistory), generatedAt: new Date().toISOString() };
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);

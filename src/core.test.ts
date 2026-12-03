@@ -26,6 +26,7 @@ import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { riskNotificationKey } from './serve.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
+import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 
 let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
@@ -426,6 +427,47 @@ test('desktop rate-limit notification parser extracts relative and exact reset t
   const official = parse('Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).', Date.parse('2026-12-02T20:56:26.444Z'));
   assert.equal(official.resetAt, '2026-12-02T21:01:00.000Z');
   assert.equal(parse('Software update available', now), null);
+});
+
+test('cloud usage history attributes positive ACU deltas to sessions', () => {
+  const now = Date.parse('2026-01-02T00:00:00.000Z');
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+  const entry = (hoursAgo: number, sessions: any[]) => ({ at: at(hoursAgo), sessions });
+  const result = analyzeCloudUsageHistory([
+    entry(30, [{ uuid: 'outside', acuUsedIncludingChildren: 100 }, { uuid: 'one', acuUsedIncludingChildren: 1 }]),
+    entry(5, [
+      { uuid: 'one', title: 'One', acuUsedIncludingChildren: null },
+    ]),
+    entry(4, [
+      { uuid: 'one', title: 'One', acuUsedIncludingChildren: 10 },
+      { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 5 },
+      { uuid: 'down', title: 'Down', acuUsedIncludingChildren: 9 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 10 },
+    ]),
+    entry(2, [
+      { uuid: 'one', title: 'One', acuUsedIncludingChildren: 14 },
+      { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 5 },
+      { uuid: 'down', title: 'Down', acuUsedIncludingChildren: 7 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 2 },
+      { uuid: 'single', acuUsedIncludingChildren: 3 },
+    ]),
+    entry(0, [
+      { uuid: 'one', title: 'One', acuUsedIncludingChildren: 18 },
+      { uuid: 'two', title: 'Two', acuUsedIncludingChildren: 7 },
+      { uuid: 'reset', title: 'Reset', acuUsedIncludingChildren: 12 },
+    ]),
+  ], now);
+  const one = result.sessions.find((session) => session.uuid === 'one');
+  assert.equal(one?.deltaAcu, 8);
+  assert.equal(one?.observedHours, 4);
+  assert.equal(one?.acuPerHour, 2);
+  assert.equal(result.sessions.find((session) => session.uuid === 'two')?.deltaAcu, 2);
+  assert.equal(result.sessions.find((session) => session.uuid === 'down')?.decreased, true);
+  assert.equal(result.sessions.find((session) => session.uuid === 'reset')?.decreased, true);
+  assert.equal(result.sessions.find((session) => session.uuid === 'reset')?.deltaAcu, 2);
+  assert.equal(result.sessions.some((session) => session.uuid === 'single' || session.uuid === 'outside'), false);
+  assert.equal(result.totalDeltaAcu, 10);
+  assert.equal(result.totalAcuPerHour, 2.5);
 });
 
 test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
@@ -1194,6 +1236,59 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     assert.equal((await valid.json()).cancelled, 1);
     assert.equal(readQueue(queuePath).every((q) => q.state === 'cancelled'), true);
     assert.equal(existsSync(promptFile), false);
+  } finally {
+    child.kill();
+  }
+});
+
+test('usage endpoint exposes cloud ACU burn attribution from quota history', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-cloud-usage-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const now = Date.now();
+  const snapshot = (hoursAgo: number, acu: number) => JSON.stringify({
+    at: new Date(now - hoursAgo * 3600_000).toISOString(),
+    quota: { weekly_percentage: 50, daily_percentage: 10 },
+    sessions: [{ uuid: 'cloud-one', title: 'Cloud One', acuUsedIncludingChildren: acu }],
+  });
+  writeFileSync(join(ledgerDir, 'quota-history.jsonl'), `${snapshot(2, 4)}\n${snapshot(0, 7)}\n`);
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 10_000;
+    let body: any = null;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/usage`);
+        if (r.ok) {
+          body = await r.json();
+          if (body.cloudUsage?.sessions?.length) break;
+        }
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
+    assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
+    assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
   } finally {
     child.kill();
   }

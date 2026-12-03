@@ -1,0 +1,112 @@
+export interface CloudUsageHistoryEntry {
+  at?: string;
+  sessions?: unknown;
+}
+
+export interface CloudSessionBurn {
+  uuid: string;
+  title?: string;
+  field: string;
+  samples: number;
+  firstAt: string;
+  lastAt: string;
+  observedHours: number;
+  startAcu: number;
+  endAcu: number;
+  deltaAcu: number;
+  acuPerHour: number;
+  decreased: boolean;
+}
+
+export interface CloudUsageAttribution {
+  windowHours: number;
+  samples: number;
+  firstAt?: string;
+  lastAt?: string;
+  observedHours: number;
+  sessions: CloudSessionBurn[];
+  totalDeltaAcu: number;
+  totalAcuPerHour: number;
+}
+
+const ACU_FIELDS = ['acuUsedIncludingChildren', 'acuUsed', 'acuSinceReset'] as const;
+
+function finiteNumber(value: unknown) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowMs = Date.now(), windowMs = 24 * 3600_000): CloudUsageAttribution {
+  const timed = entries
+    .map((entry) => ({ entry, atMs: Date.parse(entry.at ?? '') }))
+    .filter((item) => Number.isFinite(item.atMs) && item.atMs <= nowMs + 60_000)
+    .sort((a, b) => a.atMs - b.atMs);
+  const windowStart = nowMs - windowMs;
+  const windowEntries = timed.filter((item) => item.atMs >= windowStart);
+  const first = windowEntries[0];
+  const last = windowEntries.at(-1);
+  const observedHours = first && last ? Math.max(0, (last.atMs - first.atMs) / 3600_000) : 0;
+  const byUuid = new Map<string, { title?: string; samples: { atMs: number; at: string; values: Record<string, number> }[] }>();
+
+  for (const { entry, atMs } of windowEntries) {
+    if (!Array.isArray(entry.sessions)) continue;
+    for (const raw of entry.sessions) {
+      if (!raw || typeof raw !== 'object') continue;
+      const session = raw as Record<string, unknown>;
+      const uuid = typeof session.uuid === 'string' ? session.uuid : '';
+      if (!uuid) continue;
+      const values: Record<string, number> = {};
+      for (const field of ACU_FIELDS) {
+        const value = finiteNumber(session[field]);
+        if (value != null) values[field] = value;
+      }
+      if (!Object.keys(values).length) continue;
+      const current = byUuid.get(uuid) ?? { title: typeof session.title === 'string' ? session.title : undefined, samples: [] };
+      if (!current.title && typeof session.title === 'string') current.title = session.title;
+      current.samples.push({ atMs, at: entry.at ?? new Date(atMs).toISOString(), values });
+      byUuid.set(uuid, current);
+    }
+  }
+
+  const sessions: CloudSessionBurn[] = [];
+  for (const [uuid, item] of byUuid) {
+    const field = ACU_FIELDS.find((name) => item.samples.filter((sample) => sample.values[name] != null).length >= 2);
+    if (!field) continue;
+    const samples = item.samples.filter((sample) => sample.values[field] != null).sort((a, b) => a.atMs - b.atMs);
+    const firstSample = samples[0];
+    const lastSample = samples.at(-1);
+    if (!firstSample || !lastSample || lastSample.atMs <= firstSample.atMs) continue;
+    const startAcu = firstSample.values[field];
+    const endAcu = lastSample.values[field];
+    const hours = (lastSample.atMs - firstSample.atMs) / 3600_000;
+    const deltaAcu = endAcu - startAcu;
+    const decreased = samples.some((sample, index) => index > 0 && sample.values[field] < samples[index - 1].values[field]);
+    sessions.push({
+      uuid,
+      title: item.title,
+      field,
+      samples: samples.length,
+      firstAt: firstSample.at,
+      lastAt: lastSample.at,
+      observedHours: hours,
+      startAcu,
+      endAcu,
+      deltaAcu,
+      acuPerHour: deltaAcu / hours,
+      decreased,
+    });
+  }
+  sessions.sort((a, b) => b.deltaAcu - a.deltaAcu);
+  const positive = sessions.filter((session) => !session.decreased && session.deltaAcu > 0);
+  return {
+    windowHours: windowMs / 3600_000,
+    samples: windowEntries.length,
+    firstAt: first?.entry.at,
+    lastAt: last?.entry.at,
+    observedHours,
+    sessions,
+    totalDeltaAcu: positive.reduce((sum, session) => sum + session.deltaAcu, 0),
+    totalAcuPerHour: positive.reduce((sum, session) => sum + session.acuPerHour, 0),
+  };
+}
