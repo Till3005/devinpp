@@ -23,6 +23,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Browser boundary | Cross-origin browser pages cannot read or mutate the loopback daemon without an allowed origin or token. | regression |
 | Middleware ticks | A slow or throwing middleware tick cannot block or re-enter the daemon scheduler. | regression |
 | Session interruption | Cross-process cancel must load the target session through the official daemon before `session/cancel`. | regression |
+| Dead locals | Unused TypeScript locals, parameters, imports, and private types are compile errors rather than review-only cleanup. | compiler gate |
 
 ## Open or unproven rules
 
