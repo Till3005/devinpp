@@ -921,7 +921,7 @@ async function renderDetail() {
   const burnWindow = local?.burnWindow;
   const burnTone = local?.burn?.level === 'critical' ? 'zero' : '';
   const burnTitle = (local?.burn?.reasons || []).join('\n') || '最近 10 分钟 input/output/cache 精确合计；速率按窗口内实际经过时间折算';
-  const canInterrupt = local?.assessment?.status === 'possibly_active' || local?.watching;
+  const canInterrupt = local?.assessment?.status === 'possibly_active' || local?.lockOwner === 'external' || local?.watching;
   const ctxPct = s.ctx?.used && s.ctx?.size ? Math.min(100, Math.round((s.ctx.used / s.ctx.size) * 100)) : null;
   $('#content').innerHTML = `
     <div class="detail-head detail-hero">
@@ -1423,7 +1423,7 @@ function renderSessionCard(item) {
       ${item.watching
         ? `<button class="mini-btn danger" onclick="event.stopPropagation();unwatchSession(${esc(qid)})">停watch</button>`
         : `<button class="mini-btn" onclick="event.stopPropagation();watchSession(${esc(qid)},false)">观察</button>`}
-      ${(item.assessment?.status === 'possibly_active' || item.watching) ? `<button class="mini-btn danger" title="发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回" onclick="event.stopPropagation();interruptSession(${esc(qid)})">停止本轮</button>` : ''}
+      ${(item.assessment?.status === 'possibly_active' || item.lockOwner === 'external' || item.watching) ? `<button class="mini-btn danger" title="发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回" onclick="event.stopPropagation();interruptSession(${esc(qid)})">停止本轮</button>` : ''}
       ${lane === 'rescue' && !item.watching ? `<button class="mini-btn danger" onclick="event.stopPropagation();watchSession(${esc(qid)},true)">接管</button>` : ''}
       ${lane === 'rescue' ? `<button class="mini-btn" onclick="event.stopPropagation();copyRescueCommand(${esc(qid)})">命令</button>` : ''}
       ${(uiRegistry.sessionActions || []).map((a) => {

@@ -82,7 +82,7 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 
 ## Safety and limits
 
-- Cost enforcement is not a system firewall. It covers sessions driven through Devin++ and warns about manual Desktop drift. `session/cancel` is a best-effort stop for future generation and does not refund tokens already consumed.
+- Cost enforcement is not a system firewall. It covers sessions driven through Devin++ and warns about manual Desktop drift. `session/cancel` is a best-effort stop for future generation, requires official daemon mode, and does not refund tokens already consumed.
 - A successful probe only proves availability at probe time; the next prompt can still hit a vendor rate limit.
 - Automatic permission approval is limited to routine development tool calls. High-risk commands are rejected or left for a person.
 - Compaction reduces context-pressure failure modes, but it cannot guarantee correct model behavior in every future long task.

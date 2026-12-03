@@ -79,7 +79,7 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 
 ## 安全与边界
 
-- 成本 enforce 不是系统防火墙；它覆盖 Devin++ 驱动的 session，手动 Desktop 漂移只能提示。`session/cancel` 只能尽量停止后续生成，已消耗 token 不会退回。
+- 成本 enforce 不是系统防火墙；它覆盖 Devin++ 驱动的 session，手动 Desktop 漂移只能提示。`session/cancel` 只能尽量停止后续生成，需要官方 daemon mode，已消耗 token 不会退回。
 - probe 成功只代表探测时刻可用，下一个 prompt 仍可能撞到供应商限流。
 - 自动权限批准只覆盖常规开发工具调用；高风险命令会拒绝或留给人处理。
 - compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。

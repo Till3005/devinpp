@@ -401,7 +401,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const ledgersNow = (state && state.sessions) || [];
     const ledgerMap = {};
     for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
-    const prime = localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.watching) || localsNow[0] || null;
+    const canInterruptLocal = (l) => l && ((l.assessment && l.assessment.status === 'possibly_active') || l.lockOwner === 'external' || l.watching);
+    const prime = localsNow.find((l) => canInterruptLocal(l) && l.lockOwner === 'external') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
     const ns = 'http://www.w3.org/2000/svg';
@@ -464,7 +465,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             .catch((e) => alert('watch 失败：' + (e && e.message || e)));
         }));
       }
-      if (a.status === 'possibly_active' || prime.watching) {
+      if (canInterruptLocal(prime)) {
         strip.appendChild(stripAction('停止本轮', '发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回', () => {
           if (!confirm('发送 session/cancel 给 ' + prime.id + '？已消耗 token 不会退回。')) return;
           fetch('http://127.0.0.1:' + port + '/api/interrupt', localWriteInit({ sessionId: prime.id, reason: 'desktop-hud' }))

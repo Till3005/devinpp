@@ -32,6 +32,12 @@ function testPort() {
   return String(nextPort);
 }
 
+function enableOfficialDaemon(home: string) {
+  const dir = join(home, '.config', 'devinpp');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ features: { officialDaemon: true } }));
+}
+
 function killPidFile(path: string) {
   try {
     const pid = Number(readFileSync(path, 'utf8').trim());
@@ -86,6 +92,14 @@ test('CDP target selection never falls back to arbitrary browser pages', async (
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('desktop and web stop controls stay visible for externally locked active sessions', () => {
+  assert.match(HUD_PAYLOAD, /lockOwner === 'external'/);
+  assert.ok(HUD_PAYLOAD.indexOf("canInterruptLocal(l) && l.lockOwner === 'external'") < HUD_PAYLOAD.indexOf("status === 'needs_rescue'"));
+  const ui = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  assert.match(ui, /local\?\.lockOwner === 'external'/);
+  assert.match(ui, /item\.lockOwner === 'external'/);
 });
 
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
@@ -905,6 +919,7 @@ export default { async onPrompt() {
 
 test('interrupt command sends the official session cancel notification', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-interrupt-cli-'));
+  enableOfficialDaemon(dir);
   const cancelFile = join(dir, 'cancel.txt');
   const res = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'interrupt', 'fake-session', '--yes', `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`], {
     env: { ...process.env, HOME: dir, DEVINPP_FAKE_CANCEL_FILE: cancelFile },
@@ -917,8 +932,22 @@ test('interrupt command sends the official session cancel notification', () => {
   assert.equal(readFileSync(cancelFile, 'utf8'), 'fake-session');
 });
 
+test('interrupt command refuses non-daemon mode instead of pretending control', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-interrupt-no-daemon-'));
+  const cancelFile = join(dir, 'cancel.txt');
+  const res = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'interrupt', 'fake-session', '--yes', `--bin=${join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs')}`], {
+    env: { ...process.env, HOME: dir, DEVINPP_FAKE_CANCEL_FILE: cancelFile },
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr + res.stdout, /official daemon mode/);
+  assert.equal(existsSync(cancelFile), false);
+});
+
 test('queue cancel endpoint cancels all pending work without dispatching it', { timeout: 20_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-cancel-api-'));
+  enableOfficialDaemon(dir);
   const ledgerDir = join(dir, 'ledger');
   const promptFile = join(dir, 'prompt.txt');
   const queuePath = join(ledgerDir, 'queue.json');
@@ -967,6 +996,13 @@ test('queue cancel endpoint cancels all pending work without dispatching it', { 
     assert.equal(interrupt.ok, true, output);
     assert.equal(readFileSync(join(dir, 'cancel-marker.txt'), 'utf8'), 'session-a');
     assert.match(readFileSync(join(ledgerDir, 'session-a.jsonl'), 'utf8'), /interrupt_sent/);
+    const traversal = await fetch(`http://127.0.0.1:${port}/api/interrupt`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: '../escape' }),
+    });
+    assert.equal(traversal.status, 400);
+    assert.equal(existsSync(join(ledgerDir, '..', 'escape.jsonl')), false);
     const hostile = await fetch(`http://127.0.0.1:${port}/api/queue/cancel`, {
       method: 'POST',
       headers: { origin: 'https://evil.example' },

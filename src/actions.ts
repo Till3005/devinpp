@@ -205,6 +205,9 @@ export function unattendedPermissionOutcome(params: any) {
 
 
 export async function interruptActiveTurn(sessionId: string, opts: { bin?: string; auth?: string } = {}) {
+  if (!loadFeatures().officialDaemon) {
+    throw new Error('active-turn interrupt requires official daemon mode; run devinpp setup and enable the Devin daemon first');
+  }
   const client = await connectAuthed(opts);
   try {
     client.cancel(sessionId);
