@@ -49,6 +49,8 @@ process.stdin.on('data', (chunk) => {
       const loadDelay = Number(process.env.DEVINPP_FAKE_SLOW_LOAD_MS ?? 0);
       if (loadDelay > 0) setTimeout(finishLoad, loadDelay);
       else finishLoad();
+    } else if (message.method === 'session/list') {
+      if (process.env.DEVINPP_FAKE_HANG_LIST !== '1') reply(message, { sessions: [] });
     } else if (message.method === 'session/set_config_option') {
       config[message.params.configId] = message.params.value;
       reply(message, { configOptions: configOptions() });

@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, re
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, writeQueue } from './actions.ts';
+import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, queueItemDue, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -354,7 +354,7 @@ async function liveSessions() {
   try {
     const client = await connectAuthed({});
     try {
-      const res: any = await client.sessionList();
+      const res: any = await withTimeout(client.sessionList(), 4_000, 'ACP session/list timed out');
       const raw = Array.isArray(res) ? res : res?.sessions ?? [];
       listCache = { at: Date.now(), sessions: raw };
     } finally {

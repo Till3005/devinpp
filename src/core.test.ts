@@ -1109,3 +1109,50 @@ test('local session state flags repeated low-cache turns as cost risk with trace
   const enoughCache = assessLocalSession({ lastRole: 'assistant', lastNodeAt: 100, nowSec: 1000, watching: false, lockAlive: false, model: 'swe-2-high', tokens: 1000, stoppedTurns: 2, inputTokens: 10000, cacheReadTokens: 3000 });
   assert.equal(enoughCache.status, 'idle');
 });
+
+
+test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-hanging-list-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_HANG_LIST: '1',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const started = Date.now();
+    const deadline = started + 12_000;
+    let body = null;
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(7000) });
+        if (r.ok) {
+          body = await r.json();
+          break;
+        }
+      } catch {
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(body, output);
+    assert.ok(Date.now() - started < 8000, output);
+    assert.match(String(body.liveError ?? ''), /session\/list timed out/);
+  } finally {
+    child.kill();
+  }
+});
