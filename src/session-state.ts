@@ -23,6 +23,37 @@ export interface SessionAssessment {
   risks: string[];
 }
 
+export interface BurnWindowLike {
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  totalTokens: number;
+  tokensPerMin: number | null;
+  outputTokensPerMin: number | null;
+  active: boolean;
+}
+
+export interface BurnAssessment {
+  level: 'none' | 'warning' | 'critical';
+  label: string;
+  reasons: string[];
+}
+
+export function assessBurnPressure(window: BurnWindowLike | null | undefined, activeSession: boolean): BurnAssessment {
+  if (!window || !window.turns || !window.active || !activeSession) return { level: 'none', label: '平稳', reasons: [] };
+  const reasons: string[] = [];
+  const total = window.totalTokens;
+  const output = window.outputTokens;
+  if (total >= 250000 || output >= 10000) {
+    reasons.unshift(`最近 10 分钟 token 压力 ${total}（output ${output}）达到严重线`);
+    return { level: 'critical', label: '高压燃烧', reasons };
+  }
+  if (total >= 100000 || output >= 4000) reasons.unshift(`最近 10 分钟 token 压力 ${total}（output ${output}）超过预警线`);
+  if (!reasons.length) return { level: 'none', label: '平稳', reasons };
+  return { level: 'warning', label: '燃烧偏快', reasons };
+}
+
 export function assessLocalSession(facts: SessionFacts): SessionAssessment {
   const evidence: string[] = [];
   const risks: string[] = [];

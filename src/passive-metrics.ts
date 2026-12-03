@@ -23,10 +23,27 @@ export interface PassiveMetrics {
   cacheReadTokens: number;
   avgTps: number | null;
   latestTps: number | null;
+  recent10m: BurnWindowMetrics;
+}
+
+export interface BurnWindowMetrics {
+  windowSec: number;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  totalTokens: number;
+  tokensPerMin: number | null;
+  outputTokensPerMin: number | null;
+  firstAt: number | null;
+  latestAt: number | null;
+  active: boolean;
 }
 
 interface ParsedMessage {
   nodeId: number;
+  createdAt: number;
   messageId: string;
   role: string;
   metrics: Record<string, any> | null;
@@ -52,7 +69,7 @@ function contextTokens(message: ParsedMessage) {
     ?? message.numTokensPreceding;
 }
 
-export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetrics {
+export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.floor(Date.now() / 1000)): PassiveMetrics {
   const byMessageId = new Map<string, ParsedMessage>();
   for (const row of rows) {
     const chat = parseJson(row.chat_message);
@@ -62,6 +79,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
     const messageId = String(chat.message_id ?? `node-${row.node_id}`);
     const parsed: ParsedMessage = {
       nodeId: Number(row.node_id),
+      createdAt: Number(row.created_at),
       messageId,
       role: String(chat.role ?? ''),
       metrics: chatMeta.metrics && typeof chatMeta.metrics === 'object' ? chatMeta.metrics : null,
@@ -89,6 +107,16 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
   const timed = operationalAssistants.filter((m) => Number(m.metrics?.tokens_per_sec) > 0 && Number(m.metrics?.output_tokens) > 0);
   const timedOutput = timed.reduce((n, m) => n + Number(m.metrics!.output_tokens), 0);
   const weightedSeconds = timed.reduce((n, m) => n + Number(m.metrics!.output_tokens) / Number(m.metrics!.tokens_per_sec), 0);
+  const windowSec = 600;
+  const windowRows = operationalAssistants.filter((m) => m.createdAt >= nowSec - windowSec);
+  const windowInput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.input_tokens) ?? 0), 0);
+  const windowOutput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.output_tokens) ?? 0), 0);
+  const windowCache = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_read_tokens) ?? 0), 0);
+  const windowCacheCreation = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_creation_tokens) ?? 0), 0);
+  const firstAt = windowRows.length ? Math.min(...windowRows.map((m) => m.createdAt)) : null;
+  const latestAt = windowRows.length ? Math.max(...windowRows.map((m) => m.createdAt)) : null;
+  const elapsedSec = firstAt == null ? null : Math.min(windowSec, Math.max(60, nowSec - firstAt));
+  const totalTokens = windowInput + windowOutput + windowCache + windowCacheCreation;
   return {
     compactionRounds,
     preCompactionTokens,
@@ -103,8 +131,53 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[]): PassiveMetric
     cacheReadTokens,
     avgTps: weightedSeconds > 0 ? timedOutput / weightedSeconds : null,
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
+    recent10m: {
+      windowSec,
+      turns: windowRows.length,
+      inputTokens: windowInput,
+      outputTokens: windowOutput,
+      cacheReadTokens: windowCache,
+      cacheCreationTokens: windowCacheCreation,
+      totalTokens,
+      tokensPerMin: elapsedSec ? totalTokens / (elapsedSec / 60) : null,
+      outputTokensPerMin: elapsedSec ? windowOutput / (elapsedSec / 60) : null,
+      firstAt,
+      latestAt,
+      active: latestAt != null && nowSec - latestAt <= 120,
+    },
   };
 }
+
+
+export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowSec = Math.floor(Date.now() / 1000), windowSec = 600) {
+  const out = new Map<string, BurnWindowMetrics>();
+  const ids = [...new Set(sessionIds.filter(Boolean))];
+  if (!existsSync(dbPath) || !ids.length) return out;
+  const key = ['recent', dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map((path) => {
+    if (path === 'recent') return path;
+    try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+  }).join('|') + `:${ids.join(',')}:${Math.floor(nowSec / 5)}`;
+  if (recentBurnCache && recentBurnCache.key === key && Date.now() - recentBurnCache.at < 5_000) return recentBurnCache.metrics;
+  try {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT session_id, node_id, created_at, chat_message, metadata FROM message_nodes WHERE created_at >= ? AND session_id IN (${placeholders}) ORDER BY session_id, node_id`).all(nowSec - windowSec, ...ids) as unknown as PassiveMessageRow[];
+    db.close();
+    const grouped = new Map<string, PassiveMessageRow[]>();
+    for (const row of rows) {
+      const id = String(row.session_id ?? '');
+      if (!grouped.has(id)) grouped.set(id, []);
+      grouped.get(id)!.push(row);
+    }
+    for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows, nowSec).recent10m);
+  } catch {
+    return new Map();
+  }
+  recentBurnCache = { at: Date.now(), key, metrics: out };
+  return out;
+}
+
+let recentBurnCache: { at: number; key: string; metrics: Map<string, BurnWindowMetrics> } | null = null;
 
 let cache: { at: number; key: string; metrics: Map<string, PassiveMetrics> } | null = null;
 

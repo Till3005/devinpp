@@ -453,6 +453,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       strip.appendChild(stripChip((a.label || '空闲') + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
       const primeRescue = rescueInfo(prime.id);
       if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
+      if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
       const port = state && state.port || 3426;
       if (!prime.watching) {
@@ -654,6 +655,13 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           rbadge.title = rescue.title;
           rbadge.style.cssText = 'flex-shrink:0;border-radius:999px;padding:1px 5px;font-size:9px;line-height:14px;color:' + (rescue.color || 'rgba(255,255,255,0.52)') + ';background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.06);';
           lrow.appendChild(rbadge);
+        }
+        if (l.burn && l.burn.level !== 'none') {
+          const bbadge = document.createElement('span');
+          bbadge.textContent = '烧速 ' + fmtNum(l.burnWindow && l.burnWindow.totalTokens || 0);
+          bbadge.title = (l.burn.reasons || []).join('\\n');
+          bbadge.style.cssText = 'flex-shrink:0;border-radius:999px;padding:1px 5px;font-size:9px;line-height:14px;color:' + (l.burn.level === 'critical' ? '#f53b3a' : '#d9a13c') + ';background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.06);';
+          lrow.appendChild(bbadge);
         }
         if (rescue && rescue.kind === 'pending') {
           window.__devinppArm = window.__devinppArm || {};

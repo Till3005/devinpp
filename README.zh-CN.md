@@ -18,13 +18,13 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 
 ## 功能
 
-- **用量归因**：append-only ledger 记录 token、cache、TTFT、TPS、完成回合、压缩轮次；官方接口可用时显示 billable ACU。
+- **用量归因**：append-only ledger 记录 token、cache、TTFT、TPS、完成回合、压缩轮次和精确 10 分钟 token 压力窗口；官方接口可用时显示 billable ACU。
 - **成本策略**：daemon 发出的 prompt 可约束到允许模型和 standard speed；`enforce` 只约束 Devin++ 驱动的 session，手动 Desktop 修改会被提示而不是伪装成已拦截。
 - **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
 - **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列、续跑状态，并可取消尚未发送的续跑。
 - **云端预算可见性**：控制台对账可见 cloud session、组织额度和启用的 automations；启停操作需要确认。
-- **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成和重要成本风险。
+- **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成、高 token 速度和重要成本风险。
 
 ## 快速开始
 
@@ -84,6 +84,7 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 - 自动权限批准只覆盖常规开发工具调用；高风险命令会拒绝或留给人处理。
 - compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。
 - 免费或未结算 session 的官方 billable ACU 可能为 0；Devin++ 会明确标注它是 billable ACU，而不是总用量。
+- token 压力提醒是产品启发式阈值：10 分钟 total 100k 或 output 4k 触发 warning，total 250k 或 output 10k 触发 critical；它们不是厂商公布的 quota 限制。
 - 官方客户端目前没有可信的 import、fork-from-turn 或 turn rewind API，所以 Devin++ 不提供这些能力。
 
 ## 开发

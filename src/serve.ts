@@ -13,9 +13,9 @@ import { applyPolicy, loadPolicy, savePolicy, type PolicyMode } from './policy.t
 import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
 import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
-import { assessLocalSession } from './session-state.ts';
+import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
-import { readPassiveMetrics, type PassiveMetrics } from './passive-metrics.ts';
+import { readPassiveMetrics, readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
@@ -389,7 +389,9 @@ async function state() {
   });
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const nowSec = Math.floor(Date.now() / 1000);
-  const locals = localSessions().map((l) => {
+  const localRows = localSessions();
+  const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
+  const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
     const watcherPid = liveWatcherPid(l.id);
     const watching = ledger?.watching ?? watcherPid !== null;
@@ -415,7 +417,11 @@ async function state() {
       try { watcherSince = Math.floor(statSync(watchPidPath(l.id)).mtimeMs / 1000); } catch {
       }
     }
-    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, priority: sessionPriority(l.id, priorities) };
+    const burnWindow = burnMetrics.get(l.id) ?? null;
+    const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
+    const burn = assessBurnPressure(burnWindow, activeSession);
+    if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
+    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities) };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => /swe-2/i.test(l.model ?? '') && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
@@ -436,6 +442,15 @@ async function state() {
       evidence: ['Desktop HUD 上报的 app.devin.ai quota'],
     });
   }
+  for (const local of visibleLocals) {
+    if (local.burn?.level === 'none') continue;
+    globalRisks.push({
+      kind: `burn_velocity:${local.id}`,
+      severity: local.burn.level === 'critical' ? 'critical' : 'warning',
+      message: `${local.id} ${local.burn.label}：${local.burn.reasons[0]}`,
+      evidence: [local.id, ...(local.burn.reasons ?? [])],
+    });
+  }
   const uncappedAutomations = (cloudSnapshot?.automations ?? []).filter((a: any) => a.enabled && !a.maxAcuLimit).map((a: any) => a.name || a.id);
   if (uncappedAutomations.length) {
     globalRisks.push({
@@ -451,6 +466,10 @@ async function state() {
   return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null };
 }
 
+
+export function riskNotificationKey(risk: { kind?: string; severity?: string }) {
+  return `risk:${risk.severity ?? 'unknown'}:${risk.kind ?? 'unknown'}`;
+}
 
 async function scanNotifications() {
   if (!loadFeatures().notifications) return;
@@ -471,7 +490,7 @@ async function scanNotifications() {
   for (const risk of current.globalRisks) {
     const critical = risk.severity === 'critical';
     await notifyOnce(
-      `risk:${risk.kind}:${risk.message}`,
+      riskNotificationKey(risk),
       critical ? 'Devin++ 成本告警' : 'Devin++ 成本风险',
       risk.message,
       critical ? 2 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000,
@@ -594,6 +613,7 @@ function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, pas
   }
   usage.context.postCompactionCompleteTurns = Math.max(usage.context.postCompactionCompleteTurns, passive.postCompactionCompleteTurns);
   usage.context.postCompactionOutputTokens = Math.max(usage.context.postCompactionOutputTokens, passive.postCompactionOutputTokens);
+  (usage as any).recent10m = passive.recent10m;
   return usage;
 }
 

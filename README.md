@@ -20,13 +20,13 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 
 ## What it does
 
-- **Usage attribution**: append-only local ledgers record tokens, cache reads, TTFT, TPS, completed turns, compaction rounds, and billable ACU reported by official endpoints when available.
+- **Usage attribution**: append-only local ledgers record tokens, cache reads, TTFT, TPS, completed turns, compaction rounds, exact 10-minute token-pressure windows, and billable ACU reported by official endpoints when available.
 - **Cost policy**: daemon-issued prompts can be constrained to approved models and standard speed. `enforce` applies to sessions driven through Devin++; manual Desktop changes are surfaced rather than silently blocked.
 - **Rate-limit continuity**: interrupted sessions stay in a persistent priority queue. Before sending a recovery prompt, the daemon performs one minimal probe and uses exact reset evidence when Devin reports it.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
 - **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
 - **Cloud budget visibility**: the console reconciles visible cloud sessions, organization quota, and enabled automations; automation enable/disable actions require confirmation.
-- **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, and material cost risk.
+- **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 
 ## Quick start
 
@@ -86,6 +86,7 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 - Automatic permission approval is limited to routine development tool calls. High-risk commands are rejected or left for a person.
 - Compaction reduces context-pressure failure modes, but it cannot guarantee correct model behavior in every future long task.
 - Official billable ACU can be zero for free or unsettled sessions. Devin++ labels that value as billable ACU rather than treating it as total usage.
+- Token-pressure alerts are product heuristics: warning at 100k total or 4k output tokens in 10 minutes, critical at 250k total or 10k output. They are not vendor-published quota limits.
 - There is no honest import, fork-from-turn, or turn-rewind API in the official client today, so Devin++ does not offer one.
 
 ## Development
