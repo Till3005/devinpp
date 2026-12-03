@@ -127,6 +127,16 @@ GPT-6 Sol (gpt-6-sol)
   assert.equal(officialModelFree(entries, 'gpt-6-sol-high'), false);
 });
 
+test('official model catalog matching does not collapse punctuation-distinct ids', () => {
+  const entries = [
+    { uid: 'swe-2-1', label: 'SWE-2.1', contextTokens: 262000, free: true },
+    { uid: 'swe-21', label: 'SWE-21', contextTokens: 1000, free: false },
+  ];
+  assert.equal(officialModelFree(entries, 'swe-2-1'), true);
+  assert.equal(officialModelFree(entries, 'swe-21'), false);
+  assert.equal(officialModelFree(entries, 'SWE-2.1'), true);
+});
+
 test('live official model catalog parses the installed CLI output', () => {
   const catalog = readModelCatalog();
   assert.equal(catalog.error, undefined);
