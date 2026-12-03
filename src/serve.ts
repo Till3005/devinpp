@@ -642,9 +642,12 @@ function recordQuotaSnapshot(snapshot: any) {
   }
   const sameSignature = last && quotaSnapshotSignature(last) === quotaSnapshotSignature(snapshot);
   if (Number.isFinite(lastAt) && sameSignature && now - lastAt < QUOTA_SNAPSHOT_HEARTBEAT_MS) return;
-  lines.push(entry);
-  if (lines.length > QUOTA_HISTORY_REWRITE_LINES) lines = lines.slice(-QUOTA_HISTORY_KEEP_LINES);
-  writeLinesAtomic(path, lines);
+  if (lines.length + 1 > QUOTA_HISTORY_REWRITE_LINES) {
+    lines.push(entry);
+    writeLinesAtomic(path, lines.slice(-QUOTA_HISTORY_KEEP_LINES));
+  } else {
+    appendFileSync(path, entry + '\n');
+  }
 }
 
 function readQuotaHistory() {

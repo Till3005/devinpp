@@ -1,5 +1,6 @@
 export interface CloudUsageHistoryEntry {
   at?: string;
+  quota?: unknown;
   sessions?: unknown;
 }
 
@@ -18,6 +19,21 @@ export interface CloudSessionBurn {
   decreased: boolean;
 }
 
+export interface QuotaBurn {
+  samples: number;
+  firstAt: string;
+  lastAt: string;
+  observedHours: number;
+  startPercentage: number;
+  endPercentage: number;
+  deltaPercentage: number;
+  percentagePerHour: number;
+  decreased: boolean;
+  projectedHoursToFull: number | null;
+  projectedExhaustionAt: string | null;
+  resetAt?: string;
+}
+
 export interface CloudUsageAttribution {
   windowHours: number;
   samples: number;
@@ -27,6 +43,7 @@ export interface CloudUsageAttribution {
   sessions: CloudSessionBurn[];
   totalDeltaAcu: number;
   totalAcuPerHour: number;
+  quotaBurn: QuotaBurn | null;
   snapshotAgeMinutes: number | null;
   snapshotStale: boolean;
 }
@@ -102,6 +119,44 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
   }
   sessions.sort((a, b) => b.deltaAcu - a.deltaAcu);
   const positive = sessions.filter((session) => !session.decreased && session.deltaAcu > 0);
+  const quotaSamples = windowEntries.map(({ entry, atMs }) => {
+    const quota = entry.quota && typeof entry.quota === 'object' ? entry.quota as Record<string, unknown> : null;
+    const value = finiteNumber(quota?.weekly_percentage);
+    if (value == null) return null;
+    return {
+      atMs,
+      at: entry.at ?? new Date(atMs).toISOString(),
+      value,
+      resetAt: typeof quota?.weekly_reset_at === 'string' ? quota.weekly_reset_at : undefined,
+    };
+  }).filter((sample): sample is NonNullable<typeof sample> => sample != null);
+  let quotaBurn: QuotaBurn | null = null;
+  const firstQuota = quotaSamples[0];
+  const lastQuota = quotaSamples.at(-1);
+  if (firstQuota && lastQuota && lastQuota.atMs > firstQuota.atMs) {
+    const hours = (lastQuota.atMs - firstQuota.atMs) / 3600_000;
+    const deltaPercentage = lastQuota.value - firstQuota.value;
+    const percentagePerHour = deltaPercentage / hours;
+    const decreased = quotaSamples.some((sample, index) => index > 0 && sample.value < quotaSamples[index - 1].value);
+    const latestResetAt = [...quotaSamples].reverse().find((sample) => sample.resetAt)?.resetAt;
+    const resetAtMs = Date.parse(latestResetAt ?? '');
+    const rawProjectedHours = !decreased && percentagePerHour > 0 ? Math.max(0, (100 - lastQuota.value) / percentagePerHour) : null;
+    const projectedHoursToFull = rawProjectedHours != null && Number.isFinite(resetAtMs) && lastQuota.atMs + rawProjectedHours * 3600_000 > resetAtMs ? null : rawProjectedHours;
+    quotaBurn = {
+      samples: quotaSamples.length,
+      firstAt: firstQuota.at,
+      lastAt: lastQuota.at,
+      observedHours: hours,
+      startPercentage: firstQuota.value,
+      endPercentage: lastQuota.value,
+      deltaPercentage,
+      percentagePerHour,
+      decreased,
+      projectedHoursToFull,
+      projectedExhaustionAt: projectedHoursToFull == null ? null : new Date(lastQuota.atMs + projectedHoursToFull * 3600_000).toISOString(),
+      resetAt: latestResetAt,
+    };
+  }
   const lastAtMs = last ? Date.parse(last.entry.at ?? '') : Number.NaN;
   const snapshotAgeMinutes = Number.isFinite(lastAtMs) ? Math.max(0, (nowMs - lastAtMs) / 60_000) : null;
   return {
@@ -113,6 +168,7 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     sessions,
     totalDeltaAcu: positive.reduce((sum, session) => sum + session.deltaAcu, 0),
     totalAcuPerHour: positive.reduce((sum, session) => sum + session.acuPerHour, 0),
+    quotaBurn,
     snapshotAgeMinutes,
     snapshotStale: snapshotAgeMinutes == null || snapshotAgeMinutes * 60_000 > CLOUD_SNAPSHOT_STALE_MS,
   };

@@ -6,6 +6,7 @@ const base = 'http://127.0.0.1:3426';
 const action = '/Users/devin/repos/devinpp/scripts/devinpp-xbar-action.sh';
 const state = await fetch(base + '/api/state').then((r) => r.json()).catch(() => null);
 const cloud = await fetch(base + '/api/cloud').then((r) => r.json()).catch(() => null);
+const cloudUsage = await fetch(base + '/api/cloud-usage').then((r) => r.json()).catch(() => null);
 if (!state) {
   console.log('D++ off | color=#d95c5c');
   console.log('---');
@@ -30,6 +31,13 @@ const quotaPct = Math.round(Number(cloud?.quota?.weekly_percentage ?? NaN));
 console.log(`要救 ${rescue} · 可能在跑 ${active} · 风险 ${risk} · 空闲 ${count('idle')}`);
 console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开关关'} | color=${mode === 'enforce' ? '#3fb970' : mode === 'warn' ? '#d9a13c' : '#d95c5c'}`);
 if (Number.isFinite(quotaPct)) console.log(`本周额度 ${quotaPct}% | color=${quotaPct >= 90 ? '#d95c5c' : quotaPct >= 80 ? '#d9a13c' : '#3fb970'}`);
+const quotaBurn = cloudUsage?.quotaBurn;
+if (quotaBurn && !quotaBurn.decreased) {
+  const delta = Number(quotaBurn.deltaPercentage).toFixed(2).replace(/\.00$/, '');
+  const rate = Number(quotaBurn.percentagePerHour).toFixed(2).replace(/\.00$/, '');
+  const projection = quotaBurn.projectedHoursToFull != null ? ` · 约${quotaBurn.projectedHoursToFull < 1 ? Math.max(1, Math.round(quotaBurn.projectedHoursToFull * 60)) + 'm' : quotaBurn.projectedHoursToFull.toFixed(1) + 'h'}到100%` : '';
+  console.log(`24h周额消耗 +${delta}点 · ${rate}点/h${projection} | color=${quotaBurn.projectedHoursToFull != null && quotaBurn.projectedHoursToFull < 24 ? '#d95c5c' : quotaBurn.deltaPercentage > 0 ? '#d9a13c' : '#8a8f98'}`);
+}
 if (pendingQueue.length || dispatching.size) console.log(`续跑队列 ${pendingQueue.length} 待跑 · ${dispatching.size} 续跑中 | color=${pendingQueue.length ? '#d9a13c' : '#5b8dd9'}`);
 else console.log('续跑队列 空');
 if (pendingQueue.length) console.log(`全部取消待跑（不撤回已发送） | bash=${action} param1=cancel-all terminal=false refresh=true`);

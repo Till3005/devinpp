@@ -343,6 +343,22 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (minutes < 60) return '快照 ' + Math.round(minutes) + ' 分钟前';
     return '快照 ' + (minutes / 60).toFixed(1) + ' 小时前';
   }
+  function fmtBurnHours(n) {
+    if (!Number.isFinite(Number(n))) return '未知';
+    if (n < 1) return Math.max(1, Math.round(n * 60)) + 'm';
+    return Number(n).toFixed(1).replace(/\.0$/, '') + 'h';
+  }
+  function quotaBurnInfo() {
+    const burn = cloudBurn && cloudBurn.quotaBurn;
+    if (!burn) return null;
+    if (burn.decreased) return { label: '', title: '24h周额度: 官方计数重置/修正，未推断' };
+    if (!(burn.deltaPercentage > 0)) return null;
+    const projection = burn.projectedHoursToFull != null ? '\\n线性估算约 ' + fmtBurnHours(burn.projectedHoursToFull) + ' 到 100%（不代表官方预测）' : '';
+    return {
+      label: ' · 24h+' + fmtBurnAcu(burn.deltaPercentage) + '点',
+      title: '24h周额度: +' + fmtBurnAcu(burn.deltaPercentage) + '点 / 实观测 ' + burn.observedHours.toFixed(1) + 'h\\n速率 ' + fmtBurnAcu(burn.percentagePerHour) + '点/h' + projection,
+    };
+  }
   function burnTitle(uuid) {
     const burn = burnByUuid[uuid];
     if (!burn) return '';
@@ -523,7 +539,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       strip.title = '点击打开 Devin++ 控制台';
     }
     if (cloud.quota) {
-      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : null);
+      const quotaBurn = quotaBurnInfo();
+      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%' + (quotaBurn ? quotaBurn.label : ''), cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : null, quotaBurn ? quotaBurn.title : '官方周额度');
       q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
