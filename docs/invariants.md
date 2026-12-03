@@ -36,6 +36,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Desktop sidebar rows | `textContent` is not semantic sidebar truth: shine animation duplicates visible status text and `sr-only` nodes add a second accessible label. Cloud session titles/statuses must prefer structured row children before heuristic text parsing. | regression + live Desktop capture |
 | Injected payload escaping | `HUD_PAYLOAD` is a nested JavaScript template literal; regex whitespace must be escaped in the TypeScript source so the evaluated payload still contains `\s`. An unescaped `/s+/g` corrupts notification text instead of collapsing whitespace. | regression |
 | Dead locals | Unused TypeScript locals, parameters, imports, and private types are compile errors rather than review-only cleanup. | compiler gate |
+| Service ownership | `service install/restart` must not report success while an orphaned devinpp daemon owns the fixed daemon port; orphaned devinpp owners are stopped, foreign owners fail loudly, and the launchd-managed owner is left for `kickstart -k`. | integration regression |
 
 ## Open or unproven rules
 

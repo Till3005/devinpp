@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SERVICE_LABEL = 'ai.devinpp.daemon';
+export const SERVICE_PORT = 3426;
 
 const defaultRepoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -46,7 +47,96 @@ export function servicePlist(repoRoot: string) {
 `;
 }
 
+export function parseLaunchctlPid(output: string) {
+  const match = output.match(/^\s*pid = (\d+)\s*$/m);
+  return match ? Number(match[1]) : null;
+}
+
+export function parseLsofPortOwners(output: string) {
+  const owners: { pid: number; command: string; name?: string }[] = [];
+  let current: { pid: number; command: string } | null = null;
+  for (const line of output.split('\n')) {
+    if (line.startsWith('p')) {
+      const value = Number(line.slice(1));
+      current = Number.isInteger(value) && value > 0 ? { pid: value, command: '' } : null;
+    } else if (line.startsWith('c') && current) {
+      current.command = line.slice(1);
+    } else if (line.startsWith('n') && current) {
+      const name = line.slice(1);
+      const host = name.slice(0, name.lastIndexOf(':')).replace(/^\[|\]$/g, '');
+      if ((host === '127.0.0.1' || host === '0.0.0.0' || host === '*') && !owners.some((owner) => owner.pid === current?.pid)) {
+        owners.push({ ...current, name });
+      }
+    }
+  }
+  return owners;
+}
+
+function launchctlServiceOutput() {
+  try {
+    return execFileSync('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    return '';
+  }
+}
+
+function portOwners(port = SERVICE_PORT) {
+  try {
+    return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpcn'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch {
+    return [];
+  }
+}
+
+function sleepSync(ms: number) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function canonicalPath(path: string) {
+  try { return realpathSync(path); } catch { return path; }
+}
+
+function daemonRepoRootOnPort(port: number) {
+  for (const path of ['/api/identity', '/api/state']) {
+    try {
+      const body = execFileSync('curl', ['-fsS', '--noproxy', '*', '--max-time', '5', `http://127.0.0.1:${port}${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const repoRoot = JSON.parse(body)?.repoRoot;
+      if (typeof repoRoot === 'string' && repoRoot) return repoRoot;
+    } catch {
+    }
+  }
+  return null;
+}
+
+export function stopUnmanagedDaemonPortOwners(port = SERVICE_PORT) {
+  const managedPid = parseLaunchctlPid(launchctlServiceOutput());
+  const killed: number[] = [];
+  for (const owner of portOwners(port)) {
+    if (owner.pid === managedPid) continue;
+    const endpointRoot = daemonRepoRootOnPort(port);
+    const canonicalEndpointRoot = endpointRoot ? canonicalPath(endpointRoot) : null;
+    if (canonicalEndpointRoot !== canonicalPath(defaultRepoRoot)) {
+      throw new Error(`port ${port} is owned by pid ${owner.pid}, but the HTTP endpoint is not the devinpp daemon for ${defaultRepoRoot}`);
+    }
+    try {
+      process.kill(owner.pid, 'SIGTERM');
+      killed.push(owner.pid);
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ESRCH') throw error;
+    }
+  }
+  for (let attempt = 0; killed.length && attempt < 40; attempt += 1) {
+    if (!portOwners(port).some((owner) => killed.includes(owner.pid))) return killed;
+    sleepSync(50);
+  }
+  if (killed.length && portOwners(port).some((owner) => killed.includes(owner.pid))) {
+    throw new Error(`port ${port} is still owned by a devinpp daemon that did not stop`);
+  }
+  return killed;
+}
+
 export function installService(repoRoot = defaultRepoRoot) {
+  stopUnmanagedDaemonPortOwners();
   const path = servicePlistPath();
   mkdirSync(join(homedir(), 'Library', 'LaunchAgents'), { recursive: true });
   writeFileSync(path, servicePlist(repoRoot));
@@ -57,6 +147,7 @@ export function installService(repoRoot = defaultRepoRoot) {
 }
 
 export function restartService() {
+  stopUnmanagedDaemonPortOwners();
   execFileSync('launchctl', ['kickstart', '-k', `gui/${uid()}/${SERVICE_LABEL}`]);
   return { label: SERVICE_LABEL, path: servicePlistPath() };
 }
@@ -75,7 +166,7 @@ export function serviceStatus() {
   if (!existsSync(path)) return { installed: false, running: false, label: SERVICE_LABEL, path };
   try {
     const out = execFileSync('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return { installed: true, running: out.includes('state = running'), label: SERVICE_LABEL, path };
+    return { installed: true, running: out.includes('state = running'), pid: parseLaunchctlPid(out), label: SERVICE_LABEL, path };
   } catch {
     return { installed: true, running: false, label: SERVICE_LABEL, path };
   }
