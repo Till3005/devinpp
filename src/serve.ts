@@ -616,8 +616,11 @@ function recordQuotaSnapshot(snapshot: any) {
   const path = quotaHistoryPath();
   let lines: string[] = [];
   let last: any = null;
+  let endsWithNewline = true;
   try {
-    lines = readFileSync(path, 'utf8').trim().split('\n').filter(Boolean);
+    const raw = readFileSync(path, 'utf8');
+    endsWithNewline = raw.length === 0 || raw.endsWith('\n');
+    lines = raw.trim().split('\n').filter(Boolean);
     if (lines.length) last = JSON.parse(lines[lines.length - 1]);
   } catch {
   }
@@ -642,9 +645,12 @@ function recordQuotaSnapshot(snapshot: any) {
   }
   const sameSignature = last && quotaSnapshotSignature(last) === quotaSnapshotSignature(snapshot);
   if (Number.isFinite(lastAt) && sameSignature && now - lastAt < QUOTA_SNAPSHOT_HEARTBEAT_MS) return;
-  lines.push(entry);
-  if (lines.length > QUOTA_HISTORY_REWRITE_LINES) lines = lines.slice(-QUOTA_HISTORY_KEEP_LINES);
-  writeLinesAtomic(path, lines);
+  if (lines.length + 1 > QUOTA_HISTORY_REWRITE_LINES) {
+    lines.push(entry);
+    writeLinesAtomic(path, lines.slice(-QUOTA_HISTORY_KEEP_LINES));
+  } else {
+    appendFileSync(path, (endsWithNewline ? '' : '\n') + entry + '\n');
+  }
 }
 
 function readQuotaHistory() {

@@ -804,6 +804,7 @@ let state = null, selected = null;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
 const fmtDecimal = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : Number(n).toFixed(2).replace(/\.00$/, '');
+const fmtHours = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : n < 1 ? (n === 0 ? 0 : Math.max(1, Math.round(n * 60))) + 'm' : n.toFixed(1).replace(/\.0$/, '') + 'h';
 const metricCardHtml = ({ label, value, sub = '', pct = null, tone = null, className = '' }) => `<div class="metric-card ${className}">
   <div class="metric-label"><span>${esc(label)}</span>${tone ? `<span style="color:${tone}">●</span>` : ''}</div>
   <div class="metric-value">${esc(value)}</div>
@@ -1564,6 +1565,10 @@ async function renderUsage() {
   const quotaRing = quota?.weekly_percentage == null ? '' : `<div class="quota-ring" style="--pct:${Math.max(0, Math.min(100, quota.weekly_percentage))}%;--tone:${quotaTone}"><div><b>${quota.weekly_percentage}%</b><span>周额度</span></div></div>`;
   const cloudUsage = d?.cloudUsage;
   const cloudSnapshotAge = cloudUsage?.snapshotAgeMinutes == null ? '无快照' : cloudUsage.snapshotAgeMinutes < 1 ? '快照刚更新' : cloudUsage.snapshotAgeMinutes < 60 ? `快照 ${Math.round(cloudUsage.snapshotAgeMinutes)} 分钟前` : `快照 ${(cloudUsage.snapshotAgeMinutes / 60).toFixed(1)} 小时前`;
+  const quotaBurn = cloudUsage?.quotaBurn;
+  const quotaBurnValue = quotaBurn && !quotaBurn.decreased && quotaBurn.deltaPercentage > 0 ? `+${fmtDecimal(quotaBurn.deltaPercentage)}点` : '–';
+  const quotaBurnProjection = quotaBurn?.projectedHoursToFull == null ? '' : quotaBurn.projectedHoursToFull === 0 ? ' · 线性估算已到期' : ` · 线性约 ${fmtHours(quotaBurn.projectedHoursToFull)} 到 100%`;
+  const quotaBurnSub = !quotaBurn ? '至少需要两次 quota 百分比快照' : quotaBurn.decreased ? '官方周额度计数下降/重置，未推断' : `${quotaBurn.observedHours.toFixed(1)}h 实观测 · ${fmtDecimal(quotaBurn.percentagePerHour)}点/h${quotaBurnProjection}`;
   const burnByUuid = new Map((cloudUsage?.sessions || []).map((s) => [s.uuid, s]));
   const cloudBurnLabel = (uuid) => {
     const burn = burnByUuid.get(uuid);
@@ -1636,6 +1641,7 @@ async function renderUsage() {
         <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待 Desktop HUD 同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
         ${metric('官方计费 ACU', fmt(visibleAcu), `${sortedCloud.length} 个 sidebar 可见 session · 免费/未结算可为 0`, null, null)}
         ${metric('云端增量', cloudUsage?.totalDeltaAcu ? `+${fmtDecimal(cloudUsage.totalDeltaAcu)}` : '–', cloudUsage?.samples >= 2 ? `${cloudUsage.windowHours}h 窗口 · 实观测 ${cloudUsage.observedHours.toFixed(1)}h · ${cloudSnapshotAge}${cloudUsage.snapshotStale ? '（已过期）' : ''}` : '至少需要两次 quota 快照', null, cloudUsage?.totalDeltaAcu > 0 ? 'var(--amber)' : null)}
+        ${metric('周额度消耗', quotaBurnValue, quotaBurnSub, null, quotaBurn?.projectedHoursToFull != null && quotaBurn.projectedHoursToFull < 24 ? 'var(--red)' : quotaBurn && !quotaBurn.decreased && quotaBurn.deltaPercentage > 0 ? 'var(--amber)' : null)}
         ${metric('本地完成轮次', fmt(totalTurns), `${fmt(totalInput)} in · ${fmt(totalOutput)} out · cache ${fmt(totalCache)}`, null, null)}
         ${metric('平均 TPS', avgTps ? fmt(Math.round(avgTps)) : '–', '按 output tokens 加权 · 只统计完成回合', null, null)}
       </div>

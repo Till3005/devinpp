@@ -477,6 +477,60 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
   assert.equal(stale.snapshotStale, true);
 });
 
+test('quota burn measures weekly percentage velocity without crossing resets', () => {
+  const now = Date.parse('2026-01-02T00:00:00.000Z');
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3600_000).toISOString();
+  const result = analyzeCloudUsageHistory([
+    { at: at(30), quota: { weekly_percentage: 70 }, sessions: [] },
+    { at: at(4), quota: { weekly_percentage: 80, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+    { at: at(2), quota: { weekly_percentage: 83, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: 86, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+  ], now);
+  assert.equal(result.quotaBurn?.samples, 3);
+  assert.equal(result.quotaBurn?.deltaPercentage, 6);
+  assert.equal(result.quotaBurn?.percentagePerHour, 1.5);
+  assert.equal(result.quotaBurn?.decreased, false);
+  assert.equal(result.quotaBurn?.projectedHoursToFull, 28 / 3);
+  assert.equal(result.quotaBurn?.projectedExhaustionAt, new Date(now + (28 / 3) * 3600_000).toISOString());
+  assert.equal(result.quotaBurn?.resetAt, '2026-01-09T00:00:00.000Z');
+  const entries = [
+    { at: at(4), quota: { weekly_percentage: 80, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: 86, weekly_reset_at: '2026-01-09T00:00:00.000Z' }, sessions: [] },
+  ];
+  const elapsed = analyzeCloudUsageHistory(entries, now + 3600_000);
+  assert.ok(Math.abs((elapsed.quotaBurn?.projectedHoursToFull ?? 0) - ((28 / 3) - 1)) < 1e-9);
+  const expired = analyzeCloudUsageHistory(entries, now + 10 * 3600_000);
+  assert.equal(expired.quotaBurn?.projectedHoursToFull, 0);
+  const reset = analyzeCloudUsageHistory([
+    { at: at(3), quota: { weekly_percentage: 90 }, sessions: [] },
+    { at: at(2), quota: { weekly_percentage: 20 }, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: 25 }, sessions: [] },
+  ], now);
+  assert.equal(reset.quotaBurn?.decreased, true);
+  assert.equal(reset.quotaBurn?.projectedHoursToFull, null);
+  const resetFirst = analyzeCloudUsageHistory([
+    { at: at(4), quota: { weekly_percentage: 80, weekly_reset_at: new Date(now + 2 * 3600_000).toISOString() }, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: 86, weekly_reset_at: new Date(now + 2 * 3600_000).toISOString() }, sessions: [] },
+  ], now);
+  assert.equal(resetFirst.quotaBurn?.projectedHoursToFull, null);
+  const cycleNow = Date.parse('2026-01-04T00:00:00.000Z');
+  const cycleAt = (hoursAgo: number) => new Date(cycleNow - hoursAgo * 3600_000).toISOString();
+  const reboundAcrossReset = analyzeCloudUsageHistory([
+    { at: cycleAt(3), quota: { weekly_percentage: 90, weekly_reset_at: '2026-01-03T22:00:00.000Z' }, sessions: [] },
+    { at: cycleAt(2), quota: { weekly_percentage: 91 }, sessions: [] },
+    { at: cycleAt(1.5), quota: { weekly_percentage: 94, weekly_reset_at: '2026-01-10T22:00:00.000Z' }, sessions: [] },
+    { at: cycleAt(0), quota: { weekly_percentage: 95, weekly_reset_at: '2026-01-10T22:00:00.000Z' }, sessions: [] },
+  ], cycleNow);
+  assert.equal(reboundAcrossReset.quotaBurn?.samples, 2);
+  assert.equal(reboundAcrossReset.quotaBurn?.deltaPercentage, 1);
+  assert.equal(reboundAcrossReset.quotaBurn?.decreased, false);
+  const missing = analyzeCloudUsageHistory([
+    { at: at(2), quota: {}, sessions: [] },
+    { at: at(0), quota: { weekly_percentage: null }, sessions: [] },
+  ], now);
+  assert.equal(missing.quotaBurn, null);
+});
+
 test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
   const nowSec = 1_000_000;
   const base = { id: 'cache-session', watching: true, priority: 50, model: 'swe-2-high', assessment: { status: 'idle' }, tokens: 12000, last_node_at: nowSec - 280 };
@@ -1253,12 +1307,12 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
   const now = Date.now();
-  const snapshot = (hoursAgo: number, acu: number) => JSON.stringify({
+  const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
     at: new Date(now - hoursAgo * 3600_000).toISOString(),
-    quota: { weekly_percentage: 50, daily_percentage: 10 },
+    quota: { weekly_percentage: weekly, daily_percentage: 10 },
     sessions: [{ uuid: 'cloud-one', title: 'Cloud One', acuUsedIncludingChildren: acu }],
   });
-  writeFileSync(join(ledgerDir, 'quota-history.jsonl'), `${snapshot(2, 4)}\n${snapshot(0, 7)}\n`);
+  writeFileSync(join(ledgerDir, 'quota-history.jsonl'), `${snapshot(2, 4, 50)}\n${snapshot(0, 7, 52)}\n`);
   const port = testPort();
   const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
     env: {
@@ -1301,6 +1355,8 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     assert.equal(lightBody.totalDeltaAcu, 3);
     assert.equal(lightBody.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(lightBody.snapshotStale, false);
+    assert.equal(lightBody.quotaBurn?.deltaPercentage, 2);
+    assert.equal(lightBody.quotaBurn?.percentagePerHour, 1);
     const postSnapshot = async (offsetMs: number, acu: number) => fetch(`http://127.0.0.1:${port}/api/cloud`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -1316,6 +1372,11 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const lines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
     assert.equal(lines.length, 4);
     assert.equal(JSON.parse(lines.at(-1)!).sessions[0].acuUsedIncludingChildren, 9);
+    appendFileSync(join(ledgerDir, 'quota-history.jsonl'), '{"partial"');
+    assert.equal((await postSnapshot(150_000, 10)).ok, true);
+    const repairedLines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(repairedLines.at(-2), '{"partial"');
+    assert.equal(JSON.parse(repairedLines.at(-1)!).sessions[0].acuUsedIncludingChildren, 10);
   } finally {
     child.kill();
   }
