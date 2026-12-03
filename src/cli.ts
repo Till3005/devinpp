@@ -455,7 +455,7 @@ async function main() {
       let promptSent = false;
       try {
         const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
-        const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy());
+        const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy(), { catalogBin: flag('bin') });
         const current = readQueue(queuePath).find((q) => q.id === item.id);
         if (current?.state !== 'pending') {
           console.log(`cancelled ${item.id}: no rescue prompt sent`);
@@ -566,7 +566,7 @@ async function main() {
     const compactClient = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
     try {
       const loaded = await loadSession(compactClient, sessionId, flag('cwd') ?? cwd);
-      await applyPolicy(compactClient, sessionId, loaded, loadPolicy());
+      await applyPolicy(compactClient, sessionId, loaded, loadPolicy(), { catalogBin: flag('bin') });
       const promptInput = await middleware.beforePrompt({ sessionId, text: '/compact' }, 'manual-compact');
       const completion = waitForCompaction(compactClient, sessionId);
       const res = await compactClient.prompt(sessionId, promptInput.text);
@@ -595,7 +595,7 @@ async function main() {
     const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
     try {
       const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
-      await applyPolicy(client, sessionId, loaded, loadPolicy());
+      await applyPolicy(client, sessionId, loaded, loadPolicy(), { catalogBin: flag('bin') });
       const promptInput = await middleware.beforePrompt({ sessionId, text: prompt, reason }, 'rescue');
       const res = assertPromptCompleted(await client.prompt(sessionId, promptInput.text), 'rescue');
       middleware.emitResponse(res, sessionId, 'rescue');
@@ -672,7 +672,7 @@ async function main() {
       console.log(`context-guard: auto-compact at ${(decision.ratio * 100).toFixed(1)}% context using official /compact command`);
       void (async () => {
         try {
-          await applyPolicy(client, sessionId, {}, loadPolicy());
+          await applyPolicy(client, sessionId, {}, loadPolicy(), { catalogBin: flag('bin') });
           const promptInput = await middleware.beforePrompt({ sessionId, text: '/compact' }, 'context-guard');
           const completion = waitForCompaction(client, sessionId);
           const res = await client.prompt(sessionId, promptInput.text);
@@ -747,7 +747,7 @@ async function main() {
       const sessionCwd = flag('cwd') ?? cwd;
       const session = await client.sessionNew(sessionCwd, []);
       sessionId = session.sessionId as string;
-      const model = await applyPolicy(client, sessionId, session, loadPolicy());
+      const model = await applyPolicy(client, sessionId, session, loadPolicy(), { catalogBin: flag('bin') });
       await client.setConfigOption(sessionId, 'mode', 'ask');
       const out = flag('out') ?? `.devinpp/${sessionId}.jsonl`;
       const logEvent = makeEventLogger(out, middleware, sessionId);
@@ -769,7 +769,7 @@ async function main() {
     try {
       const session = await client.sessionNew(flag('cwd') ?? cwd, []);
       const sessionId = session.sessionId as string;
-      const model = await applyPolicy(client, sessionId, session, loadPolicy());
+      const model = await applyPolicy(client, sessionId, session, loadPolicy(), { catalogBin: flag('bin') });
       console.log(`${sessionId}\tmodel=${model.model ?? 'unverified'}\tspeed=${model.speed ?? 'unverified'}`);
       console.log('created local session without prompting; use devinpp watch/rescue/queue or open it in Desktop');
     } finally {

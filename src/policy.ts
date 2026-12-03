@@ -65,14 +65,20 @@ interface ConfigWriter {
   setConfigOption(sessionId: string, configId: string, value: string): Promise<any>;
 }
 
+export interface ApplyPolicyOptions {
+  log?: (msg: string) => void;
+  catalogEntries?: ModelCatalogEntry[];
+  catalogBin?: string;
+}
+
 export async function applyPolicy(
   client: ConfigWriter,
   sessionId: string,
   session: ConfigLike,
   policy: Policy,
-  log: (msg: string) => void = console.error,
-  catalogEntries?: ModelCatalogEntry[],
+  opts: ApplyPolicyOptions = {},
 ): Promise<{ model?: string; speed?: string }> {
+  const log = opts.log ?? console.error;
   if (!policy.masterSwitch || policy.mode === 'off') return {};
   let configOptions = session.configOptions ?? [];
   const current = (id: string) => configOptions.find((o) => o.id === id)?.currentValue;
@@ -82,7 +88,7 @@ export async function applyPolicy(
     if (!verdict.allowed || verdict.reasons.length) log(`cost-guard warn: ${verdict.reasons.join('; ')}`);
     return { model: before.model, speed: before.speed };
   }
-  const entries = catalogEntries ?? readModelCatalog().entries;
+  const entries = opts.catalogEntries ?? readModelCatalog({ bin: opts.catalogBin }).entries;
   if (!entries.length) throw new Error('cost-guard enforce: official model catalog unavailable');
   const freeModels = policy.allowedModels.flatMap((allowed) => {
     const entry = findModelCatalogEntry(entries, allowed);

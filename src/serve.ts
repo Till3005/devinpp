@@ -1211,7 +1211,7 @@ export function serve() {
         try {
           const cwd = sessionWorkingDirectory(id);
           const session = await client.sessionLoad(id, cwd, []);
-          await applyPolicy(client, id, session, loadPolicy(), () => {});
+          await applyPolicy(client, id, session, loadPolicy(), { log: () => {} });
           const result = assertPromptCompleted(await client.prompt(id, text), 'steer prompt');
           appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'steer_sent', at: new Date().toISOString(), data: { text: text.slice(0, 500), stopReason: result.stopReason, outputTokens: result.usage?.outputTokens ?? null, userMessageId: result?._meta?.['cognition.ai/userMessageId'] ?? null } });
           publishSse('change', { kind: 'steer', sessionId: id });

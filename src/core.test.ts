@@ -15,6 +15,7 @@ import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
@@ -29,6 +30,8 @@ import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { riskNotificationKey } from './serve.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
+
+const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
 let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
@@ -137,8 +140,27 @@ test('official model catalog matching does not collapse punctuation-distinct ids
   assert.equal(officialModelFree(entries, 'SWE-2.1'), true);
 });
 
-test('live official model catalog parses the installed CLI output', () => {
+test('model catalog cache is keyed by the selected executable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-model-bin-'));
+  const writeBin = (name: string, uid: string) => {
+    const file = join(dir, name);
+    writeFileSync(file, `#!/usr/bin/env node
+console.log(\`SWE (swe)\n  ${uid}  ${uid} label  [1K context, Free]\n\`);
+`, { mode: 0o755 });
+    return file;
+  };
+  const first = writeBin('devin-a', 'free-a');
+  const second = writeBin('devin-b', 'free-b');
+  assert.equal(readModelCatalog({ bin: first }).entries[0]?.uid, 'free-a');
+  assert.equal(readModelCatalog({ bin: second }).entries[0]?.uid, 'free-b');
+});
+
+test('live official model catalog parses the installed CLI output', (t) => {
   const catalog = readModelCatalog();
+  if (!catalog.entries.length) {
+    t.skip(`official Devin CLI unavailable: ${catalog.error ?? 'no catalog entries'}`);
+    return;
+  }
   assert.equal(catalog.error, undefined);
   assert.equal(catalog.entries.length > 100, true);
   assert.equal(officialModelFree(catalog.entries, 'swe-2-high'), true);
@@ -230,6 +252,8 @@ test('local session state model treats alerts as observed rescue evidence and co
   assert.deepEqual(risk.risks, ['非免费模型', '上下文超过 80%']);
 });
 
+const freePolicyCatalog = [{ uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: true }];
+
 test('cost guard enforce rewrites unsafe or missing model config before prompting', async () => {
   const writes: Array<[string, string, string]> = [];
   const current: Record<string, string> = { model: 'paid-model', speed: 'fast' };
@@ -243,7 +267,7 @@ test('cost guard enforce rewrites unsafe or missing model config before promptin
   const result = await applyPolicy(client, 's1', { configOptions: [
     { id: 'model', currentValue: 'paid-model' },
     { id: 'speed', currentValue: 'fast' },
-  ] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {});
+  ] }, { ...DEFAULT_POLICY, mode: 'enforce' }, { log: () => {}, catalogBin: fakeDevinBin });
   assert.deepEqual(writes, [['s1', 'model', 'swe-2-high'], ['s1', 'speed', 'standard']]);
   assert.deepEqual(result, { model: 'swe-2-high', speed: 'standard' });
 });
@@ -252,9 +276,10 @@ test('cost guard enforce rejects allowlisted models that are no longer official 
   let writes = 0;
   const client = { async setConfigOption() { writes += 1; return { configOptions: [] }; } };
   await assert.rejects(
-    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {}, [
-      { uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: false },
-    ]),
+    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, {
+      log: () => {},
+      catalogEntries: [{ uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: false }],
+    }),
     /no allowlisted model is currently official free/,
   );
   assert.equal(writes, 0);
@@ -267,7 +292,7 @@ test('cost guard enforce fails closed when final config cannot be verified', asy
     },
   };
   await assert.rejects(
-    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, () => {}),
+    applyPolicy(client, 's1', { configOptions: [] }, { ...DEFAULT_POLICY, mode: 'enforce' }, { log: () => {}, catalogEntries: freePolicyCatalog }),
     /unable to verify free-safe model/,
   );
 });
@@ -284,7 +309,7 @@ test('cost guard warn detects but does not mutate unsafe config', async () => {
   const result = await applyPolicy(client, 's1', { configOptions: [
     { id: 'model', currentValue: 'paid-model' },
     { id: 'speed', currentValue: 'fast' },
-  ] }, { ...DEFAULT_POLICY, mode: 'warn' }, (msg) => warnings.push(msg));
+  ] }, { ...DEFAULT_POLICY, mode: 'warn' }, { log: (msg) => warnings.push(msg), catalogEntries: freePolicyCatalog });
   assert.equal(writes, 0);
   assert.equal(result.model, 'paid-model');
   assert.equal(warnings.length, 1);

@@ -41,28 +41,33 @@ export function parseModelCatalog(text: string): ModelCatalogEntry[] {
   return entries;
 }
 
-let catalogCache: ModelCatalog | null = null;
+const catalogCache = new Map<string, ModelCatalog>();
 
 export function readModelCatalog(opts: { bin?: string; maxAgeMs?: number; nowMs?: number } = {}): ModelCatalog {
   const nowMs = opts.nowMs ?? Date.now();
   const maxAgeMs = opts.maxAgeMs ?? 60 * 60 * 1000;
-  if (catalogCache && nowMs - Date.parse(catalogCache.fetchedAt) < maxAgeMs) return catalogCache;
   let source: string;
   try {
     source = opts.bin ?? devinBinary();
   } catch (error) {
-    catalogCache = { entries: [], fetchedAt: new Date(nowMs).toISOString(), source: opts.bin ?? 'devin', error: error instanceof Error ? error.message : String(error) };
-    return catalogCache;
+    source = opts.bin ?? 'devin';
+    const failure = { entries: [], fetchedAt: new Date(nowMs).toISOString(), source, error: error instanceof Error ? error.message : String(error) };
+    catalogCache.set(source, failure);
+    return failure;
   }
+  const cached = catalogCache.get(source);
+  if (cached && nowMs - Date.parse(cached.fetchedAt) < maxAgeMs) return cached;
   const res = spawnSync(source, ['models', 'list'], { encoding: 'utf8', timeout: 10_000 });
   if (res.status !== 0) {
     const error = (res.stderr || res.stdout || res.error?.message || 'devin models list failed').trim().slice(0, 300);
-    catalogCache = { entries: [], fetchedAt: new Date(nowMs).toISOString(), source, error };
-    return catalogCache;
+    const failure = { entries: [], fetchedAt: new Date(nowMs).toISOString(), source, error };
+    catalogCache.set(source, failure);
+    return failure;
   }
   const entries = parseModelCatalog(res.stdout);
-  catalogCache = { entries, fetchedAt: new Date(nowMs).toISOString(), source, ...(entries.length ? {} : { error: 'no models parsed from devin models list' }) };
-  return catalogCache;
+  const catalog = { entries, fetchedAt: new Date(nowMs).toISOString(), source, ...(entries.length ? {} : { error: 'no models parsed from devin models list' }) };
+  catalogCache.set(source, catalog);
+  return catalog;
 }
 
 function modelKey(value: unknown) {
