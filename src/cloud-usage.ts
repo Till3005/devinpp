@@ -27,9 +27,12 @@ export interface CloudUsageAttribution {
   sessions: CloudSessionBurn[];
   totalDeltaAcu: number;
   totalAcuPerHour: number;
+  snapshotAgeMinutes: number | null;
+  snapshotStale: boolean;
 }
 
 const ACU_FIELDS = ['acuUsedIncludingChildren', 'acuUsed', 'acuSinceReset'] as const;
+export const CLOUD_SNAPSHOT_STALE_MS = 35 * 60 * 1000;
 
 function finiteNumber(value: unknown) {
   if (value == null || value === '') return null;
@@ -99,6 +102,8 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
   }
   sessions.sort((a, b) => b.deltaAcu - a.deltaAcu);
   const positive = sessions.filter((session) => !session.decreased && session.deltaAcu > 0);
+  const lastAtMs = last ? Date.parse(last.entry.at ?? '') : Number.NaN;
+  const snapshotAgeMinutes = Number.isFinite(lastAtMs) ? Math.max(0, (nowMs - lastAtMs) / 60_000) : null;
   return {
     windowHours: windowMs / 3600_000,
     samples: windowEntries.length,
@@ -108,5 +113,7 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     sessions,
     totalDeltaAcu: positive.reduce((sum, session) => sum + session.deltaAcu, 0),
     totalAcuPerHour: positive.reduce((sum, session) => sum + session.acuPerHour, 0),
+    snapshotAgeMinutes,
+    snapshotStale: snapshotAgeMinutes == null || snapshotAgeMinutes * 60_000 > CLOUD_SNAPSHOT_STALE_MS,
   };
 }

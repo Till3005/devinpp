@@ -20,12 +20,12 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 
 ## What it does
 
-- **Usage attribution**: append-only local ledgers record tokens, cache reads, TTFT, TPS, completed turns, compaction rounds, exact 10-minute token-pressure windows, and billable ACU reported by official endpoints when available. Quota snapshots are compared over a 24-hour window to attribute positive ACU deltas to visible cloud sessions without inventing missing data.
+- **Usage attribution**: append-only local ledgers record tokens, cache reads, TTFT, TPS, completed turns, compaction rounds, exact 10-minute token-pressure windows, and billable ACU reported by official endpoints when available. Quota snapshots are change-aware, bounded to roughly a day, and compared over a 24-hour window to attribute positive ACU deltas to visible cloud sessions without inventing missing data.
 - **Cost policy**: daemon-issued prompts can be constrained to approved models and standard speed. Active turns can be asked to stop through the official daemon-backed `session/load` + `session/cancel` path. `enforce` applies to sessions driven through Devin++; manual Desktop changes are surfaced rather than silently blocked.
 - **Rate-limit continuity**: interrupted sessions stay in a persistent priority queue. Before sending a recovery prompt, the daemon performs one minimal probe and uses exact reset evidence when Devin reports it.
 - **Experimental cache keep-alive**: an opt-in middleware plugin can queue one visible minimal `OK` prompt for explicitly enabled watched idle free-model sessions with meaningful context near the estimated prompt-cache TTL. It is off by default and per-session because warming itself consumes rate-limit capacity.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
-- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
+- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
 - **Cloud budget visibility**: the console reconciles visible cloud sessions, organization quota, 24-hour cloud ACU deltas, and enabled automations; automation enable/disable actions require confirmation.
 - **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 

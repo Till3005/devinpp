@@ -468,6 +468,13 @@ test('cloud usage history attributes positive ACU deltas to sessions', () => {
   assert.equal(result.sessions.some((session) => session.uuid === 'single' || session.uuid === 'outside'), false);
   assert.equal(result.totalDeltaAcu, 10);
   assert.equal(result.totalAcuPerHour, 2.5);
+  assert.equal(result.snapshotAgeMinutes, 0);
+  assert.equal(result.snapshotStale, false);
+  const stale = analyzeCloudUsageHistory([
+    entry(4, [{ uuid: 'one', acuUsedIncludingChildren: 10 }]),
+    entry(0, [{ uuid: 'one', acuUsedIncludingChildren: 11 }]),
+  ], now + 36 * 60_000);
+  assert.equal(stale.snapshotStale, true);
 });
 
 test('cache keepalive only targets watched idle free-model sessions near cache expiry', () => {
@@ -1293,6 +1300,22 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     const lightBody = await light.json();
     assert.equal(lightBody.totalDeltaAcu, 3);
     assert.equal(lightBody.sessions?.[0]?.uuid, 'cloud-one');
+    assert.equal(lightBody.snapshotStale, false);
+    const postSnapshot = async (offsetMs: number, acu: number) => fetch(`http://127.0.0.1:${port}/api/cloud`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        at: new Date(now + offsetMs).toISOString(),
+        quota: { weekly_percentage: 50, daily_percentage: 10 },
+        sessions: [{ uuid: 'cloud-one', title: 'Cloud One', acuUsedIncludingChildren: acu }],
+      }),
+    });
+    assert.equal((await postSnapshot(30_000, 8)).ok, true);
+    assert.equal(readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n').length, 3);
+    assert.equal((await postSnapshot(121_000, 9)).ok, true);
+    const lines = readFileSync(join(ledgerDir, 'quota-history.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(lines.length, 4);
+    assert.equal(JSON.parse(lines.at(-1)!).sessions[0].acuUsedIncludingChildren, 9);
   } finally {
     child.kill();
   }
