@@ -917,7 +917,9 @@ export function serve() {
           for await (const chunk of req) body += chunk;
           try {
             const patch = JSON.parse(body || '{}');
-            const bookmark = addBookmark(String(patch.sessionId ?? ''), String(patch.note ?? ''), patch.messageId ? String(patch.messageId) : undefined);
+            const sessionId = validApiSessionId(patch.sessionId);
+            if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+            const bookmark = addBookmark(sessionId, String(patch.note ?? ''), patch.messageId ? String(patch.messageId) : undefined);
             return jsonFor(req, res, { ok: true, bookmark });
           } catch (e) {
             return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
@@ -931,8 +933,8 @@ export function serve() {
         }
       }
       if (url.pathname === '/api/session/export') {
-        const id = url.searchParams.get('session') ?? '';
-        if (!id) return jsonFor(req, res, { error: 'missing session' }, 400);
+        const id = validApiSessionId(url.searchParams.get('session'));
+        if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         if (req.method === 'POST') return jsonFor(req, res, { ok: true, exportPath: writeExport(id) });
         return jsonFor(req, res, exportSession(id));
       }
@@ -942,8 +944,8 @@ export function serve() {
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
-        const id = String(patch.sessionId ?? '');
-        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        const id = validApiSessionId(patch.sessionId);
+        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (patch.confirmId !== id) return jsonFor(req, res, { error: 'confirmId must exactly match sessionId' }, 400);
         const watcherPid = liveWatcherPid(id);
         const lock = liveAcpLock(id);
@@ -1008,9 +1010,9 @@ export function serve() {
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
-        const id = String(patch.sessionId ?? '');
+        const id = validApiSessionId(patch.sessionId);
         const text = String(patch.text ?? '').trim();
-        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
         if (text.length > 4000) return jsonFor(req, res, { error: 'text too long' }, 400);
         const client = await connectAuthed({});
@@ -1031,8 +1033,8 @@ export function serve() {
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
-        const id = String(patch.sessionId ?? '');
-        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        const id = validApiSessionId(patch.sessionId);
+        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const priority = setSessionPriority(id, patch.priority);
         const queuePath = join(ledgerDir, 'queue.json');
         const items = readQueue(queuePath);
@@ -1054,9 +1056,10 @@ export function serve() {
           let body = '';
           for await (const chunk of req) body += chunk;
           const patch = JSON.parse(body || '{}');
-          if (!patch.sessionId) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
-          const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(String(patch.sessionId));
-          const item = addQueueItem(queuePath, String(patch.sessionId), String(patch.text || recoveryPrompt('interrupted or stalled turn')), patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
+          const sessionId = validApiSessionId(patch.sessionId);
+          if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+          const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(sessionId);
+          const item = addQueueItem(queuePath, sessionId, String(patch.text || recoveryPrompt('interrupted or stalled turn')), patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
           publishSse('change', { kind: 'queue' });
           return jsonFor(req, res, { ok: true, item });
         }
@@ -1069,7 +1072,11 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const selector: { id?: string; sessionId?: string; all?: boolean } = {};
         if (typeof patch.id === 'string' && patch.id.trim()) selector.id = patch.id.trim();
-        if (typeof patch.sessionId === 'string' && patch.sessionId.trim()) selector.sessionId = patch.sessionId.trim();
+        if (typeof patch.sessionId === 'string' && patch.sessionId.trim()) {
+          const sessionId = validApiSessionId(patch.sessionId);
+          if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+          selector.sessionId = sessionId;
+        }
         if (patch.all === true) selector.all = true;
         if (Object.keys(selector).length !== 1) return jsonFor(req, res, { error: 'provide exactly one of id, sessionId, or all=true' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
@@ -1082,8 +1089,8 @@ export function serve() {
         let body = '';
         for await (const chunk of req) body += chunk;
         const patch = JSON.parse(body || '{}');
-        const id = String(patch.sessionId ?? '');
-        if (!id) return jsonFor(req, res, { error: 'missing sessionId' }, 400);
+        const id = validApiSessionId(patch.sessionId);
+        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         try {
           const started = startQueueDispatch(id, queuePath, true);
@@ -1151,14 +1158,16 @@ export function serve() {
       }
 
       if (url.pathname === '/api/events') {
-        const id = url.searchParams.get('session') ?? '';
+        const rawId = url.searchParams.get('session') ?? '';
+        const id = rawId ? validApiSessionId(rawId) : '';
+        if (rawId && !id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         const path = join(ledgerDir, `${id}.jsonl`);
         if (!existsSync(path)) return jsonFor(req, res, { events: [] });
         return jsonFor(req, res, { events: readEvents(path).slice(-40) });
       }
       if (url.pathname === '/api/watch' && req.method === 'POST') {
-        const id = url.searchParams.get('session') ?? '';
-        if (!id) return jsonFor(req, res, { error: 'missing session' }, 400);
+        const id = validApiSessionId(url.searchParams.get('session'));
+        if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         if (liveWatcherPid(id) !== null) return jsonFor(req, res, { ok: true, already: true });
         const started = spawnWatcher(id, url.searchParams.get('force') === '1');
         const child = started.child!;
@@ -1177,7 +1186,8 @@ export function serve() {
         return jsonFor(req, res, { ok: true, pending: true });
       }
       if (url.pathname === '/api/unwatch' && req.method === 'POST') {
-        const id = url.searchParams.get('session') ?? '';
+        const id = validApiSessionId(url.searchParams.get('session'));
+        if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         const child = watchers.get(id);
         child?.kill();
         const pid = liveWatcherPid(id);
