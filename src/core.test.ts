@@ -1289,6 +1289,10 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
+    const light = await fetch(`http://127.0.0.1:${port}/api/cloud-usage`);
+    const lightBody = await light.json();
+    assert.equal(lightBody.totalDeltaAcu, 3);
+    assert.equal(lightBody.sessions?.[0]?.uuid, 'cloud-one');
   } finally {
     child.kill();
   }

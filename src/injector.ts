@@ -318,6 +318,31 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   for (const item of (((mwCache.data || {}).uiStatusItems) || [])) mwItems.push(item);
 
+  // ---- cloud burn attribution ---------------------------------------------
+  const burnCache = window.__devinppCloudBurn = window.__devinppCloudBurn || { at: 0, triedAt: 0, data: null, busy: false };
+  if (!Number.isFinite(burnCache.triedAt)) burnCache.triedAt = 0;
+  if (!burnCache.busy && (!burnCache.at || now - burnCache.at > 300000) && now - burnCache.triedAt > 30000) {
+    burnCache.busy = true;
+    burnCache.triedAt = now;
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud-usage', localReadInit())
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { burnCache.data = d; burnCache.at = now; } })
+      .catch(() => {})
+      .finally(() => { burnCache.busy = false; });
+  }
+  const cloudBurn = burnCache.data || null;
+  const burnByUuid = {};
+  for (const burn of ((cloudBurn && cloudBurn.sessions) || [])) burnByUuid[burn.uuid] = burn;
+  function fmtBurnAcu(n) {
+    return Number(n).toFixed(2).replace(/\.00$/, '');
+  }
+  function burnTitle(uuid) {
+    const burn = burnByUuid[uuid];
+    if (!burn) return '';
+    if (burn.decreased) return '24h增量: 官方计数重置/修正，未推断';
+    return '24h增量: +' + fmtBurnAcu(burn.deltaAcu) + ' ACU / 实观测 ' + burn.observedHours.toFixed(1) + 'h';
+  }
+
   // ---- mount --------------------------------------------------------------
   function findMount() {
     const aside = [...document.querySelectorAll('aside')].find((e) => (e.className || '').toString().includes('group/sidebar'));
@@ -495,6 +520,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       q.style.marginLeft = 'auto';
       strip.appendChild(q);
     }
+    if (cloudBurn && cloudBurn.totalDeltaAcu > 0) {
+      strip.appendChild(stripChip('24h +' + fmtBurnAcu(cloudBurn.totalDeltaAcu), '#d9a13c', '可见 cloud session 官方 ACU 增量\\n实观测 ' + cloudBurn.observedHours.toFixed(1) + 'h · 未覆盖隐藏/未曝光 session'));
+    }
     const probe = (state && state.probe) || null;
     if (probe && probe.state) {
       const probeStale = probe.freshness === 'stale';
@@ -597,6 +625,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       } else {
         billingBits.push('ACU: 读取中或未拉取');
       }
+      const burnLine = burnTitle(r.uuid);
+      if (burnLine) billingBits.push(burnLine);
       rowEl.title = p.title + '\\n' + (p.status ? '侧栏状态: ' + p.status + '\\n' : '') + billingBits.join('\\n') + '\\nuuid: ' + r.uuid + '\\n数据源: app.devin.ai 计费 API（渲染进程内实测认证）';
       rowEl.onmouseenter = () => { rowEl.style.background = 'rgba(255,255,255,0.03)'; };
       rowEl.onmouseleave = () => { rowEl.style.background = ''; };

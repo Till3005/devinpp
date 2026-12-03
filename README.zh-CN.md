@@ -23,7 +23,7 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 - **限流续跑**：中断 session 进入持久优先级队列；发送恢复 prompt 前先做最小 probe，并优先使用 Devin 报告的确切 reset 时间。
 - **实验性缓存保温**：opt-in middleware 插件可在估算 prompt cache 过期前，为显式开启、上下文有实际规模的 watched 空闲免费模型 session 排队一条可见的最小 `OK` prompt。默认关闭且按 session 开启，因为保温本身也占用速率份额。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
-- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、probe、队列、续跑状态，并可取消尚未发送的续跑。
+- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、24 小时云端 ACU 增量、probe、队列、续跑状态，并可取消尚未发送的续跑。
 - **云端预算可见性**：控制台对账可见 cloud session、组织额度、24 小时云端 ACU 增量和启用的 automations；启停操作需要确认。
 - **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成、高 token 速度和重要成本风险。
 

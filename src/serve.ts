@@ -787,6 +787,7 @@ export function serve() {
       }
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
+      if (url.pathname === '/api/cloud-usage') return jsonFor(req, res, analyzeCloudUsageHistory(readQuotaHistory()));
       if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());
       if (url.pathname === '/api/cloud') {
         if (req.method === 'POST') {
