@@ -782,9 +782,9 @@ function usageReport() {
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
   for (const id of ids) {
     const path = join(ledgerDir, `${id}.jsonl`);
-    const events = existsSync(path) ? readEvents(path) : [];
+    const computed = existsSync(path) ? computedLedgerSummary(path) : { usage: aggregateUsageEvents([]) };
     const internal = probeIds.has(id);
-    sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(aggregateUsageEvents(events), passiveMetrics.get(id)) });
+    sessions.push({ id, internal, kind: internal ? 'probe' : 'session', ...mergePassiveMetrics(structuredClone(computed.usage), passiveMetrics.get(id)) });
   }
   const quotaHistory = readQuotaHistory();
   return { sessions, days: mergeDailyUsage(sessions.filter((s) => !s.internal)), quotaHistory, cloudUsage: analyzeCloudUsageHistory(quotaHistory), generatedAt: new Date().toISOString() };
