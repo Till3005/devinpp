@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
-import { replayTranscript } from './ledger.ts';
+import { readEvents, replayTranscript } from './ledger.ts';
 import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
@@ -11,7 +11,7 @@ import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages, readRecentBurnMetrics } from './passive-metrics.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -376,6 +376,28 @@ test('official rate-limit reset prefers exact UTC time over inaccurate relative 
   const now = Date.parse('2026-12-02T20:56:26.444Z');
   const text = '-32010: Reached free model rate limit. Please switch to a different model. Your limit will reset in 3 minutes (at 21:01 UTC).';
   assert.equal(parseResetAtFromText(text, now), '2026-12-02T21:01:00.000Z');
+});
+
+test('ledger reads reuse complete lines and append incrementally without losing unicode or final lines', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ledger-cache-'));
+  const path = join(dir, 'events.jsonl');
+  const first = { type: 'notification', at: '2026-01-01T00:00:00.000Z', method: 'one', data: { text: '第一行' } };
+  writeFileSync(path, JSON.stringify(first) + '\n');
+  assert.equal(readEvents(path).length, 1);
+  assert.equal(readEvents(path)[0]?.data.text, '第一行');
+  const second = { type: 'notification', at: '2026-01-01T00:00:01.000Z', method: 'two', data: { text: '第二行 unicode' } };
+  const bytes = Buffer.from(JSON.stringify(second) + '\n', 'utf8');
+  const split = bytes.findIndex((byte) => byte > 127);
+  appendFileSync(path, bytes.subarray(0, split));
+  assert.equal(readEvents(path).length, 1);
+  appendFileSync(path, bytes.subarray(split));
+  const events = readEvents(path);
+  assert.equal(events.length, 2);
+  assert.equal(events[1]?.data.text, '第二行 unicode');
+  writeFileSync(path, JSON.stringify(first));
+  const rewritten = readEvents(path);
+  assert.equal(rewritten.length, 1);
+  assert.equal(rewritten[0]?.method, 'one');
 });
 
 test('desktop rate-limit notification parser extracts relative and exact reset times', () => {
