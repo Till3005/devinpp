@@ -40,12 +40,11 @@ export interface BurnAssessment {
   reasons: string[];
 }
 
-export function assessBurnPressure(window: BurnWindowLike | null | undefined, model: string | null | undefined, activeSession: boolean): BurnAssessment {
+export function assessBurnPressure(window: BurnWindowLike | null | undefined, activeSession: boolean): BurnAssessment {
   if (!window || !window.turns || !window.active || !activeSession) return { level: 'none', label: '平稳', reasons: [] };
   const reasons: string[] = [];
   const total = window.totalTokens;
   const output = window.outputTokens;
-  if (model && !/swe-2/i.test(model) && output > 0) reasons.push(`非免费模型最近 10 分钟仍产出 ${output} tokens`);
   if (total >= 250000 || output >= 10000) {
     reasons.unshift(`最近 10 分钟 token 压力 ${total}（output ${output}）达到严重线`);
     return { level: 'critical', label: '高压燃烧', reasons };
