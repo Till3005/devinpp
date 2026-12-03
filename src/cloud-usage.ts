@@ -1,5 +1,6 @@
 export interface CloudUsageHistoryEntry {
   at?: string;
+  orgId?: unknown;
   quota?: unknown;
   sessions?: unknown;
 }
@@ -63,7 +64,14 @@ export function analyzeCloudUsageHistory(entries: CloudUsageHistoryEntry[], nowM
     .filter((item) => Number.isFinite(item.atMs) && item.atMs <= nowMs + 60_000)
     .sort((a, b) => a.atMs - b.atMs);
   const windowStart = nowMs - windowMs;
-  const windowEntries = timed.filter((item) => item.atMs >= windowStart);
+  const latestOrgId = [...timed].reverse().map(({ entry }) => typeof entry.orgId === 'string' && entry.orgId ? entry.orgId : null).find(Boolean);
+  const scoped = latestOrgId
+    ? timed.filter(({ entry }) => {
+      const orgId = typeof entry.orgId === 'string' && entry.orgId ? entry.orgId : null;
+      return !orgId || orgId === latestOrgId;
+    })
+    : timed;
+  const windowEntries = scoped.filter((item) => item.atMs >= windowStart);
   const first = windowEntries[0];
   const last = windowEntries.at(-1);
   const observedHours = first && last ? Math.max(0, (last.atMs - first.atMs) / 3600_000) : 0;

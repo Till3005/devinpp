@@ -106,13 +106,13 @@ export function buildProofs(input: {
     boundary: 'pass 要求 CDP Runtime.evaluate 返回 HUD sentinel；仅端口可达不算注入成功。',
   });
 
-  const cloudAgeMs = Date.parse(input.cloud?.at ?? '');
+  const cloudAgeMs = Date.parse(input.cloud?.quotaAt ?? input.cloud?.at ?? '');
   const cloudFresh = Number.isFinite(cloudAgeMs) && Date.now() - cloudAgeMs < 15 * 60_000;
   items.push({
     id: 'cloud-visibility',
     title: '云端 quota/session 可见性',
     status: cloudFresh && input.cloud?.quota ? 'pass' : input.cloud?.quota ? 'warn' : 'unknown',
-    evidence: input.cloud?.at ? `quota=${input.cloud?.quota?.weekly_percentage ?? '?'}% · ${fmtAge(input.cloud.at)} · 可见 session ${input.cloud?.sessions?.length ?? 0}` : '尚未收到 Desktop HUD 云端回传',
+    evidence: input.cloud?.at ? `quota=${input.cloud?.quota?.weekly_percentage ?? '?'}% · ${fmtAge(input.cloud.at)} · ${input.cloud?.source === 'official-api' ? 'daemon 官方 API' : 'Desktop 回传'} · 可见 session ${input.cloud?.sessions?.length ?? 0}` : '尚未收到官方云端快照',
     boundary: '只覆盖 sidebar/官方 API 可见对象；隐藏或过期 session 不能伪造归因。',
   });
 
