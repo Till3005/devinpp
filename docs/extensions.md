@@ -56,7 +56,7 @@ Current API version: `1` (`context.apiVersion`).
 There is no sandbox yet. Treat middleware as trusted local code. Do not install middleware you would not run as a shell script. The API is intentionally narrow:
 
 - Middleware can observe events and responses.
-- Middleware can run controlled `onTick` background hooks inside the daemon; arbitrary unmanaged processes are still outside the API.
+- Middleware can run controlled `onTick` background hooks inside the daemon. Ticks run per module with a timeout, failures are isolated and exposed in `/api/middleware`/Settings, and a still-running module is skipped rather than re-entered; arbitrary unmanaged processes are still outside the API.
 - Middleware can rewrite or block daemon-issued prompts before they are sent.
 - Middleware can block guarded actions such as session deletion.
 - Middleware cannot access Devin renderer internals directly.
