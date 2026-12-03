@@ -20,6 +20,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Rescue queue | A rate-limited unsent retry becomes cancellable again. | regression |
 | Rescue queue | Future higher-priority items never starve currently due lower-priority work; dispatch selection chooses only among due pending items. | regression + property |
 | Rescue queue | A slow probe must not bind dispatch to a stale candidate; after the probe finishes, the daemon reselects the current highest-priority due item and never sends a cancelled/stale item merely because it started the probe first. | integration regression |
+| Rescue queue | Manual and automatic dispatches are globally serialized; starting a different rescue while one is already running is a conflict, not an overlapping prompt spend. | integration regression |
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
 | Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. Any pending or recent keepalive suppresses another regardless of queue ordering. | regression + property |
 | Cloud billing | Missing counters are unknown, never zero; counter decreases exclude a session from positive burn totals. | regression |
