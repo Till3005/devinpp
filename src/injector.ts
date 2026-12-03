@@ -532,10 +532,6 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const primeRescue = rescueInfo(prime.id);
       if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
       if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
-      if (topUsage) {
-        const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
-        strip.appendChild(stripChip('本地 ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false ? '#d9a13c' : null, usageChipTitle()));
-      }
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
       const port = state && state.port || 3426;
       if (!prime.watching) {
@@ -565,6 +561,10 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       strip.appendChild(stripAction('详情', '打开 Devin++ 控制台查看 session 明细和用量归因', () => {
         window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(prime.id), '_blank');
       }));
+      if (topUsage) {
+        const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
+        strip.appendChild(stripChip('本地 ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false ? '#d9a13c' : null, usageChipTitle()));
+      }
     } else {
       const empty = document.createElement('span');
       empty.textContent = '本地无 session';
