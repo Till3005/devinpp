@@ -822,9 +822,32 @@ function usageReport() {
     });
   }
   const quotaHistory = readQuotaHistory();
+  const modelUsageMap = new Map<string, any>();
+  for (const session of sessions.filter((s) => !s.internal)) {
+    const key = session.modelCatalog?.uid ?? session.model ?? session.configuredModel ?? 'unknown';
+    const row = modelUsageMap.get(key) ?? {
+      model: key,
+      label: session.modelCatalog?.label ?? (key === 'unknown' ? '未知模型' : key),
+      free: session.modelCatalog?.free ?? null,
+      contextTokens: session.modelCatalog?.contextTokens ?? null,
+      sessions: 0,
+      turns: 0,
+      input: 0,
+      output: 0,
+      cache: 0,
+    };
+    row.sessions += 1;
+    row.turns += Number(session.turns ?? 0);
+    row.input += Number(session.input ?? 0);
+    row.output += Number(session.output ?? 0);
+    row.cache += Number(session.cache ?? 0);
+    modelUsageMap.set(key, row);
+  }
+  const modelUsage = [...modelUsageMap.values()].sort((a, b) => (b.input + b.cache) - (a.input + a.cache));
   return {
     sessions,
     days: mergeDailyUsage(sessions.filter((s) => !s.internal)),
+    modelUsage,
     quotaHistory,
     cloudUsage: analyzeCloudUsageHistory(quotaHistory),
     modelCatalog: { fetchedAt: catalog.fetchedAt, entries: catalog.entries.length, freeModels: catalog.entries.filter((entry) => entry.free).length, error: catalog.error ?? null },

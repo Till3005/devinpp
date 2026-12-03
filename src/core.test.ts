@@ -1742,6 +1742,7 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-cloud-usage-api-'));
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
+  writeFileSync(join(ledgerDir, 'spike-copy.jsonl'), replayTranscript('fixtures/spike-session.jsonl').map((event) => JSON.stringify(event)).join('\n') + '\n');
   const now = Date.now();
   const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
     at: new Date(now - hoursAgo * 3600_000).toISOString(),
@@ -1783,6 +1784,9 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    assert.equal(body?.modelUsage?.[0]?.model, 'swe-2-high', output);
+    assert.equal(body?.modelUsage?.[0]?.free, true, output);
+    assert.equal(body?.modelUsage?.[0]?.input > 0, true, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
