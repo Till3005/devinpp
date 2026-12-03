@@ -711,6 +711,7 @@ test('core reset parser covers the same notification formats as Desktop ingestio
   assert.equal(Date.parse(parseResetAtFromText('免费模型限流，3分钟后重置', now)!) - now, 3 * 60_000);
   assert.ok(Date.parse(parseResetAtFromText('Rate limit resets at 4:35 PM', now)!) > now);
   assert.equal(parseResetAtFromText('Reached free model rate limit. Retry at 9:01 PM UTC.', now), '2026-12-02T21:01:00.000Z');
+  assert.equal(parseResetAtFromText('Reached free model rate limit. Retry until 9:01 PM UTC.', now), '2026-12-02T21:01:00.000Z');
 });
 
 test('core and Desktop reset parsers agree on generated supported notifications', () => {
@@ -724,6 +725,7 @@ test('core and Desktop reset parsers agree on generated supported notifications'
       `免费模型限流，${amount}分钟后重置`,
       `免费模型限流，还有${amount}秒`,
       `Reached free model rate limit. Your limit will reset in ${amount} minutes (at 9:01 PM UTC).`,
+      `Reached free model rate limit. Your limit will reset in ${amount} minutes (until 9:01 PM UTC).`,
     ];
     for (const text of cases) {
       const core = parseResetAtFromText(text, now);

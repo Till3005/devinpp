@@ -9,7 +9,7 @@ function parseRateLimitNotificationText(text, nowMs) {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   if (!/(rate\s*limit|cooldown|429|限流|速率限制|频率限制)/i.test(normalized)) return null;
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const utcExact = normalized.match(/\bat\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?\s*UTC\b/i);
+  const utcExact = normalized.match(/\b(?:at|until)\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?\s*UTC\b/i);
   if (utcExact) {
     let hour = Number(utcExact[1]);
     const minute = Number(utcExact[2]);

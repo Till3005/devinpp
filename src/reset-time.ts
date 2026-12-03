@@ -1,6 +1,6 @@
 export function parseResetAtFromText(text: string, nowMs = Date.now()): string | undefined {
   const normalized = String(text ?? '').replace(/\s+/g, ' ');
-  const utc = normalized.match(/\bat\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?\s*UTC\b/i);
+  const utc = normalized.match(/\b(?:at|until)\s+(\d{1,2}):(\d{2})(?:\s*(am|pm))?\s*UTC\b/i);
   if (utc) {
     let hour = Number(utc[1]);
     const minute = Number(utc[2]);
