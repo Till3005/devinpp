@@ -30,6 +30,7 @@ export interface PassiveMetrics {
   avgTps: number | null;
   latestTps: number | null;
   modelUsage: PassiveModelUsage[];
+  modelUsage24h: PassiveModelUsage[];
   recent10m: BurnWindowMetrics;
 }
 
@@ -127,15 +128,21 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
   const windowOutput = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.output_tokens) ?? 0), 0);
   const windowCache = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_read_tokens) ?? 0), 0);
   const windowCacheCreation = windowRows.reduce((n, m) => n + (numberOrNull(m.metrics?.cache_creation_tokens) ?? 0), 0);
-  const modelUsageMap = new Map<string, PassiveModelUsage>();
-  for (const message of operationalAssistants) {
+  const addModelUsage = (map: Map<string, PassiveModelUsage>, message: ParsedMessage) => {
     const key = message.generationModel ?? 'unknown';
-    const row = modelUsageMap.get(key) ?? { model: key, assistantTurns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+    const row = map.get(key) ?? { model: key, assistantTurns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     row.assistantTurns += 1;
     row.inputTokens += numberOrNull(message.metrics?.input_tokens) ?? 0;
     row.outputTokens += numberOrNull(message.metrics?.output_tokens) ?? 0;
     row.cacheReadTokens += numberOrNull(message.metrics?.cache_read_tokens) ?? 0;
-    modelUsageMap.set(key, row);
+    map.set(key, row);
+  };
+  const modelUsageMap = new Map<string, PassiveModelUsage>();
+  const modelUsage24hMap = new Map<string, PassiveModelUsage>();
+  const cutoff24h = nowSec - 86400;
+  for (const message of operationalAssistants) {
+    addModelUsage(modelUsageMap, message);
+    if (message.createdAt >= cutoff24h) addModelUsage(modelUsage24hMap, message);
   }
   const firstAt = windowRows.length ? Math.min(...windowRows.map((m) => m.createdAt)) : null;
   const latestAt = windowRows.length ? Math.max(...windowRows.map((m) => m.createdAt)) : null;
@@ -156,6 +163,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
     avgTps: weightedSeconds > 0 ? timedOutput / weightedSeconds : null,
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
     modelUsage: [...modelUsageMap.values()],
+    modelUsage24h: [...modelUsage24hMap.values()],
     recent10m: {
       windowSec,
       turns: windowRows.length,

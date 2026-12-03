@@ -231,7 +231,8 @@ test('cloud sidebar extraction prefers structured accessible status over duplica
 test('desktop hud exposes local model usage without weakening read boundaries', () => {
   assert.match(HUD_PAYLOAD, /api\/usage/);
   assert.match(HUD_PAYLOAD, /__devinppLocalUsage/);
-  assert.match(HUD_PAYLOAD, /本地模型调用级观测 token/);
+  assert.match(HUD_PAYLOAD, /24h本地模型调用级观测 token/);
+  assert.match(HUD_PAYLOAD, /24h本地无模型调用/);
   assert.match(HUD_PAYLOAD, /localReadInit\(\)/);
   assert.ok(HUD_PAYLOAD.includes('调用\\ninput'));
   assert.ok(HUD_PAYLOAD.indexOf("stripAction('停止本轮'") < HUD_PAYLOAD.indexOf('if (topUsage) {'));
@@ -601,6 +602,28 @@ test('passive sqlite projection preserves compaction metrics and skips malformed
     { model: 'swe-2-high-lightning', assistantTurns: 1, inputTokens: 180100, outputTokens: 30, cacheReadTokens: 0 },
     { model: 'swe-2-high', assistantTurns: 1, inputTokens: 60000, outputTokens: 20, cacheReadTokens: 0 },
   ]);
+});
+
+test('passive model usage separates the trailing 24h window', () => {
+  const nowSec = 1_800_000_000;
+  const row = (nodeId: number, createdAt: number, generationModel: string, inputTokens: number) => ({
+    session_id: 's',
+    node_id: nodeId,
+    created_at: createdAt,
+    valid: 1,
+    message_id: `m-${nodeId}`,
+    role: 'assistant',
+    generation_model: generationModel,
+    metrics: JSON.stringify({ input_tokens: inputTokens, output_tokens: 2, cache_read_tokens: 3 }),
+  });
+  const metrics = analyzePassiveMessages([
+    row(1, nowSec - 100, 'new-model', 100),
+    row(2, nowSec - 90000, 'old-model', 1000),
+  ], nowSec);
+  assert.deepEqual(metrics.modelUsage24h, [
+    { model: 'new-model', assistantTurns: 1, inputTokens: 100, outputTokens: 2, cacheReadTokens: 3 },
+  ]);
+  assert.equal(metrics.modelUsage.length, 2);
 });
 
 test('recent burn metrics query only the visible recent window', () => {
@@ -1781,14 +1804,14 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
   passiveDb.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(
     'passive-only',
     1,
-    1,
+    Math.floor(Date.now() / 1000),
     JSON.stringify({ message_id: 'passive-one', role: 'assistant', metadata: { finish_reason: 'stop', generation_model: 'swe-2-high-lightning', metrics: { input_tokens: 123, output_tokens: 4, cache_read_tokens: 5 } } }),
     '{}',
   );
   passiveDb.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run(
     'spike-copy',
     2,
-    2,
+    Math.floor(Date.now() / 1000),
     JSON.stringify({ message_id: 'legacy-without-model', role: 'assistant', metadata: { finish_reason: 'stop', metrics: { input_tokens: 999999, output_tokens: 999, cache_read_tokens: 999 } } }),
     '{}',
   );
@@ -1842,6 +1865,9 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
     assert.equal(passiveModel?.free, false, output);
     assert.equal(passiveModel?.input, 123, output);
     assert.equal(passiveModel?.cache, 5, output);
+    const passive24h = body?.modelUsage24h?.find((row: any) => row.model === 'swe-2-high-lightning');
+    assert.equal(passive24h?.input, 123, output);
+    assert.equal(body?.modelUsage24h?.some((row: any) => row.model === 'unknown'), false, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
