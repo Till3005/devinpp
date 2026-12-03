@@ -21,6 +21,8 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Probe evidence | Empty, cancelled, incomplete, or stale probe output is never availability evidence. | regression |
 | Cache keepalive | Warming requires explicit per-session opt-in, watched idle state, a free model, meaningful context, and low queue priority. Any pending or recent keepalive suppresses another regardless of queue ordering. | regression + property |
 | Cloud billing | Missing counters are unknown, never zero; counter decreases exclude a session from positive burn totals. | regression |
+| Model usage attribution | Usage is grouped only by exact model/catalog identity; unknown or uncatalogued models stay unknown and are never treated as free or zero-cost. | integration regression |
+| Passive attribution overlap | Passive assistant-message metrics are not proof of the model for a stopped request and may overlap ledger turns. Sessions with ledger turns therefore contribute only ledger-attributed model rows; passive-only remainder stays explicitly unattributed. | regression |
 | Browser boundary | Cross-origin browser pages cannot read or mutate the loopback daemon without an allowed origin or token. | regression |
 | Middleware ticks | A slow or throwing middleware tick cannot block or re-enter the daemon scheduler. | regression |
 | Session interruption | Cross-process cancel must load the target session through the official daemon before `session/cancel`. | regression |

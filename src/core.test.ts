@@ -7,7 +7,7 @@ import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
-import { aggregateUsageEvents, mergeDailyUsage } from './usage.ts';
+import { aggregateUsageEvents, aggregateUsageEventsByModel, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
@@ -404,6 +404,24 @@ test('usage aggregation sums only unique observed stopped turns', () => {
   assert.equal(usage.avgTps, 10);
   assert.equal(usage.days['2026-12-01'].turns, 1);
   assert.deepEqual(usage.cost, { acu: 0, credit: 0 });
+});
+
+test('usage attribution separates turns across model switches', () => {
+  const stop = (requestId: string, modelLabel: string, inputTokens: number) => ({
+    type: 'agent_stopped' as const,
+    at: '2026-12-01T01:00:00Z',
+    sessionId: 's',
+    method: '_cognition.ai/agent_stopped',
+    data: { cause: 'complete', stats: { requestId, inputTokens, outputTokens: 10, modelLabel, responseDimensions: [{ uid: 'cached_input_tokens', kind: { value: 5 } }] } },
+  });
+  const rows = aggregateUsageEventsByModel([
+    stop('paid-turn', 'Paid Model', 100),
+    stop('free-turn', 'SWE-2 High', 40),
+  ]);
+  assert.deepEqual(rows, [
+    { model: 'Paid Model', turns: 1, input: 100, output: 10, cache: 5 },
+    { model: 'SWE-2 High', turns: 1, input: 40, output: 10, cache: 5 },
+  ]);
 });
 
 test('usage aggregation uses cumulative response dimensions for token totals without inflating tps', () => {
@@ -1742,6 +1760,7 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-cloud-usage-api-'));
   const ledgerDir = join(dir, 'ledger');
   mkdirSync(ledgerDir, { recursive: true });
+  writeFileSync(join(ledgerDir, 'spike-copy.jsonl'), replayTranscript('fixtures/spike-session.jsonl').map((event) => JSON.stringify(event)).join('\n') + '\n');
   const now = Date.now();
   const snapshot = (hoursAgo: number, acu: number, weekly = 50) => JSON.stringify({
     at: new Date(now - hoursAgo * 3600_000).toISOString(),
@@ -1783,6 +1802,9 @@ test('usage endpoint exposes cloud ACU burn attribution from quota history', { t
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    assert.equal(body?.modelUsage?.[0]?.model, 'swe-2-high', output);
+    assert.equal(body?.modelUsage?.[0]?.free, true, output);
+    assert.equal(body?.modelUsage?.[0]?.input > 0, true, output);
     assert.equal(body?.cloudUsage?.totalDeltaAcu, 3, output);
     assert.equal(body?.cloudUsage?.sessions?.[0]?.uuid, 'cloud-one');
     assert.equal(body?.cloudUsage?.sessions?.[0]?.acuPerHour, 1.5);
