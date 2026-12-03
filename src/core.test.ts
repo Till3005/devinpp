@@ -22,7 +22,7 @@ import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, nextDisp
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
-import { probeBackoffAt, probeFreshness, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
+import { probeBackoffAt, probeFreshness, recordDesktopRateLimit, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { findModelCatalogEntry, officialModelFree, parseModelCatalog, readModelCatalog } from './model-catalog.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
@@ -1443,6 +1443,27 @@ test('probe rotates its internal session after twenty probes to bound context gr
     if (prior == null) delete process.env.DEVINPP_FAKE_NEW_SESSION_ID;
     else process.env.DEVINPP_FAKE_NEW_SESSION_ID = prior;
   }
+});
+
+test('desktop notification evidence does not postpone the same cooldown repeatedly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-desktop-notice-'));
+  const text = 'Reached free model rate limit. Try again in 90 seconds.';
+  const firstAt = new Date(Date.now() + 90_000).toISOString();
+  const first = recordDesktopRateLimit(dir, { resetAt: firstAt, evidence: text });
+  const secondAt = new Date(Date.now() + 95_000).toISOString();
+  const second = recordDesktopRateLimit(dir, { resetAt: secondAt, evidence: text });
+  assert.equal(second.resetAt, first.resetAt);
+  assert.equal(Date.parse(second.resetAt!), Date.parse(firstAt));
+});
+
+test('stale desktop notification evidence cannot overwrite a fresh available probe', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-desktop-stale-notice-'));
+  const text = 'Reached free model rate limit. Try again in 90 seconds.';
+  recordDesktopRateLimit(dir, { resetAt: new Date(Date.now() + 90_000).toISOString(), evidence: text });
+  writeProbeState(dir, { state: 'available', at: new Date().toISOString(), proof: 'fresh probe' });
+  const repeated = recordDesktopRateLimit(dir, { resetAt: new Date(Date.now() + 95_000).toISOString(), evidence: text });
+  assert.equal(repeated.state, 'available');
+  assert.equal(repeated.proof, 'fresh probe');
 });
 
 test('concurrent CLI probes share a cross-process lock instead of burning duplicate prompts', { timeout: 10_000 }, async () => {

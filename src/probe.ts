@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { assertPromptCompleted, connectAuthed, withTimeout } from './actions.ts';
@@ -79,21 +80,53 @@ function cooldownEvidence(payload: unknown) {
   return { resetSeconds: Number(alerts[0].evidence?.resetSeconds) || undefined };
 }
 
+function desktopNoticePath(ledgerDir: string) { return join(ledgerDir, 'desktop-rate-limit-notices.json'); }
+function readDesktopNotices(ledgerDir: string): Record<string, { at?: string; resetAt?: string; evidence?: string }> {
+  try { return JSON.parse(readFileSync(desktopNoticePath(ledgerDir), 'utf8')); } catch { return {}; }
+}
+function writeDesktopNotices(ledgerDir: string, notices: Record<string, { at?: string; resetAt?: string; evidence?: string }>) {
+  const path = desktopNoticePath(ledgerDir);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(notices, null, 2));
+  renameSync(tmp, path);
+}
+
 export function recordDesktopRateLimit(ledgerDir: string, opts: { resetAt: string; evidence?: string }) {
   const prior = readProbeState(ledgerDir);
   const resetMs = Date.parse(opts.resetAt);
   if (!Number.isFinite(resetMs)) throw new Error('resetAt is invalid');
+  const nowMs = Date.now();
+  const evidence = opts.evidence?.slice(0, 500);
+  let noticeKey: string | null = null;
+  let notices: Record<string, { at?: string; resetAt?: string; evidence?: string }> = {};
+  if (evidence) {
+    notices = readDesktopNotices(ledgerDir);
+    noticeKey = createHash('sha256').update(evidence).digest('hex');
+    const seenAtMs = Date.parse(notices[noticeKey]?.at ?? '');
+    if (Number.isFinite(seenAtMs) && nowMs - seenAtMs < 24 * 3_600_000) return prior;
+  }
+  const at = new Date(nowMs).toISOString();
   const state: ProbeState = {
     ...prior,
     source: 'desktop-notification',
-    at: new Date().toISOString(),
+    at,
     state: 'limited',
     resetAt: new Date(resetMs).toISOString(),
     proof: undefined,
-    error: opts.evidence?.slice(0, 500),
+    error: evidence,
   };
   state.nextProbeAt = probeBackoffAt(state);
   writeProbeState(ledgerDir, state);
+  if (evidence && noticeKey) {
+    const cutoff = nowMs - 24 * 3_600_000;
+    const retained = Object.fromEntries(Object.entries(notices).filter(([, notice]) => {
+      const noticeAtMs = Date.parse(notice.at ?? '');
+      return Number.isFinite(noticeAtMs) && noticeAtMs >= cutoff;
+    }));
+    retained[noticeKey] = { at, resetAt: state.resetAt, evidence };
+    writeDesktopNotices(ledgerDir, retained);
+  }
   return state;
 }
 
