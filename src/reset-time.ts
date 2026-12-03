@@ -14,6 +14,11 @@ export function parseResetAtFromText(text: string, nowMs = Date.now()): string |
       return new Date(resetMs).toISOString();
     }
   }
+  const resetSeconds = normalized.match(/reset_seconds\\?["']?\s*:\s*"?(\d+)/i);
+  if (resetSeconds) {
+    const seconds = Number(resetSeconds[1]);
+    if (Number.isFinite(seconds) && seconds > 0 && seconds <= 24 * 3600) return new Date(nowMs + seconds * 1000).toISOString();
+  }
   let relative = normalized.match(/(?:in|after|within)\s+(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i);
   if (!relative) relative = normalized.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\s+(?:until|before)\s+(?:reset|retry|recovery|availability)/i);
   if (!relative) relative = normalized.match(/(\d+)\s*(秒|分钟|小时)\s*后(?:重置|恢复|重试|可用|续跑)?/);

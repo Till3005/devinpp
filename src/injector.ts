@@ -23,6 +23,11 @@ function parseRateLimitNotificationText(text, nowMs) {
       return { resetAt: new Date(resetMs).toISOString(), text: normalized.slice(0, 500) };
     }
   }
+  const resetSeconds = normalized.match(/reset_seconds\\?["']?\s*:\s*"?(\d+)/i);
+  if (resetSeconds) {
+    const seconds = Number(resetSeconds[1]);
+    if (Number.isFinite(seconds) && seconds > 0 && seconds <= 24 * 3600) return { resetAt: new Date(now + seconds * 1000).toISOString(), text: normalized.slice(0, 500) };
+  }
   let m = normalized.match(/(?:in|after|within)\s+(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\b/i);
   if (!m) m = normalized.match(/(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?)\s+(?:until|before)\s+(?:reset|retry|recovery|availability)/i);
   if (!m) m = normalized.match(/(\d+)\s*(秒|分钟|小时)\s*后(?:重置|恢复|重试|可用|续跑)?/);
