@@ -369,6 +369,32 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     return '24h增量: +' + fmtBurnAcu(burn.deltaAcu) + ' ACU / 实观测 ' + burn.observedHours.toFixed(1) + 'h';
   }
 
+  // ---- local model usage ---------------------------------------------------
+  const usageCache = window.__devinppLocalUsage = window.__devinppLocalUsage || { at: 0, triedAt: 0, data: null, busy: false };
+  if (!Number.isFinite(usageCache.triedAt)) usageCache.triedAt = 0;
+  if (!usageCache.busy && (!usageCache.at || now - usageCache.at > 300000) && now - usageCache.triedAt > 30000) {
+    usageCache.busy = true;
+    usageCache.triedAt = now;
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/usage', localReadInit())
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { usageCache.data = d; usageCache.at = now; } })
+      .catch(() => {})
+      .finally(() => { usageCache.busy = false; });
+  }
+  const usageRows = (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
+  const topUsage = usageRows[0] || null;
+  function usageChipTitle() {
+    if (!topUsage) return '';
+    const lines = ['本地模型调用级观测 token（不是账单）'];
+    for (const row of usageRows.slice(0, 3)) {
+      const total = Number(row.input || 0) + Number(row.cache || 0);
+      const official = row.free === true ? '官方免费' : row.free === false ? '官方付费' : '目录未知';
+      lines.push(row.label + ' · ' + official + ' · ' + row.turns + ' 调用\\ninput ' + fmtStatusNum(row.input || 0) + ' · output ' + fmtStatusNum(row.output || 0) + ' · cache ' + fmtStatusNum(row.cache || 0) + ' · input+cache ' + fmtStatusNum(total));
+    }
+    if (usageRows.length > 3) lines.push('其余 ' + (usageRows.length - 3) + ' 个模型见控制台');
+    return lines.join('\\n');
+  }
+
   // ---- mount --------------------------------------------------------------
   function findMount() {
     const aside = [...document.querySelectorAll('aside')].find((e) => (e.className || '').toString().includes('group/sidebar'));
@@ -506,6 +532,10 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const primeRescue = rescueInfo(prime.id);
       if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
       if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
+      if (topUsage) {
+        const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
+        strip.appendChild(stripChip('本地 ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false ? '#d9a13c' : null, usageChipTitle()));
+      }
       strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
       const port = state && state.port || 3426;
       if (!prime.watching) {
