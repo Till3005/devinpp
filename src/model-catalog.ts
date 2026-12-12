@@ -6,6 +6,12 @@ export interface ModelCatalogEntry {
   label: string;
   contextTokens: number | null;
   free: boolean;
+  familyLabel?: string;
+  costTier?: string | null;
+  costSummary?: string | null;
+  maxOutputTokens?: number | null;
+  isNew?: boolean;
+  isBeta?: boolean;
 }
 
 export interface ModelCatalog {
@@ -41,6 +47,32 @@ export function parseModelCatalog(text: string): ModelCatalogEntry[] {
   return entries;
 }
 
+export function parseModelCatalogJson(text: string): ModelCatalogEntry[] {
+  let parsed: any;
+  try { parsed = JSON.parse(text); } catch { return []; }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.families)) return [];
+  const entries: ModelCatalogEntry[] = [];
+  for (const family of parsed.families) {
+    if (!family || typeof family !== 'object' || !Array.isArray(family.variants)) continue;
+    for (const variant of family.variants) {
+      if (!variant || typeof variant !== 'object' || typeof variant.model_uid !== 'string' || typeof variant.label !== 'string') continue;
+      entries.push({
+        uid: variant.model_uid,
+        label: variant.label,
+        contextTokens: typeof variant.max_context_tokens === 'number' && Number.isFinite(variant.max_context_tokens) ? variant.max_context_tokens : null,
+        free: typeof variant.cost_tier === 'string' && variant.cost_tier.trim().toLowerCase() === 'free',
+        ...(typeof family.family_label === 'string' ? { familyLabel: family.family_label } : {}),
+        costTier: typeof variant.cost_tier === 'string' ? variant.cost_tier : null,
+        costSummary: typeof variant.cost_summary === 'string' ? variant.cost_summary : null,
+        maxOutputTokens: typeof variant.max_output_tokens === 'number' && Number.isFinite(variant.max_output_tokens) ? variant.max_output_tokens : null,
+        isNew: variant.is_new === true,
+        isBeta: variant.is_beta === true,
+      });
+    }
+  }
+  return entries;
+}
+
 const catalogCache = new Map<string, ModelCatalog>();
 
 export function readModelCatalog(opts: { bin?: string; maxAgeMs?: number; nowMs?: number } = {}): ModelCatalog {
@@ -57,6 +89,15 @@ export function readModelCatalog(opts: { bin?: string; maxAgeMs?: number; nowMs?
   }
   const cached = catalogCache.get(source);
   if (cached && nowMs - Date.parse(cached.fetchedAt) < maxAgeMs) return cached;
+  const jsonRes = spawnSync(source, ['models', 'list', '--format', 'json'], { encoding: 'utf8', timeout: 10_000 });
+  if (jsonRes.status === 0) {
+    const jsonEntries = parseModelCatalogJson(jsonRes.stdout);
+    if (jsonEntries.length) {
+      const catalog = { entries: jsonEntries, fetchedAt: new Date(nowMs).toISOString(), source };
+      catalogCache.set(source, catalog);
+      return catalog;
+    }
+  }
   const res = spawnSync(source, ['models', 'list'], { encoding: 'utf8', timeout: 10_000 });
   if (res.status !== 0) {
     const error = (res.stderr || res.stdout || res.error?.message || 'devin models list failed').trim().slice(0, 300);

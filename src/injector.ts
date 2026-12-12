@@ -76,6 +76,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     document.addEventListener('paste', (event) => {
       const current = window.__devinppPasteFixState;
       if (!current || !current.features || current.features.pasteFix === false) return;
+      if (event.clipboardData && ((event.clipboardData.files && event.clipboardData.files.length > 0) || Array.from(event.clipboardData.items || []).some((it) => it && it.kind === 'file'))) return;
       const text = event.clipboardData && event.clipboardData.getData('text/plain');
       if (typeof text !== 'string' || text.length === 0 || text.length > 20000) return;
       event.preventDefault();

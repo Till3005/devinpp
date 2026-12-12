@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { devinBinary } from './plugins.ts';
+import { devinBinary, parseInstalledPluginIds } from './plugins.ts';
 
 export interface OfficialCapabilities {
   at: string;
@@ -35,7 +35,7 @@ export function officialCapabilities(): OfficialCapabilities {
   try { doctorJson = JSON.parse(doctor.stdout); } catch {}
   const checks = Array.isArray(doctorJson?.checks) ? doctorJson.checks : [];
   const skillLines = lines(skills.stdout).filter((line) => line.startsWith('/') || line.startsWith('devin-cli'));
-  const pluginLines = lines(plugins.stdout).filter((line) => line.startsWith('•'));
+  const pluginNames = [...parseInstalledPluginIds(plugins.stdout)];
   const daemonText = (daemon.stdout + daemon.stderr).trim();
   const sandboxText = (sandbox.stdout + sandbox.stderr).trim();
 
@@ -62,8 +62,8 @@ export function officialCapabilities(): OfficialCapabilities {
       names: skillLines.slice(0, 12).map((line) => line.split(/\s+/)[0]),
     },
     plugins: {
-      count: pluginLines.length,
-      names: pluginLines.map((line) => line.replace(/^•\s+/, '').split(/\s+/)[0]),
+      count: pluginNames.length,
+      names: pluginNames,
     },
     commands: ['doctor --json', 'daemon status', 'sandbox setup', 'skills list', 'plugins list', 'plugins update', 'plugins prune'],
   };

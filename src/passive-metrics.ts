@@ -227,24 +227,96 @@ const PASSIVE_ROW_PROJECTION = `
 let recentBurnCache: { at: number; key: string; metrics: Map<string, BurnWindowMetrics> } | null = null;
 
 let cache: { at: number; key: string; metrics: Map<string, PassiveMetrics> } | null = null;
+const perSessionCache = new Map<string, { sig: string; metrics: PassiveMetrics }>();
+
+function refreshCachedPassiveMetrics(metrics: PassiveMetrics, nowSec: number): PassiveMetrics {
+  const recent = { ...metrics.recent10m };
+  if (recent.latestAt == null || recent.latestAt < nowSec - recent.windowSec) {
+    recent.turns = 0;
+    recent.inputTokens = 0;
+    recent.outputTokens = 0;
+    recent.cacheReadTokens = 0;
+    recent.cacheCreationTokens = 0;
+    recent.totalTokens = 0;
+    recent.tokensPerMin = null;
+    recent.outputTokensPerMin = null;
+    recent.firstAt = null;
+    recent.latestAt = null;
+    recent.active = false;
+  } else {
+    const elapsedSec = recent.firstAt == null ? null : Math.min(recent.windowSec, Math.max(60, nowSec - recent.firstAt));
+    recent.tokensPerMin = elapsedSec ? recent.totalTokens / (elapsedSec / 60) : null;
+    recent.outputTokensPerMin = elapsedSec ? recent.outputTokens / (elapsedSec / 60) : null;
+    recent.active = recent.latestAt != null && nowSec - recent.latestAt <= 120;
+  }
+  return { ...metrics, recent10m: recent };
+}
+
+function passiveTableColumns(db: DatabaseSync, table: string) {
+  try {
+    return new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map((row) => String(row.name)));
+  } catch {
+    return new Set<string>();
+  }
+}
 
 export function readPassiveMetrics(dbPath: string) {
   if (!existsSync(dbPath)) return new Map<string, PassiveMetrics>();
   const key = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map((path) => { try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; } }).join('|');
   if (cache && cache.key === key && Date.now() - cache.at < 10_000) return cache.metrics;
   const out = new Map<string, PassiveMetrics>();
+  const nowSec = Math.floor(Date.now() / 1000);
+  let db: DatabaseSync | null = null;
   try {
-    const db = new DatabaseSync(dbPath, { readOnly: true });
-    const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes ORDER BY session_id, node_id`).all() as unknown as PassiveMessageRow[];
-    db.close();
-    const grouped = new Map<string, PassiveMessageRow[]>();
-    for (const row of rows) {
-      const id = String(row.session_id ?? '');
-      if (!grouped.has(id)) grouped.set(id, []);
-      grouped.get(id)!.push(row);
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    const hasSessionsTable = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").get();
+    if (!hasSessionsTable) {
+      const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes ORDER BY session_id, node_id`).all() as unknown as PassiveMessageRow[];
+      db.close();
+      db = null;
+      const grouped = new Map<string, PassiveMessageRow[]>();
+      for (const row of rows) {
+        const id = String(row.session_id ?? '');
+        if (!grouped.has(id)) grouped.set(id, []);
+        grouped.get(id)!.push(row);
+      }
+      for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows, nowSec));
+    } else {
+      const sessionColumns = passiveTableColumns(db, 'sessions');
+      const hasLastActivity = sessionColumns.has('last_activity_at');
+      const sessionRows = db.prepare(hasLastActivity ? 'SELECT id, last_activity_at FROM sessions' : 'SELECT id, NULL AS last_activity_at FROM sessions').all() as any[];
+      const lastActivityBySession = new Map(sessionRows.map((row) => [String(row.id), row.last_activity_at]));
+      const counts = db.prepare('SELECT session_id, COUNT(*) AS cnt, MAX(node_id) AS max_node_id FROM message_nodes GROUP BY session_id').all() as any[];
+      const seen = new Set<string>();
+      const statement = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes WHERE session_id = ? ORDER BY node_id`);
+      for (const countRow of counts) {
+        const id = String(countRow.session_id ?? '');
+        seen.add(id);
+        const lastActivityAt = lastActivityBySession.get(id);
+        const cnt = Number(countRow.cnt ?? 0);
+        const maxNodeId = countRow.max_node_id ?? '';
+        const sig = `${lastActivityAt ?? ''}:${cnt}:${maxNodeId}`;
+        const recentlyActive = lastActivityAt != null && (nowSec - Number(lastActivityAt)) <= 300;
+        const cacheKey = `${dbPath}::${id}`;
+        const cached = perSessionCache.get(cacheKey);
+        if (cached && cached.sig === sig && !recentlyActive) {
+          out.set(id, refreshCachedPassiveMetrics(cached.metrics, nowSec));
+          continue;
+        }
+        const rows = statement.all(id) as unknown as PassiveMessageRow[];
+        const metrics = analyzePassiveMessages(rows, nowSec);
+        perSessionCache.set(cacheKey, { sig, metrics });
+        out.set(id, metrics);
+      }
+      const prefix = `${dbPath}::`;
+      for (const cacheKey of [...perSessionCache.keys()]) {
+        if (cacheKey.startsWith(prefix) && !seen.has(cacheKey.slice(prefix.length))) perSessionCache.delete(cacheKey);
+      }
+      db.close();
+      db = null;
     }
-    for (const [id, sessionRows] of grouped) out.set(id, analyzePassiveMessages(sessionRows));
   } catch {
+    if (db) db.close();
     return new Map<string, PassiveMetrics>();
   }
   cache = { at: Date.now(), key, metrics: out };

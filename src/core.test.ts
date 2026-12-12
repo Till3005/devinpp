@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { readEvents, replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, findWorkbenchTarget } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -24,7 +24,7 @@ import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, s
 import { createServer } from 'node:http';
 import { probeBackoffAt, probeFreshness, recordDesktopRateLimit, runRateLimitProbe, runRateLimitProbeExclusive, writeProbeState } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
-import { findModelCatalogEntry, officialModelFree, parseModelCatalog, readModelCatalog } from './model-catalog.ts';
+import { findModelCatalogEntry, officialModelFree, parseModelCatalog, parseModelCatalogJson, readModelCatalog } from './model-catalog.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
 import { officialCloudHistorySnapshot, riskNotificationKey } from './serve.ts';
@@ -32,6 +32,7 @@ import { parseLaunchctlPid, parseLsofPortOwners, stopUnmanagedDaemonPortOwners }
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
+import { parseInstalledPluginIds } from './plugins.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -565,6 +566,8 @@ test('local session snapshots invalidate when sqlite data changes', () => {
   insert.run(...message(1, 100));
   db.close();
   assert.equal(readLocalSessions(dbPath)[0]?.tokens, 100);
+  assert.equal(readLocalSessions(dbPath)[0]?.working_directory, null);
+  assert.equal(readLocalSessions(dbPath)[0]?.agent_mode, null);
   const mutable = readLocalSessions(dbPath);
   mutable[0].tokens = 999999;
   assert.equal(readLocalSessions(dbPath)[0]?.tokens, 100);
@@ -2642,4 +2645,134 @@ test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, 
   } finally {
     child.kill();
   }
+});
+
+
+test('json model catalog parser preserves metadata and fails closed on cost tier', () => {
+  const entries = parseModelCatalogJson(JSON.stringify({
+    families: [{
+      family_label: 'SWE',
+      variants: [
+        { model_uid: 'free-model', label: 'Free Model', max_context_tokens: 262000, max_output_tokens: 64000, cost_tier: ' Free ', cost_summary: 'Free within limits', is_new: true, is_beta: false },
+        { model_uid: 'paid-model', label: 'Paid Model', max_context_tokens: 1000000, max_output_tokens: 128000, cost_tier: 'standard', cost_summary: '$2 / 1M input', is_new: false, is_beta: true },
+        { model_uid: 'unknown-cost-model', label: 'Unknown Cost Model', max_context_tokens: 1000 },
+      ],
+    }],
+  }));
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].free, true);
+  assert.equal(entries[0].familyLabel, 'SWE');
+  assert.equal(entries[0].contextTokens, 262000);
+  assert.equal(entries[0].maxOutputTokens, 64000);
+  assert.equal(entries[0].costTier, ' Free ');
+  assert.equal(entries[0].costSummary, 'Free within limits');
+  assert.equal(entries[0].isNew, true);
+  assert.equal(entries[0].isBeta, false);
+  assert.equal(entries[1].free, false);
+  assert.equal(entries[1].isBeta, true);
+  assert.equal(entries[2].free, false);
+  assert.equal(entries[2].costTier, null);
+  assert.equal(entries[2].maxOutputTokens, null);
+  assert.deepEqual(parseModelCatalogJson('{not json'), []);
+  assert.deepEqual(parseModelCatalogJson('{"families":{}}'), []);
+});
+
+test('installed plugin id parser covers bullet and CLI 3000.17 tabular output', () => {
+  assert.deepEqual([...parseInstalledPluginIds('• alpha-plugin v1\n• beta-plugin some description\n')].sort(), ['alpha-plugin', 'beta-plugin']);
+  const tabular = `Plugins  3 installed
+
+  default  unversioned  built in
+  devin-pstack  v1.6.0  workflow skills
+  example-plugin  v0.1.0  example
+`;
+  assert.deepEqual([...parseInstalledPluginIds(tabular)].sort(), ['default', 'devin-pstack', 'example-plugin']);
+  assert.equal(parseInstalledPluginIds('No plugins installed\n').size, 0);
+  assert.equal(parseInstalledPluginIds('None\n').size, 0);
+  assert.equal(parseInstalledPluginIds('Plugins  0 installed\n\n  ---\n').size, 0);
+});
+
+test('local sessions include optional working directory and agent mode when present', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-local-optional-columns-'));
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, model TEXT, created_at INTEGER, last_activity_at INTEGER, hidden INTEGER, working_directory TEXT, agent_mode TEXT)');
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)').run('s', 'Session', 'swe-2-high', 100, 100, 0, '/repo', 'ask');
+  db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)').run('s', 1, 100, JSON.stringify({ message_id: 'm1', role: 'assistant' }), JSON.stringify({ num_tokens_preceding: 100 }));
+  db.close();
+  const row = readLocalSessions(dbPath)[0];
+  assert.equal(row.working_directory, '/repo');
+  assert.equal(row.agent_mode, 'ask');
+  assert.equal(row.tokens, 100);
+});
+
+test('passive metrics reuse idle sessions but refresh recently active in-place updates', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-passive-cache-'));
+  const dbPath = join(dir, 'sessions.db');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, last_activity_at INTEGER)');
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  db.prepare('INSERT INTO sessions VALUES (?,?)').run('idle', nowSec - 1000);
+  db.prepare('INSERT INTO sessions VALUES (?,?)').run('active', nowSec);
+  const message = (sessionId: string, inputTokens: number, padding = '') => JSON.stringify({ message_id: `${sessionId}-1`, role: 'assistant', content: padding, metadata: { metrics: { input_tokens: inputTokens, output_tokens: 5, cache_read_tokens: 0 } } });
+  const insert = db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)');
+  insert.run('idle', 1, nowSec - 900, message('idle', 100), '{}');
+  insert.run('active', 1, nowSec - 10, message('active', 100), '{}');
+  db.close();
+  const first = readPassiveMetrics(dbPath);
+  assert.equal(first.get('idle')?.inputTokens, 100);
+  assert.equal(first.get('active')?.inputTokens, 100);
+  const writer = new DatabaseSync(dbPath);
+  writer.prepare('UPDATE message_nodes SET chat_message = ? WHERE session_id = ? AND node_id = ?').run(message('active', 300, 'padding that changes the row length'), 'active', 1);
+  writer.close();
+  const second = readPassiveMetrics(dbPath);
+  assert.equal(second.get('idle')?.inputTokens, 100);
+  assert.equal(second.get('active')?.inputTokens, 300);
+});
+
+test('paste fix ignores clipboard files and still intercepts plain text', () => {
+  const handlers: any[] = [];
+  const execCalls: any[][] = [];
+  const fakeDocument = {
+    addEventListener: (type: string, handler: any) => { if (type === 'paste') handlers.push(handler); },
+    execCommand: (...args: any[]) => { execCalls.push(args); return true; },
+    getElementById: () => null,
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    createElement: () => ({ style: {}, appendChild: () => {}, setAttribute: () => {} }),
+    createElementNS: () => ({ style: {}, appendChild: () => {}, setAttribute: () => {} }),
+    body: null,
+  };
+  const fakeWindow: any = {};
+  try {
+    new Function('window', 'document', buildExpression({ features: { pasteFix: true }, locals: [], sessions: [], queue: [], dispatching: [] }))(fakeWindow, fakeDocument);
+  } catch {
+  }
+  assert.equal(handlers.length, 1);
+  const handler = handlers[0];
+  const event = (clipboardData: any) => ({
+    clipboardData,
+    prevented: false,
+    stopped: false,
+    preventDefault() { this.prevented = true; },
+    stopImmediatePropagation() { this.stopped = true; },
+  });
+  const fileEvent = event({ files: { length: 1 }, items: [{ kind: 'file' }], getData: () => 'plain text' });
+  handler(fileEvent);
+  assert.equal(fileEvent.prevented, false);
+  assert.equal(fileEvent.stopped, false);
+  assert.equal(execCalls.length, 0);
+  const textEvent = event({ files: { length: 0 }, items: [{ kind: 'string' }], getData: (type: string) => type === 'text/plain' ? 'plain text' : '' });
+  handler(textEvent);
+  assert.equal(textEvent.prevented, true);
+  assert.equal(textEvent.stopped, true);
+  assert.deepEqual(execCalls, [['insertText', false, 'plain text']]);
+});
+
+test('menubar script resolves its action helper without a hardcoded user path', () => {
+  const source = readFileSync(join(process.cwd(), 'scripts', 'devinpp-menubar.1m.sh'), 'utf8');
+  assert.equal(source.includes('/Users/devin/'), false);
+  assert.match(source, /SCRIPT_PATH="\$0"/);
+  assert.match(source, /realpathSync\(process\.env\.SCRIPT_PATH/);
 });

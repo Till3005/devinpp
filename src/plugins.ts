@@ -56,8 +56,25 @@ export function runDevinPlugins(args: string[]) {
   return { status: res.status ?? 1, stdout: res.stdout, stderr: res.stderr };
 }
 
+export function parseInstalledPluginIds(stdout: string): Set<string> {
+  const ids = new Set<string>();
+  for (const rawLine of stdout.split('\n')) {
+    const bullet = rawLine.match(/^\s*•\s+(\S+)/);
+    if (bullet) {
+      ids.add(bullet[1]);
+      continue;
+    }
+    const trimmed = rawLine.trim();
+    if (!trimmed || /^Plugins\b/i.test(trimmed) || /^[-\s]+$/.test(trimmed)) continue;
+    if (/^(?:No plugins|None)\b/i.test(trimmed)) continue;
+    if (!/^\s+/.test(rawLine)) continue;
+    ids.add(trimmed.split(/\s+/)[0]);
+  }
+  return ids;
+}
+
 export function installedPluginIds() {
   const res = runDevinPlugins(['list']);
   if (res.status !== 0) throw new Error(`devin plugins list failed: ${res.stderr.trim() || res.stdout.trim()}`);
-  return new Set([...res.stdout.matchAll(/•\s+([^\s]+)/g)].map((m) => m[1]));
+  return parseInstalledPluginIds(res.stdout);
 }

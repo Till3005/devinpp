@@ -1,10 +1,16 @@
 #!/bin/bash
 # xbar/SwiftBar plugin. Copy or symlink into the xbar/SwiftBar plugins folder.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-node --input-type=module <<'NODE'
+SCRIPT_PATH="$0" node --input-type=module <<'NODE'
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
 const base = 'http://127.0.0.1:3426';
-const action = '/Users/devin/repos/devinpp/scripts/devinpp-xbar-action.sh';
+let siblingAction = '';
+try { siblingAction = join(dirname(realpathSync(process.env.SCRIPT_PATH || '')), 'devinpp-xbar-action.sh'); } catch {}
 const state = await fetch(base + '/api/state').then((r) => r.json()).catch(() => null);
+const repoAction = state?.repoRoot ? join(state.repoRoot, 'scripts', 'devinpp-xbar-action.sh') : '';
+const action = siblingAction && existsSync(siblingAction) ? siblingAction : repoAction || siblingAction;
 const cloud = await fetch(base + '/api/cloud').then((r) => r.json()).catch(() => null);
 const cloudUsage = await fetch(base + '/api/cloud-usage').then((r) => r.json()).catch(() => null);
 if (!state) {
