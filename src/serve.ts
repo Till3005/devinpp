@@ -14,6 +14,7 @@ import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from 
 import { officialCapabilities } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
+import { readLiveHookStatuses } from './live-hooks.ts';
 import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, mergeDailyUsage, usageStops } from './usage.ts';
 import { readPassiveMetrics, readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
@@ -460,8 +461,10 @@ async function state() {
   const cacheState = readCacheKeepaliveState(ledgerDir);
   const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
   const modelCatalog = readModelCatalog();
+  const liveHooks = readLiveHookStatuses();
   const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
+    const liveHook = liveHooks.get(l.id) ?? null;
     const watcherPid = liveWatcherPid(l.id);
     const watching = ledger?.watching ?? watcherPid !== null;
     const lock = liveAcpLock(l.id);
@@ -483,6 +486,7 @@ async function state() {
       stoppedTurns: ledger?.usage?.turns ?? null,
       inputTokens: ledger?.usage?.input ?? null,
       cacheReadTokens: ledger?.usage?.cache ?? null,
+      liveHook,
     });
     let watcherSince = null;
     if (watcherPid) {
@@ -490,13 +494,13 @@ async function state() {
       }
     }
     const burnWindow = burnMetrics.get(l.id) ?? null;
-    const activeSession = assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
+    const activeSession = assessment.status === 'working' || assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
     const burn = assessBurnPressure(burnWindow, activeSession);
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
-    return { ...l, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
+    return { ...l, liveHook, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
-  const activeFreeIds = visibleLocals.filter((l) => l.modelFree === true && (l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
+  const activeFreeIds = visibleLocals.filter((l) => l.modelFree === true && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
   if (activeFreeIds.length > 1) {
     globalRisks.push({
@@ -574,6 +578,24 @@ async function scanNotifications() {
   if (!loadFeatures().notifications) return;
   const current = await state();
   for (const local of current.locals) {
+    if (local.assessment?.status === 'waiting_question') {
+      await notifyOnce(
+        `question:${local.id}:${local.liveHook?.promptId ?? local.liveHook?.ts ?? ''}`,
+        'Devin++ 等你回答',
+        `${local.id}：${local.liveHook?.toolSummary ?? local.assessment.label}`,
+        30 * 60_000,
+      );
+      continue;
+    }
+    if (local.assessment?.status === 'waiting_permission') {
+      await notifyOnce(
+        `permission:${local.id}:${local.liveHook?.promptId ?? local.liveHook?.ts ?? ''}`,
+        'Devin++ 等你授权',
+        `${local.id}：${[local.liveHook?.toolName, local.liveHook?.toolSummary].filter(Boolean).join(' · ') || local.assessment.label}`,
+        15 * 60_000,
+      );
+      continue;
+    }
     if (local.assessment?.status !== 'needs_rescue') continue;
     await notifyOnce(
       `rescue:${local.id}:${local.assessment.label}`,
@@ -1021,6 +1043,7 @@ export function serve() {
       }
       if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
+      if (url.pathname === '/api/live-hooks') return jsonFor(req, res, { hooks: [...readLiveHookStatuses().values()] });
       if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
       if (url.pathname === '/api/cloud-usage') return jsonFor(req, res, analyzeCloudUsageHistory(readQuotaHistory()));
       if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());

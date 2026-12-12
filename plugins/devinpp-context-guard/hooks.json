@@ -1,11 +1,96 @@
 {
+  "SessionStart": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "PermissionRequest": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "SessionEnd": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
   "PostCompaction": [
     {
       "matcher": "",
       "hooks": [
         {
           "type": "command",
-          "command": "sh -c 'line=$(cat); printf \"%s\\n\" \"$line\" >> \"$HOME/.config/devinpp/official-compaction-hooks.jsonl\"'"
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 3
         }
       ]
     }

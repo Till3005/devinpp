@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,7 @@ import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 import { parseInstalledPluginIds } from './plugins.ts';
+import { mapHookEventToState, readLiveHookStatuses, recordHookPayload } from './live-hooks.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -2775,4 +2776,143 @@ test('menubar script resolves its action helper without a hardcoded user path', 
   assert.equal(source.includes('/Users/devin/'), false);
   assert.match(source, /SCRIPT_PATH="\$0"/);
   assert.match(source, /realpathSync\(process\.env\.SCRIPT_PATH/);
+});
+
+
+test('live hook mapper covers all official lifecycle events', () => {
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'SessionStart' }), { state: 'starting', event: 'SessionStart', toolName: null, toolSummary: null });
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'UserPromptSubmit' }), { state: 'working', event: 'UserPromptSubmit', toolName: null, toolSummary: null });
+  const question = mapHookEventToState({
+    hook_event_name: 'PreToolUse',
+    tool_name: 'ask_user_question',
+    tool_input: { questions: [{ question: '  Which\noption   should I use?  ' }] },
+  });
+  assert.equal(question?.state, 'waiting_question');
+  assert.equal(question?.toolSummary, 'Which option should I use?');
+  const edit = mapHookEventToState({ hook_event_name: 'PreToolUse', tool_name: 'edit', tool_input: { file_path: '/tmp/project/file.ts' } });
+  assert.equal(edit?.state, 'working');
+  assert.equal(edit?.toolSummary, 'file.ts');
+  const post = mapHookEventToState({ hook_event_name: 'PostToolUse', tool_name: 'exec' });
+  assert.equal(post?.state, 'working');
+  assert.equal(post?.toolName, 'exec');
+  assert.equal(post?.toolSummary, null);
+  const permission = mapHookEventToState({
+    hook_event_name: 'PermissionRequest',
+    tool_name: 'exec',
+    tool_input: { command: 'curl key=secret token=t password=p' },
+  });
+  assert.equal(permission?.state, 'waiting_permission');
+  assert.match(permission?.toolSummary ?? '', /key=\[redacted\]/);
+  assert.equal((permission?.toolSummary ?? '').includes('secret'), false);
+  const bearer = mapHookEventToState({
+    hook_event_name: 'PermissionRequest',
+    tool_name: 'exec',
+    tool_input: { command: 'curl -H "Authorization: Bearer abc.def"' },
+  });
+  assert.match(bearer?.toolSummary ?? '', /Bearer \[redacted\]/);
+  assert.equal((bearer?.toolSummary ?? '').includes('abc.def'), false);
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'Stop' }), { state: 'waiting_input', event: 'Stop', toolName: null, toolSummary: null });
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'PostCompaction' }), { state: 'working', event: 'PostCompaction', toolName: null, toolSummary: null });
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'SessionEnd' }), { state: 'ended', event: 'SessionEnd', toolName: null, toolSummary: null });
+  assert.equal(mapHookEventToState({ hook_event_name: 'NotAHook' }), null);
+  assert.equal(mapHookEventToState({}), null);
+});
+
+test('live hook records support lifecycle, expiry, compaction logs, and invalid ids', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-live-hooks-'));
+  const compactionLogPath = join(dir, 'compactions.jsonl');
+  const payload = { session_id: 'hook-session', hook_event_name: 'UserPromptSubmit', prompt_id: 'p-1' };
+  const livePid = process.pid;
+  const status = recordHookPayload(payload, { dir, nowMs: 100_000, pid: livePid, projectDir: '/tmp/project' });
+  assert.equal(status?.state, 'working');
+  assert.equal(existsSync(join(dir, 'hook-session.json')), true);
+  const read = readLiveHookStatuses({ dir, nowSec: 110, isPidAlive: () => true }).get('hook-session');
+  assert.equal(read?.state, 'working');
+  assert.equal(read?.rawState, 'working');
+  assert.equal(read?.promptId, 'p-1');
+  assert.equal(read?.projectDir, '/tmp/project');
+  assert.equal(read?.ageSec, 10);
+
+  const stale = readLiveHookStatuses({ dir, nowSec: 100 + 601, isPidAlive: () => true }).get('hook-session');
+  assert.equal(stale?.state, 'stale');
+  assert.equal(stale?.rawState, 'working');
+  assert.equal(stale?.stale, true);
+  assert.equal(readLiveHookStatuses({ dir, nowSec: 100 + 7201, isPidAlive: () => true }).has('hook-session'), false);
+  assert.equal(readLiveHookStatuses({ dir, nowSec: 110, isPidAlive: () => false }).has('hook-session'), false);
+
+  assert.equal(recordHookPayload({ session_id: '../bad', hook_event_name: 'UserPromptSubmit' }, { dir }), null);
+  assert.equal(existsSync(join(dir, 'bad.json')), false);
+  assert.equal(existsSync(compactionLogPath), false);
+  const compacted = recordHookPayload({ session_id: 'compact-session', hook_event_name: 'PostCompaction', official: true }, { dir, compactionLogPath });
+  assert.equal(compacted?.state, 'working');
+  assert.match(readFileSync(compactionLogPath, 'utf8'), /compact-session/);
+
+  recordHookPayload({ session_id: 'ended-session', hook_event_name: 'UserPromptSubmit' }, { dir });
+  assert.equal(existsSync(join(dir, 'ended-session.json')), true);
+  const ended = recordHookPayload({ session_id: 'ended-session', hook_event_name: 'SessionEnd' }, { dir });
+  assert.equal(ended?.state, 'ended');
+  assert.equal(existsSync(join(dir, 'ended-session.json')), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('devinpp hook runner executes standalone and emits readable live status', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-hook-runner-'));
+  const result = spawnSync(process.execPath, [join(process.cwd(), 'scripts', 'devinpp-hook.mjs')], {
+    input: JSON.stringify({
+      session_id: 'runner-session',
+      hook_event_name: 'PreToolUse',
+      tool_name: 'ask_user_question',
+      tool_input: { questions: [{ header: 'Choose a path' }] },
+      prompt_id: 'prompt-1',
+    }),
+    encoding: 'utf8',
+    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir, DEVIN_PROJECT_DIR: '/tmp/devin-project' },
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, '');
+  const status = readLiveHookStatuses({ dir }).get('runner-session');
+  assert.equal(status?.state, 'waiting_question');
+  assert.equal(status?.pid, null);
+  assert.equal(status?.toolSummary, 'Choose a path');
+  assert.equal(status?.promptId, 'prompt-1');
+  assert.equal(status?.projectDir, '/tmp/devin-project');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('session assessment prioritizes live hook states and remains backward compatible', () => {
+  const base = { lastRole: 'assistant', lastNodeAt: 900, nowSec: 1000, watching: false, lockAlive: false, modelFree: true };
+  const hook = (state: string, extra: Record<string, unknown> = {}) => ({ state, event: 'HookEvent', ageSec: 3, ...extra });
+  assert.equal(assessLocalSession({ ...base, liveHook: hook('waiting_question', { toolSummary: 'Pick one' }) }).status, 'waiting_question');
+  assert.equal(assessLocalSession({ ...base, liveHook: hook('waiting_question', { toolSummary: 'Pick one' }) }).label, '等你回答');
+  assert.equal(assessLocalSession({ ...base, liveHook: hook('waiting_permission', { toolName: 'exec' }) }).status, 'waiting_permission');
+  const working = assessLocalSession({ ...base, liveHook: hook('working', { toolName: 'edit' }) });
+  assert.equal(working.status, 'working');
+  assert.equal(working.label, '运行中 · edit');
+  const stale = assessLocalSession({ ...base, liveHook: hook('stale') });
+  assert.equal(stale.status, 'needs_rescue');
+  assert.equal(stale.label, '疑似卡死');
+  const done = assessLocalSession({ ...base, liveHook: hook('waiting_input') });
+  assert.equal(done.status, 'idle');
+  assert.equal(done.label, '本轮完成');
+  assert.equal(assessLocalSession({ ...base }).status, 'idle');
+  assert.equal(assessLocalSession({ ...base, lastRole: 'user' }).status, 'needs_rescue');
+});
+
+test('menu bar installer compiles the Swift app into an override directory', (t) => {
+  if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
+    t.skip('swiftc unavailable');
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-menu-install-'));
+  const appPath = join(dir, 'Devin++Menu.app');
+  const result = spawnSync('sh', [join(process.cwd(), 'scripts', 'install-devinpp-menubar.sh')], {
+    encoding: 'utf8',
+    env: { ...process.env, DEVINPP_MENUBAR_APP: appPath },
+    timeout: 120_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const binary = join(appPath, 'Contents', 'MacOS', 'Devin++ Menu');
+  assert.equal(existsSync(binary), true);
+  assert.match(readFileSync(join(appPath, 'Contents', 'Info.plist'), 'utf8'), /<key>LSUIElement<\/key><true\/>/);
+  rmSync(dir, { recursive: true, force: true });
 });

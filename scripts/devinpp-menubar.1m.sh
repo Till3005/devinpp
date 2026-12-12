@@ -21,20 +21,33 @@ if (!state) {
 }
 const locals = state.locals || [];
 const count = (status) => locals.filter((l) => l.assessment?.status === status).length;
+const questionItems = locals.filter((l) => l.assessment?.status === 'waiting_question');
+const permissionItems = locals.filter((l) => l.assessment?.status === 'waiting_permission');
 const rescueItems = locals.filter((l) => l.assessment?.status === 'needs_rescue');
+const workingItems = locals.filter((l) => l.assessment?.status === 'working');
 const activeItems = locals.filter((l) => l.assessment?.status === 'possibly_active');
 const riskItems = locals.filter((l) => l.assessment?.status === 'at_risk');
+const question = questionItems.length;
+const permission = permissionItems.length;
 const rescue = rescueItems.length;
+const working = workingItems.length;
 const active = activeItems.length;
+const running = working + active;
 const risk = riskItems.length;
-const color = rescue ? '#d9a13c' : risk ? '#d95c5c' : active ? '#5b8dd9' : '#3fb970';
+const color = question || permission ? '#d9a13c' : rescue ? '#d9a13c' : risk ? '#d95c5c' : running ? '#5b8dd9' : '#3fb970';
 const mode = state.policy?.mode || '?';
-console.log(`D++ ${rescue ? rescue + '救' : active ? active + '跑' : risk ? risk + '险' : '稳'} | color=${color}`);
+const badge = [];
+if (question) badge.push(question + '问');
+if (permission) badge.push(permission + '权');
+if (rescue) badge.push(rescue + '救');
+if (running) badge.push(running + '跑');
+if (!badge.length && risk) badge.push(risk + '险');
+console.log(`D++ ${badge.length ? badge.join(' ') : '稳'} | color=${color}`);
 console.log('---');
 const pendingQueue = (state.queue || []).filter((q) => q.state === 'pending');
 const dispatching = new Set(state.dispatching || []);
 const quotaPct = Math.round(Number(cloud?.quota?.weekly_percentage ?? NaN));
-console.log(`要救 ${rescue} · 可能在跑 ${active} · 风险 ${risk} · 空闲 ${count('idle')}`);
+console.log(`等答 ${question} · 等权 ${permission} · 要救 ${rescue} · 运行 ${running} · 风险 ${risk} · 空闲 ${count('idle')}`);
 console.log(`Cost Guard ${mode}${state.policy?.masterSwitch ? '' : ' · 总开关关'} | color=${mode === 'enforce' ? '#3fb970' : mode === 'warn' ? '#d9a13c' : '#d95c5c'}`);
 if (Number.isFinite(quotaPct)) console.log(`本周额度 ${quotaPct}% | color=${quotaPct >= 90 ? '#d95c5c' : quotaPct >= 80 ? '#d9a13c' : '#3fb970'}`);
 const quotaBurn = cloudUsage?.quotaBurn;
@@ -57,6 +70,14 @@ if (state.probe?.state) {
 console.log(`探测限流（一次最小调用） | bash=${action} param1=probe terminal=false refresh=true`);
 console.log('打开 Devin++ 控制面 | href=http://127.0.0.1:3426/');
 console.log('---');
+if (questionItems.length || permissionItems.length) {
+  console.log('等你处理');
+  for (const l of [...questionItems, ...permissionItems].slice(0, 6)) {
+    const detail = l.liveHook?.toolSummary || l.liveHook?.toolName || l.assessment?.label || '';
+    console.log(`${l.assessment?.status === 'waiting_question' ? '问' : '权'} ${l.id}${detail ? ' — ' + detail : ''} | href=http://127.0.0.1:3426/#session-${l.id}`);
+  }
+  console.log('---');
+}
 if (rescueItems.length) {
   console.log('要救');
   for (const l of rescueItems.slice(0, 5)) {
@@ -70,10 +91,12 @@ if (rescueItems.length) {
   }
   console.log('---');
 }
-if (activeItems.length) {
-  console.log('可能在跑');
-  for (const l of activeItems.slice(0, 4)) {
-    console.log(`${l.id}${l.watching ? ' · watching' : ''}`);
+const runningItems = [...workingItems, ...activeItems];
+if (runningItems.length) {
+  console.log('运行中');
+  for (const l of runningItems.slice(0, 6)) {
+    const tool = l.liveHook?.toolName ? ` · ${l.liveHook.toolName}` : '';
+    console.log(`${l.id}${tool}${l.watching ? ' · watching' : ''} | href=http://127.0.0.1:3426/#session-${l.id}`);
     if (l.watching) console.log(`--停止 watch | bash=${action} param1=unwatch param2=${l.id} terminal=false refresh=true`);
   }
   console.log('---');

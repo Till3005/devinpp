@@ -1,4 +1,4 @@
-export type SessionStatus = 'needs_rescue' | 'possibly_active' | 'at_risk' | 'idle' | 'unknown';
+export type SessionStatus = 'waiting_question' | 'waiting_permission' | 'needs_rescue' | 'working' | 'possibly_active' | 'at_risk' | 'idle' | 'unknown';
 
 export interface SessionFacts {
   lastRole?: string | null;
@@ -14,6 +14,7 @@ export interface SessionFacts {
   stoppedTurns?: number | null;
   inputTokens?: number | null;
   cacheReadTokens?: number | null;
+  liveHook?: { state: string; event?: string; toolName?: string | null; toolSummary?: string | null; ageSec?: number } | null;
 }
 
 export interface SessionAssessment {
@@ -75,10 +76,27 @@ export function assessLocalSession(facts: SessionFacts): SessionAssessment {
     const ageSec = facts.nowSec - Date.parse(a.at) / 1000;
     return ageSec > -60 && ageSec < Number(a.resetSeconds);
   });
+  const liveState = facts.liveHook?.state ?? null;
+  const waitingOnUser = liveState === 'waiting_question' || liveState === 'waiting_permission';
   if (cooldown) {
     const ageSec = Math.max(0, Math.floor(facts.nowSec - Date.parse(cooldown.at!) / 1000));
     evidence.push(`cooldown 告警 ${ageSec}s 前发生，reset ${cooldown.resetSeconds}s`);
-    return { status: 'needs_rescue', label: '冷却待救', confidence: 'observed', evidence, risks };
+    if (!waitingOnUser) return { status: 'needs_rescue', label: '冷却待救', confidence: 'observed', evidence, risks };
+  }
+
+  if (facts.liveHook && liveState && liveState !== 'starting' && liveState !== 'ended') {
+    const hookAge = facts.liveHook.ageSec != null ? `，${Math.floor(facts.liveHook.ageSec)}s 前` : '';
+    evidence.push(`official hook ${facts.liveHook.event ?? liveState}${hookAge}`);
+    if (facts.liveHook.toolName) evidence.push(`tool ${facts.liveHook.toolName}`);
+    if (facts.liveHook.toolSummary) evidence.push(facts.liveHook.toolSummary);
+    if (liveState === 'waiting_question') return { status: 'waiting_question', label: '等你回答', confidence: 'observed', evidence, risks };
+    if (liveState === 'waiting_permission') return { status: 'waiting_permission', label: '等你授权', confidence: 'observed', evidence, risks };
+    if (liveState === 'stale') return { status: 'needs_rescue', label: '疑似卡死', confidence: 'observed', evidence, risks };
+    if (liveState === 'working') return { status: 'working', label: facts.liveHook.toolName ? `运行中 · ${facts.liveHook.toolName}` : '运行中', confidence: 'observed', evidence, risks };
+    if (liveState === 'waiting_input') {
+      if (risks.length) return { status: 'at_risk', label: structuralRisk ? '有风险' : '低效风险', confidence: 'observed', evidence, risks };
+      return { status: 'idle', label: '本轮完成', confidence: 'observed', evidence, risks };
+    }
   }
 
   if (unfinished) {
