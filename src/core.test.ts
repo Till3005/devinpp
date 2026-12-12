@@ -709,6 +709,100 @@ test('hud payload stays syntactically valid JavaScript', () => {
   assert.doesNotThrow(() => new Function(HUD_PAYLOAD));
 });
 
+
+test('web console exposes phase 6 mobile interaction and analytics surfaces with syntactically valid inline scripts', () => {
+  const ui = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  const scripts = [...ui.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  assert.equal(scripts.length > 0, true);
+  for (const script of scripts) assert.doesNotThrow(() => new Function(script));
+  assert.equal((ui.match(/function laneOf\(/g) || []).length, 1);
+  assert.equal((ui.match(/function sidebarStatus\(/g) || []).length, 1);
+  for (const expected of [
+    'width=device-width, initial-scale=1, viewport-fit=cover',
+    'apple-mobile-web-app-capable',
+    'apple-mobile-web-app-status-bar-style',
+    'manifest.webmanifest',
+    'data-tab="search"',
+    'id="create-modal"',
+    '/api/analytics',
+    '/api/search',
+    '/api/session/transcript',
+    '/api/interactions/respond',
+    '/api/remote/pair',
+    '@media (max-width: 760px)',
+    'devinpp.remoteDeviceToken',
+    'allow_once',
+    '始终拒绝',
+    'color-scheme: dark',
+    'detail-banner-stack',
+    'data-detail-view="transcript"',
+    'id="ledger-list"',
+    'async function load(fromPoll = false)',
+    '#transcript-panel details[open]',
+    "setInterval(() => { if (currentTab === \'sessions\') load(true); }, 3000)",
+    'class="table-scroll"><table class="utable"',
+    'pairingOfferHtml(r.activeOffer)',
+    '没有匹配结果',
+  ]) assert.ok(ui.includes(expected), `missing ${expected}`);
+});
+
+test('hud payload executes cleanly with interactive waiting and working sessions', () => {
+  function fakeElement(tag = 'div'): any {
+    const el: any = {
+      tagName: tag.toUpperCase(),
+      children: [] as any[],
+      childNodes: [] as any[],
+      style: {},
+      dataset: {},
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      parentElement: null,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(child: any) { child.parentElement = el; el.children.push(child); el.childNodes.push(child); return child; },
+      insertBefore(child: any) { child.parentElement = el; el.children.unshift(child); el.childNodes.unshift(child); return child; },
+      remove() { if (el.parentElement) el.parentElement.children = el.parentElement.children.filter((x: any) => x !== el); el.parentElement = null; },
+      setAttribute() {}, getAttribute: () => null, addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [], closest: () => null, matches: () => false,
+      compareDocumentPosition: () => 0, click() {}, focus() {},
+      getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }),
+      getClientRects: () => [],
+    };
+    Object.defineProperty(el, 'lastElementChild', { get: () => el.children[el.children.length - 1] ?? null });
+    return el;
+  }
+  const body = fakeElement('body');
+  const documentMock = {
+    body,
+    documentElement: fakeElement('html'),
+    createElement: (tag: string) => fakeElement(tag),
+    createElementNS: (_ns: string, tag: string) => fakeElement(tag),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    execCommand: () => true,
+  };
+  const windowMock = { innerWidth: 1280, open() {} };
+  const state = {
+    port: 3426,
+    features: {},
+    sessions: [],
+    queue: [],
+    dispatching: [],
+    pendingInteractions: [{ id: 'inter_0123456789abcdef01234567', sessionId: 'sq', kind: 'question', title: 'Pick', createdAt: '', expiresAt: '' }],
+    locals: [
+      { id: 'sq', title: 'question', assessment: { status: 'waiting_question', label: '等你回答' }, liveHook: null },
+      { id: 'sp', title: 'permission', assessment: { status: 'waiting_permission', label: '等你授权' }, liveHook: null },
+      { id: 'sw', title: 'working', assessment: { status: 'working', label: '运行中 · exec' }, liveHook: { toolName: 'exec', state: 'working' } },
+    ],
+  };
+  const localStorageMock = { getItem: () => null, setItem() {} };
+  const nodeConstants = { DOCUMENT_POSITION_PRECEDING: 2 };
+  const result = new Function('document', 'window', 'localStorage', 'Node', `return (${buildExpression(state)})`)(documentMock, windowMock, localStorageMock, nodeConstants);
+  assert.equal(result, 'devinpp-hud-ok');
+});
+
 test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
   const alerts = detectCooldown([{ type: 'notification', at: '2026-12-02T20:56:26.444Z', data: { message: 'Reached free model rate limit. Your limit will reset in 3 minutes (at 21:01 UTC).' } }]);
   assert.equal(alerts[0].evidence.resetSeconds, 274);

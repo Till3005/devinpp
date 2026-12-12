@@ -547,8 +547,11 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const perf = [];
       if (live.turn && live.turn.tps != null) perf.push('TPS ' + fmtStatusNum(Math.round(live.turn.tps)));
       if (live.usage && live.usage.input > 0) perf.push('cache ' + Math.round((live.usage.cache / live.usage.input) * 100) + '%');
-      const dotColor = a.status === 'needs_rescue' ? '#d9a13c' : a.status === 'at_risk' ? '#d9a13c' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
-      strip.appendChild(stripChip((a.label || '空闲') + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
+      const waiting = a.status === 'waiting_question' || a.status === 'waiting_permission';
+      const working = a.status === 'working';
+      const statusText = a.status === 'waiting_question' ? '等你回答' : a.status === 'waiting_permission' ? '等你授权' : working ? (prime.liveHook && prime.liveHook.toolName ? '运行·' + prime.liveHook.toolName : '运行中') : (a.label || '空闲');
+      const dotColor = waiting || a.status === 'needs_rescue' || a.status === 'at_risk' ? '#d9a13c' : working ? '#00ec7e' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
+      strip.appendChild(stripChip(statusText + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
       const primeRescue = rescueInfo(prime.id);
       if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
       if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
@@ -592,6 +595,15 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       empty.textContent = '本地无 session';
       strip.appendChild(empty);
       strip.title = '点击打开 Devin++ 控制台';
+    }
+    const pendingHud = ((state && state.pendingInteractions) || []);
+    const waitingQuestionCount = localsNow.filter((l) => l.assessment && l.assessment.status === 'waiting_question').length;
+    const waitingPermissionCount = localsNow.filter((l) => l.assessment && l.assessment.status === 'waiting_permission').length;
+    if (pendingHud.length || waitingQuestionCount || waitingPermissionCount) {
+      const chip = stripChip((pendingHud.length || waitingQuestionCount + waitingPermissionCount) + ' 条待交互', '#d9a13c', '等你回答 ' + waitingQuestionCount + ' · 等你授权 ' + waitingPermissionCount + '\\n点击打开 Devin++ 控制台处理');
+      chip.style.cursor = 'pointer';
+      chip.onclick = (event) => { event.stopPropagation(); window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
+      strip.appendChild(chip);
     }
     if (cloud.quota) {
       const quotaBurn = quotaBurnInfo();

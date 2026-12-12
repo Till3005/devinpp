@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Devin++ — Rescue Plane</title>
 <link rel="icon" href="/design/devinpp-mark-white.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -55,6 +58,7 @@
 </script>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #141414;
     --shell: #0f0f0f;
     --panel: #141414;
@@ -100,6 +104,21 @@
     :where(.metric-card,.usage-section,.proof-card,.context-card,.session-card,.board-kpi,.setting-section,.plugin-card,.timeline,.queue) { corner-shape: superellipse(1.25); }
     :where(.session-status,.lane-count,.proof-status,.switch,.quota-ring,.proof-score) { corner-shape: round; }
   }
+
+
+  .usage-hero .actions{gap:7px;margin-top:9px;flex-direction:row!important;flex-wrap:wrap;align-items:center}.usage-hero .actions a{text-decoration:none;color:inherit}
+  .detail-banner-stack{padding:12px 30px 0}.detail-banner-stack:empty{display:none}.detail-view-switch{display:flex;gap:6px;margin-bottom:12px}
+  #transcript-panel{min-width:0}#ledger-list{min-width:0}
+  html,body{max-width:100%;overflow-x:hidden}.content,.detail-head,.panels,.settings-box,.usage-wrap{min-width:0}
+  .remote-badge,.pending-chip,.scope-chip{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:2px 8px;border-radius:999px;background:rgba(217,161,60,.1);color:var(--amber);font-size:11px}
+  .pending-panel{border:1px solid rgba(217,161,60,.28);background:rgba(217,161,60,.06);border-radius:12px;padding:12px;margin:10px 0}
+  .interaction-card{border-top:1px solid rgba(255,255,255,.07);padding-top:10px;margin-top:10px}.interaction-card:first-of-type{border-top:0;margin-top:0;padding-top:0}
+  .choice-pill{min-height:30px;border:1px solid rgba(255,255,255,.08);border-radius:999px;background:rgba(255,255,255,.03);color:var(--text);padding:4px 10px;cursor:pointer}.choice-pill.on{border-color:var(--green);color:var(--green)}
+  .transcript-message{border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px;margin:8px 0;background:rgba(255,255,255,.025)}.transcript-message.user{border-color:rgba(122,167,201,.22)}
+  .tool-card{margin:6px 0;padding:8px;border-radius:8px;background:rgba(255,255,255,.025);font-size:12px}.tool-card pre,.search-snippet{white-space:pre-wrap;word-break:break-word}mark{background:rgba(217,161,60,.35);color:inherit;border-radius:2px}
+  .modal-backdrop{position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,.58);display:none;align-items:center;justify-content:center;padding:20px}.modal-backdrop.open{display:flex}.modal-card{width:min(720px,100%);max-height:88vh;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:var(--panel);padding:16px;box-shadow:var(--shadow-overlay)}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.remote-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px 17px;align-items:end}.form-grid label,.remote-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--dim)}.form-grid input,.form-grid select,.form-grid textarea,.remote-form input,.remote-form select,#global-search-input,.search-filter{min-height:32px;border-radius:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:5px 8px}.form-grid textarea{grid-column:1/-1;min-height:120px;resize:vertical}
+  .analytics-table{width:100%;border-collapse:collapse;font-size:12px}.analytics-table th,.analytics-table td{padding:7px;border-bottom:1px solid rgba(255,255,255,.05);text-align:left}.analytics-bar{height:7px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}.analytics-bar i{display:block;height:100%;background:var(--green)}
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
   }
@@ -813,17 +832,26 @@
     *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
     .boot-hex, .boot-plus, .boot-word { animation: none !important; opacity: 1; transform: none; }
   }
+  @media (max-width: 760px) {
+    body{overflow-x:hidden}.topbar{position:static;padding:8px}.rail{position:fixed;left:0;right:0;bottom:0;z-index:9000;background:var(--shell);border-top:1px solid rgba(255,255,255,.08);padding-bottom:env(safe-area-inset-bottom)}
+    .rail .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr));width:100%;box-sizing:border-box}.tab{min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;padding:0 2px;width:auto}.tab svg{width:18px;height:18px}.tab span{display:block}
+    .content{padding-bottom:76px}.main,.board-grid,.settings-grid,.metric-grid,.form-grid{grid-template-columns:1fr!important}.btn,button{min-height:36px}.sidebar{display:none}.board-toolbar,.board-search{width:100%}.board-hero,.detail-head,.actions{flex-direction:column;align-items:stretch}.quota{display:none}
+  }
+
+
 </style>
 </head>
 <body data-tab="sessions">
+<div class="modal-backdrop" id="create-modal"><div class="modal-card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">新建会话</h2><button class="btn" onclick="closeCreateModal()">关闭</button></div><div id="create-options-status" style="color:var(--dim);font-size:12px;margin:8px 0">加载工作区与模型…</div><div class="form-grid"><label>工作区<select id="create-workspace"></select></label><label id="custom-workspace-row">自定义路径<input id="create-custom-cwd" placeholder="/path/to/project"></label><label>过滤模型<input id="create-model-filter" placeholder="输入模型名过滤" oninput="fillCreateModels()"></label><label>模型<select id="create-model"></select></label><textarea id="create-prompt" placeholder="要给 Devin 的第一个指令… (Cmd/Ctrl+Enter 提交)"></textarea></div><div id="create-cost-note" style="font-size:11px;color:var(--dim);margin:8px 0"></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn primary" onclick="submitCreateSession()">创建并发送</button></div></div></div>
+
   <div class="topbar">
     <div class="logo"><span class="logo-mark" aria-hidden="true"><img src="/design/devinpp-mark-white.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>Devin++<em>Rescue Plane</em></div>
     <div class="rail">
       <div class="tabs">
-        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="状态" aria-label="状态" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>状态</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
+        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="search" title="搜索" aria-label="搜索" onclick="switchTab('search')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>搜索</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="状态" aria-label="状态" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>状态</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
       </div>
     </div>
-    <div class="quota">
+    <div id="remote-badge"></div><div class="quota">
       <div id="conn">daemon <b>连接中…</b></div>
       <div class="quota-plan">计划 <b>Devin Max</b></div>
       <div class="quota-cloud" style="color:var(--faint)">云端额度见 Desktop HUD</div>
@@ -871,15 +899,23 @@ function dismissBootLoader() {
   }, wait);
 }
 
-async function load() {
+async function load(fromPoll = false) {
   try {
     const r = await fetch('/api/state');
+    if (r.status === 401) { renderRemoteSignin(); dismissBootLoader(); return; }
     state = await r.json();
+    if (window.devinppDeviceToken && !remoteDevice) fetch('/api/remote/me').then((x) => x.ok ? x.json() : null).then((d) => { remoteDevice = d?.device || null; renderRemoteBadge(); }).catch(() => {});
     void loadUiRegistry();
     $('#conn').innerHTML = 'daemon <b>已连接</b>';
     renderSidebar();
-    if (selected) renderDetail();
-    else if (currentTab === 'sessions') renderBoard();
+    const active = document.activeElement;
+    const userIsEditing = !!document.querySelector('#create-modal.open')
+      || !!(active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && $('#content')?.contains(active))
+      || !!document.querySelector('#transcript-panel details[open]');
+    if (!(fromPoll && userIsEditing)) {
+      if (selected) renderDetail();
+      else if (currentTab === 'sessions') renderBoard();
+    }
   } catch (e) {
     $('#conn').innerHTML = 'daemon <b style="color:var(--red)">断开</b>';
   }
@@ -894,6 +930,10 @@ function statusOf(s) {
 
 function sidebarStatus(item) {
   const lane = laneOf(item);
+  const status = item.assessment?.status;
+  if (status === 'waiting_question') return ['cool', '等你回答'];
+  if (status === 'waiting_permission') return ['cool', '等你授权'];
+  if (status === 'working') return ['run', item.liveHook?.toolName ? `运行中 · ${item.liveHook.toolName}` : '运行中'];
   if (lane === 'rescue') return ['cool', '要救'];
   if (lane === 'active') return ['run', '可能在跑'];
   if (lane === 'risk') return ['idle', '风险'];
@@ -936,9 +976,9 @@ function renderSidebar() {
   }).join('') || `<div style="padding:14px;color:var(--faint);font-size:12px">${sessionQuery ? '没有匹配结果<br>试试 session id、模型或状态关键词' : '暂无 session<br>跑一次 smoke 或 watch 后出现'}</div>`;
 }
 
-window.select = async (id) => { selected = id; document.body.classList.add('has-selection'); renderSidebar(); renderDetail(); };
+window.select = async (id, preserveAround = false) => { selected = id; if (!preserveAround) transcriptAround = null; document.body.classList.add('has-selection'); renderSidebar(); renderDetail(); };
 
-async function renderDetail() {
+async function renderDetailBase() {
   const live = (state.sessions || []).find(x => x.id === selected);
   const local = (state.locals || []).find(x => x.id === selected);
   if (!live && !local) return;
@@ -978,7 +1018,7 @@ async function renderDetail() {
       <div class="detail-title-block">
         <button class="back-link" onclick="backToBoard()" aria-label="返回控制板">← 控制板</button>
         <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
-        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}</p>
+        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}${local?.agent_mode ? ` · ${esc(local.agent_mode)}` : ''}</p>${local?.working_directory ? `<p style="font-family:var(--mono);font-size:10px;word-break:break-all">${esc(local.working_directory)}</p>` : ''}
       </div>
       <div class="actions detail-actions">
         ${s.watching
@@ -986,7 +1026,7 @@ async function renderDetail() {
           : `<button class="btn primary" onclick="watch(false)">开始观察</button>
              <button class="btn danger" onclick="watch(true)">强制接管</button>`}
         ${canInterrupt ? `<button class="btn danger" onclick="interruptTurn()">停止本轮</button>` : ''}
-        <button class="btn" onclick="exportSession()">导出</button>
+        <button class="btn" onclick="exportSession()">导出 JSON</button><button class="btn" onclick="location.href='/api/session/export?session='+encodeURIComponent(selected)+'&format=md'">导出 MD</button>
         <button class="btn quiet-danger" onclick="deleteSession()">删除</button>
       </div>
     </div>
@@ -1008,6 +1048,9 @@ async function renderDetail() {
     ${cool ? `<div class="banner">检测到模型冷却 — 可排队恢复；daemon 会先探针，再按优先级续跑</div>` : ''}
     <div class="panels">
       <div class="timeline">
+        <div class="detail-view-switch"><button class="btn" data-detail-view="transcript" onclick="setDetailView('transcript')">对话与活动</button><button class="btn" data-detail-view="ledger" onclick="setDetailView('ledger')">原始事件流</button></div>
+        <div id="transcript-panel">加载 transcript…</div>
+        <div id="ledger-list">
         <h3>事件时间线 (append-only ledger)</h3>
         ${(() => {
           const rows = [];
@@ -1030,6 +1073,7 @@ async function renderDetail() {
           }
           return rows.join('');
         })() || '<div class="timeline-empty">暂无事件</div>'}
+        </div>
       </div>
       <div class="queue">
         <h3>救援 Recovery</h3>
@@ -1044,7 +1088,8 @@ async function renderDetail() {
           ${pendingQueue ? `<button class="btn danger" onclick="dispatchQueue()">发送队列</button>` : ''}
           <button class="btn" onclick="copyRescue()">复制命令</button>
         </div>`}
-        <div style="margin-top:10px;display:flex;gap:6px;align-items:center">
+        <div style="margin-top:10px"><select id="steer-model" title="本轮模型" style="width:100%;height:30px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:0 8px;font-size:12px;outline:none"><option value="">保持当前模型</option></select></div>
+        <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
           <input id="steer-text" placeholder="转向/补充指令；活动回合会在下一步读取" style="flex:1;min-width:0;height:28px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:0 8px;font-size:12px;outline:none">
           <button class="btn" onclick="steerSession()">转向/发送</button>
         </div>
@@ -1203,7 +1248,7 @@ window.steerSession = async () => {
   const text = (input?.value || '').trim();
   if (!text) return;
   if (!confirm('发送转向/补充指令会占用一次 session prompt；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;
-  const r = await fetch('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: selected, text }) });
+  const r = await fetch('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: selected, text, modelId: $('#steer-model')?.value || undefined, async: true }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert('转向失败：' + (body.error || r.status));
   else {
@@ -1328,7 +1373,8 @@ window.switchTab = (tab) => {
   document.body.dataset.tab = tab;
   try { history.replaceState(null, '', '#' + tab); } catch (e) {}
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
-  if (tab === 'usage') renderUsage();
+  if (tab === 'search') renderSearch();
+  else if (tab === 'usage') renderUsage();
   else if (tab === 'proofs') renderProofs();
   else if (tab === 'settings') renderSettings();
   else if (tab === 'plugins') renderPlugins();
@@ -1350,9 +1396,10 @@ function boardItems() {
 
 function laneOf(item) {
   const status = item.assessment?.status;
+  if (status === 'waiting_question' || status === 'waiting_permission') return 'attention';
   if (status === 'needs_rescue') return 'rescue';
   if (item.burn?.level === 'critical' || item.burn?.level === 'warning') return 'risk';
-  if (status === 'possibly_active') return 'active';
+  if (status === 'working' || status === 'possibly_active') return 'active';
   if (status === 'at_risk') return 'risk';
   return 'idle';
 }
@@ -1388,8 +1435,9 @@ function queueItemDetails(q) {
 
 function renderBoard() {
   const lanes = [
+    ['attention', '等你处理', 'var(--amber)'],
     ['rescue', '要救', 'var(--amber)'],
-    ['active', '可能在跑', 'var(--blue)'],
+    ['active', '运行中', 'var(--blue)'],
     ['risk', '风险', 'var(--red)'],
     ['idle', '空闲', 'var(--faint)'],
   ];
@@ -1397,6 +1445,7 @@ function renderBoard() {
   const allItems = boardItems();
   const grouped = Object.fromEntries(lanes.map(([id]) => [id, []]));
   for (const item of items) grouped[laneOf(item)].push(item);
+  grouped.attention.sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
   grouped.rescue.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
   grouped.active.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
   for (const lane of ['risk', 'idle']) grouped[lane].sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
@@ -1427,16 +1476,20 @@ function renderBoard() {
           <p>${items.length} / ${allItems.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</p>
         </div>
         <div class="board-toolbar">
+          <button class="btn primary" onclick="openCreateModal()">+ 新建会话</button>
           <label class="board-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="board-search" type="search" aria-label="搜索 session" placeholder="搜索 session、模型或状态" value="${esc(sessionQuery)}" oninput="setSessionQuery(this.value)"></label>
           <button class="btn" onclick="runProbe()" title="发送一次最小免费模型 prompt，验证限流是否解除">探测限流</button>
         </div>
       </header>
       <div class="board-kpis">
+        ${kpi('等你处理', laneCount('attention') + (state.pendingInteractions || []).length, '问题/权限待处理', laneCount('attention') ? 'warn' : '')}
         ${kpi('要救', laneCount('rescue'), '需要立即处理', laneCount('rescue') ? 'danger' : '')}
+        ${kpi('运行中', laneCount('active'), 'working + possibly_active')}
         ${kpi('风险', laneCount('risk'), 'cache/成本/上下文风险', laneCount('risk') ? 'warn' : '')}
         ${kpi('观察中', watchingCount, 'devin++ watcher 已接管')}
         ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '完成回合吞吐')}
       </div>
+      ${renderPendingInteractions((state.pendingInteractions || []))}
       <div class="probe-strip ${probeClass}">
         <span class="probe-dot"></span><span>${esc(probeText)}</span>
       </div>
@@ -1476,6 +1529,8 @@ function renderSessionCard(item) {
       </div>
       <div class="session-meta">${esc(metaBits.join(' · '))}</div>
       <div class="session-chip-row">
+        ${item.working_directory ? `<span class="session-chip subtle" title="${esc(item.working_directory)}"><small>项目</small>${esc(String(item.working_directory).split('/').filter(Boolean).pop() || item.working_directory)}</span>` : ''}
+        ${item.liveHook?.toolName ? `<span class="session-chip good" title="${esc(item.liveHook.toolSummary || item.liveHook.toolName)}"><small>工具</small>${esc(item.liveHook.toolName)}</span>` : ''}
         ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
         ${item.burnWindow?.totalTokens ? metricChip('10m 压力', fmt(item.burnWindow.totalTokens) + (item.burnWindow.tokensPerMin ? ` · ${fmt(Math.round(item.burnWindow.tokensPerMin))}/min` : ''), item.burn?.level === 'critical' ? 'critical' : item.burn?.level === 'warning' ? 'warning' : '') : ''}
         ${metricChip('峰值上下文', item.tokens ? fmt(item.tokens) : '')}
@@ -1546,10 +1601,14 @@ function renderUsageChart(dayEntries) {
   </div>`;
 }
 
-async function renderUsage() {
-  const d = await fetch('/api/usage').then((r) => r.json()).catch(() => null);
-  const cloud = await fetch('/api/cloud').then((r) => r.json()).catch(() => null);
-  const cloudActions = await fetch('/api/cloud-actions').then((r) => r.json()).catch(() => null);
+async function renderUsageBase() {
+  const [d, cloud, cloudActions, usageAnalytics] = await Promise.all([
+    fetch('/api/usage').then((r) => r.json()).catch(() => null),
+    fetch('/api/cloud').then((r) => r.json()).catch(() => null),
+    fetch('/api/cloud-actions').then((r) => r.json()).catch(() => null),
+    fetch('/api/analytics').then((r) => r.json()).catch(() => null),
+  ]);
+  window.__devinppUsageAnalytics = usageAnalytics;
   if (!d) { $('#content').innerHTML = '<div class="empty">daemon 断开<div>刷新页面或重启 daemon 后重试</div></div>'; return; }
 
   const allSessions = d.sessions || [];
@@ -1708,7 +1767,7 @@ async function renderUsage() {
     <div class="usage-wrap">
       <div class="usage-hero">
         <h2>用量与成本</h2>
-        <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p>
+        <p>先看额度和趋势，再对账到具体 session。所有吞吐数字只来自观测到的完成回合；未观测 session 显示空值，不做猜测。</p><div class="actions"><a class="mini-btn" href="/api/usage/export?format=csv&section=sessions">CSV (Sessions)</a><a class="mini-btn" href="/api/usage/export?format=csv&section=models">CSV (Models)</a><a class="mini-btn" href="/api/usage/export?format=csv&section=projects">CSV (Projects)</a><a class="mini-btn" href="/api/usage/export?format=csv&section=days">CSV (Days)</a><a class="mini-btn" href="/api/usage/export?format=md">Markdown 报告</a></div>
       </div>
       <div class="metric-grid">
         <div class="metric-card quota-card"><div class="metric-label"><span>组织周额度</span><span style="color:${quotaTone}">●</span></div><div class="quota-card-body">${quotaRing || '<div class="metric-value">–</div>'}<div><div class="metric-sub" title="${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待官方云端同步')}">${esc(quota ? `今日 ${quota.daily_percentage}% · 透支余额 ${fmtDecimal(quota.overage_balance)}` : '等待官方云端同步')}</div><div class="metric-note">${quota ? `官方 quota API 被动同步${cloud?.at ? ` · ${relTime(Date.parse(cloud.quotaAt || cloud.at) / 1000)}` : ''}` : '打开带注入的 Desktop 后显示'}</div></div></div></div>
@@ -1806,7 +1865,7 @@ async function renderProofs() {
   </div>`;
 }
 
-async function renderSettings() {
+async function renderSettingsBase() {
   const p = await fetch('/api/policy').then((r) => r.json()).catch(() => null);
   const mw = await fetch('/api/middleware').then((r) => r.json()).catch(() => null);
   const hook = await fetch('/api/notification-webhook').then((r) => r.json()).catch(() => null);
@@ -2066,7 +2125,8 @@ document.addEventListener('keydown', (event) => {
   const editing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || '');
   if (event.key === '/' && !editing) {
     event.preventDefault();
-    ($('#board-search') || $('#session-search'))?.focus();
+    if (currentTab === 'search') $('#global-search-input')?.focus();
+    else ($('#board-search') || $('#session-search'))?.focus();
     return;
   }
   if (event.key === 'Escape' && [$('#session-search'), $('#board-search')].includes(document.activeElement)) {
@@ -2087,6 +2147,160 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+
+let remoteDevice = null, createOptionsCache = null, detailView = 'transcript', transcriptAround = null;
+function renderRemoteSignin() {
+  document.body.classList.remove('has-selection');
+  $('#content').innerHTML = `<div class="usage-wrap"><div class="usage-hero"><h2>远程配对</h2><p>这台设备还没有配对或令牌已撤销。请在 Mac 的 Devin++ 设置里生成二维码并扫码；也可以手动粘贴设备令牌。</p></div><section class="usage-section"><div class="section-body" style="display:flex;gap:8px;flex-wrap:wrap"><input id="remote-token-input" class="settings-input" style="flex:1;min-width:220px" placeholder="dpp_..." autocomplete="off"><button class="btn primary" onclick="saveRemoteToken()">连接</button></div></section></div>`;
+}
+window.saveRemoteToken = () => { const v = $('#remote-token-input')?.value.trim(); if (!v) return alert('请输入设备令牌'); localStorage.setItem('devinpp.remoteDeviceToken', v); location.reload(); };
+function renderRemoteBadge() {
+  const el = $('#remote-badge'); if (!el) return;
+  el.innerHTML = remoteDevice ? `<span class="remote-badge">远程 · ${esc(remoteDevice.name)}</span> <button class="btn" style="min-height:22px;height:22px;font-size:10px" onclick="disconnectRemoteDevice()">断开设备</button>` : '';
+  document.querySelectorAll('.tab[data-tab="plugins"]').forEach((tab) => { tab.style.display = remoteDevice ? 'none' : ''; });
+}
+window.disconnectRemoteDevice = () => { localStorage.removeItem('devinpp.remoteDeviceToken'); location.reload(); };
+function interactionInputHtml(field) {
+  const name = esc(field.name), label = esc(field.title || field.name), desc = field.description ? `<small style="color:var(--dim)">${esc(field.description)}</small>` : '';
+  if (field.type === 'boolean') return `<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" data-field="${name}" data-type="boolean" ${field.defaultValue === true ? 'checked' : ''}> ${label}${field.required ? ' *' : ''}</label>${desc}`;
+  if (field.type === 'number' || field.type === 'integer') return `<label>${label}${field.required ? ' *' : ''}<input type="number" data-field="${name}" data-type="${field.type}" ${field.minimum != null ? `min="${field.minimum}"` : ''} ${field.maximum != null ? `max="${field.maximum}"` : ''} value="${esc(field.defaultValue ?? '')}"></label>${desc}`;
+  if (field.enumValues?.length) {
+    const multi = field.type === 'multi_select';
+    return `<div data-choice-wrap="${name}" data-type="${multi ? 'multi_select' : 'enum'}" data-allow-other="${field.allowOther ? 1 : 0}"><div style="font-size:12px;margin-bottom:5px">${label}${field.required ? ' *' : ''}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${field.enumValues.map((v, i) => `<button type="button" class="choice-pill" data-value="${esc(v)}" onclick="toggleInteractionChoice(this,${multi})">${esc(field.enumNames?.[i] || v)}</button>`).join('')}</div>${!multi && field.allowOther ? `<input class="settings-input" data-other="${name}" placeholder="其他答案" style="width:100%;margin-top:6px" oninput="this.closest('[data-choice-wrap]').querySelectorAll('.choice-pill').forEach(b=>b.classList.remove('on'))">` : ''}</div>${desc}`;
+  }
+  return `<label>${label}${field.required ? ' *' : ''}<input class="settings-input" style="width:100%" data-field="${name}" data-type="string" value="${esc(field.defaultValue ?? '')}"></label>${desc}`;
+}
+window.toggleInteractionChoice = (btn, multi) => {
+  if (!multi) btn.parentElement.querySelectorAll('.choice-pill').forEach((b) => b.classList.remove('on'));
+  btn.classList.toggle('on');
+  const other = btn.closest('[data-choice-wrap]')?.querySelector('[data-other]'); if (other) other.value = '';
+};
+function renderPendingInteractions(items) {
+  if (!items.length) return '';
+  return `<section class="pending-panel"><h3 style="margin:0 0 6px">待交互 <span class="pending-chip">${items.length}</span></h3>${items.map((it) => `<div class="interaction-card" data-interaction="${esc(it.id)}"><b>${esc(it.title)}</b>${it.message ? `<p>${esc(it.message)}</p>` : ''}${it.kind === 'permission' ? `<div style="font-size:12px;color:var(--dim)">${esc(it.toolName || '')}</div>${it.toolSummary ? `<pre class="search-snippet">${esc(it.toolSummary)}</pre>` : ''}<div style="display:flex;gap:6px;flex-wrap:wrap">${(it.decisions || []).map((d) => `<button class="btn ${d.decision.startsWith('reject') ? 'danger' : 'primary'}" onclick="respondPermission('${esc(it.id)}','${esc(d.decision)}')">${esc({allow_once:'允许本次',allow_session:'本会话允许',reject_once:'拒绝本次',reject_always:'始终拒绝'}[d.decision] || d.label)}</button>`).join('')}</div>` : `<div class="remote-form" style="display:grid;gap:8px">${(it.fields || []).map(interactionInputHtml).join('')}</div><div style="display:flex;gap:6px;margin-top:8px"><button class="btn primary" onclick="respondQuestion('${esc(it.id)}','accept')">提交回答</button><button class="btn" onclick="respondQuestion('${esc(it.id)}','decline')">跳过</button><button class="btn danger" onclick="respondQuestion('${esc(it.id)}','cancel')">取消</button></div>`}</div>`).join('')}</section>`;
+}
+async function postInteraction(id, body) { const r = await fetch('/api/interactions/respond', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...body }) }); if (!r.ok) alert((await r.json().catch(() => ({}))).error || '提交失败'); await load(); }
+window.respondPermission = (id, decision) => postInteraction(id, { decision });
+window.respondQuestion = (id, action) => {
+  if (action !== 'accept') return postInteraction(id, { action });
+  const root = document.querySelector(`[data-interaction="${CSS.escape(id)}"]`); const content = {};
+  root?.querySelectorAll('[data-field]').forEach((el) => { const type = el.dataset.type; if (type === 'boolean') content[el.dataset.field] = el.checked; else if (el.value !== '') content[el.dataset.field] = type === 'number' || type === 'integer' ? Number(el.value) : el.value; });
+  root?.querySelectorAll('[data-choice-wrap]').forEach((wrap) => { const vals = [...wrap.querySelectorAll('.choice-pill.on')].map((b) => b.dataset.value); const other = wrap.querySelector('[data-other]')?.value.trim(); if (wrap.dataset.type === 'multi_select') content[wrap.dataset.choiceWrap] = vals; else if (other) content[wrap.dataset.choiceWrap] = other; else if (vals[0]) content[wrap.dataset.choiceWrap] = vals[0]; });
+  postInteraction(id, { action, content });
+};
+async function renderDetail() {
+  await renderDetailBase();
+  document.querySelector('.detail-banner-stack')?.remove();
+  const stack = document.createElement('div');
+  stack.className = 'detail-banner-stack';
+  const selectedInteractions = (state.pendingInteractions || []).filter((it) => it.sessionId === selected);
+  const activeTurn = (state.activeTurns || []).find((t) => t.sessionId === selected);
+  stack.innerHTML = `${renderPendingInteractions(selectedInteractions)}${activeTurn ? `<div class="banner" style="margin:0 0 10px">Active Turn · ${esc(activeTurn.status)} · ${esc(activeTurn.appliedModelId || '当前模型')}${activeTurn.lastSnippet ? ` · ${esc(activeTurn.lastSnippet)}` : ''}</div>` : ''}`;
+  const panels = $('#content .panels');
+  if (panels) panels.before(stack);
+  fillSteerModels();
+  await renderTranscriptPanel();
+  setDetailView(detailView);
+}
+window.setDetailView = (view) => {
+  detailView = view;
+  const transcript = $('#transcript-panel');
+  const ledger = $('#ledger-list');
+  if (transcript) transcript.style.display = view === 'transcript' ? '' : 'none';
+  if (ledger) ledger.style.display = view === 'ledger' ? '' : 'none';
+  document.querySelectorAll('[data-detail-view]').forEach((btn) => btn.classList.toggle('primary', btn.dataset.detailView === view));
+};
+async function fillSteerModels() {
+  const sel = $('#steer-model'); if (!sel || sel.options.length > 1) return;
+  if (!createOptionsCache) createOptionsCache = fetch('/api/create-options').then((r) => r.json()).catch(() => ({ models: [] }));
+  const options = await createOptionsCache;
+  for (const m of options?.models || []) sel.insertAdjacentHTML('beforeend', `<option value="${esc(m.uid)}">${esc(m.label || m.uid)}${m.free ? ' · Free' : ' · Paid'}</option>`);
+}
+async function renderTranscriptPanel() {
+  const host = $('#transcript-panel'); if (!host || !selected) return;
+  const data = await fetch(`/api/session/transcript?session=${encodeURIComponent(selected)}&limit=80&thinking=1${transcriptAround ? `&around=${transcriptAround}` : ''}`).then((r) => r.ok ? r.json() : null).catch(() => null);
+  if (!data) { host.innerHTML = '<div class="empty">transcript 不可用</div>'; return; }
+  host.innerHTML = `<div style="color:var(--dim);font-size:11px">${esc(data.workingDirectory || '')} · ${esc(data.agentMode || '')}</div>${(data.subagents || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${data.subagents.map((a) => `<span class="scope-chip"><i style="width:5px;height:5px;border-radius:50%;background:${a.active ? 'var(--green)' : 'var(--faint)'}"></i>subagent ${esc(a.agentId)}</span>`).join('')}</div>` : ''}${(data.messages || []).map((m) => `<article class="transcript-message ${m.role}"><div style="font-size:11px;color:var(--dim)">${m.role === 'user' ? 'User' : 'Assistant'} · ${new Date(m.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${esc(m.text || '')}</div>${m.thinking ? `<details><summary>thinking</summary><pre class="search-snippet">${esc(m.thinking)}</pre></details>` : ''}${(m.tools || []).map((t) => `<div class="tool-card"><span class="scope-chip">${esc(t.kind)} · ${esc(t.status)}</span> <b>${esc(t.title)}</b>${(t.paths || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}${t.commandPreview ? `<details><summary>command</summary><pre>${esc(t.commandPreview)}</pre></details>` : ''}${t.outputPreview ? `<details><summary>output</summary><pre>${esc(t.outputPreview)}</pre></details>` : ''}</div>`).join('')}<div style="font-size:10px;color:var(--faint)">${esc(m.model || '')} in ${fmt(m.inputTokens)} out ${fmt(m.outputTokens)} TTFT ${m.ttftMs || '–'}ms TPS ${m.tps || '–'}</div></article>`).join('')}`;
+}
+window.openSessionAtNode = (sessionId, nodeId) => { transcriptAround = nodeId; detailView = 'transcript'; switchTab('sessions'); select(sessionId, true); };
+async function renderSearch() {
+  $('#content').innerHTML = `<div class="usage-wrap"><div class="usage-hero"><h2>全文搜索</h2><p>跨本地 session 的 FTS5 搜索；无 FTS 时自动降级 LIKE。</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="global-search-input" style="flex:1;min-width:220px" placeholder="搜索内容" oninput="debouncedGlobalSearch()" onkeydown="if(event.key==='Enter')runGlobalSearch()"><select id="search-role" class="search-filter" onchange="runGlobalSearch()"><option value="">全部</option><option value="user">user</option><option value="assistant">assistant</option></select><input id="search-project" class="search-filter" placeholder="项目过滤" oninput="debouncedGlobalSearch()"><button class="btn primary" onclick="runGlobalSearch()">搜索</button></div><div id="search-results" style="margin-top:12px"></div></div>`;
+}
+let searchTimer = null; window.debouncedGlobalSearch = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runGlobalSearch, 250); };
+window.runGlobalSearch = async () => {
+  const q = $('#global-search-input')?.value.trim() || ''; if (!q) return;
+  const params = new URLSearchParams({ q, limit: '40' }); if ($('#search-role')?.value) params.set('role', $('#search-role').value); if ($('#search-project')?.value) params.set('project', $('#search-project').value);
+  const data = await fetch('/api/search?' + params).then((r) => r.json()).catch(() => null); const host = $('#search-results'); if (!host) return;
+  const terms = q.split(/\s+/).filter(Boolean).slice(0, 6).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const mark = (text) => { let safe = esc(text); for (const term of terms) if (term) safe = safe.replace(new RegExp(`(${term})`, 'ig'), '<mark>$1</mark>'); return safe; };
+  const hits = data?.hits || [];
+  host.innerHTML = data ? `<div style="color:var(--dim);margin:8px 0">${hits.length} hits · <span class="scope-chip">${esc(data.mode.toUpperCase())}</span></div>${hits.length ? hits.map((h) => `<article class="transcript-message" onclick="openSessionAtNode('${esc(h.sessionId)}',${h.nodeId})" style="cursor:pointer"><b>${esc(h.title || h.sessionId)}</b> <span class="scope-chip">${esc(h.role)}</span><div style="font-size:11px;color:var(--dim)">${esc((h.workingDirectory || '').split('/').pop() || '')} · ${new Date(h.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${mark(h.snippet)}</div></article>`).join('') : '<div class="empty-block"><b>没有匹配结果</b><span>换个关键词，或去掉 role/project 过滤。</span></div>'}` : '<div class="empty">搜索失败</div>';
+};
+async function openCreateModal() {
+  $('#create-modal').classList.add('open');
+  createOptionsCache = await fetch('/api/create-options').then((r) => r.json()).catch(() => null);
+  const ws = $('#create-workspace'); ws.innerHTML = (createOptionsCache?.workspaces || []).map((w) => `<option value="${esc(w.path)}">${esc(w.label)} · ${w.sessionCount} sessions${w.exists ? '' : ' (不存在)'}</option>`).join('');
+  $('#custom-workspace-row').style.display = remoteDevice ? 'none' : '';
+  $('#create-cost-note').textContent = createOptionsCache?.policy ? `Cost Guard: ${createOptionsCache.policy.mode} · allow ${(createOptionsCache.policy.allowedModels || []).join(', ')}` : '';
+  fillCreateModels(); $('#create-options-status').textContent = createOptionsCache ? '选择工作区、模型和第一条指令。' : 'create-options 加载失败';
+}
+window.openCreateModal = openCreateModal; window.closeCreateModal = () => $('#create-modal').classList.remove('open');
+window.fillCreateModels = () => {
+  const q = ($('#create-model-filter')?.value || '').toLowerCase(); const groups = {};
+  for (const m of createOptionsCache?.models || []) if (!q || (m.label + m.uid).toLowerCase().includes(q)) (groups[m.familyLabel || 'Models'] ||= []).push(m);
+  $('#create-model').innerHTML = Object.entries(groups).map(([g, rows]) => `<optgroup label="${esc(g)}">${rows.map((m) => `<option value="${esc(m.uid)}">${esc(m.label || m.uid)} · ${m.free ? 'Free' : 'Paid'}${m.contextTokens ? ` · ${Math.round(m.contextTokens / 1000)}k` : ''}${m.costSummary ? ` · ${esc(m.costSummary)}` : ''}</option>`).join('')}</optgroup>`).join('');
+};
+$('#create-prompt')?.addEventListener?.('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submitCreateSession(); });
+window.submitCreateSession = async () => {
+  const prompt = $('#create-prompt').value.trim(); if (!prompt) return alert('请输入 prompt');
+  const cwd = (!remoteDevice && $('#create-custom-cwd')?.value.trim()) || $('#create-workspace').value;
+  const r = await fetch('/api/session/create', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, prompt, modelId: $('#create-model').value || undefined, async: true }) });
+  const d = await r.json().catch(() => ({})); if (!r.ok) return alert(d.error || '创建失败');
+  closeCreateModal(); showToast('会话创建已提交'); await load(); if (d.turn?.sessionId) select(d.turn.sessionId);
+};
+async function renderUsage() {
+  await renderUsageBase();
+  const a = window.__devinppUsageAnalytics || await fetch('/api/analytics').then((r) => r.json()).catch(() => null);
+  const wrap = $('#content .usage-wrap');
+  if (!a || !wrap) return;
+  const bytes = (n) => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(1) + ' MB';
+  const msText = (v) => v == null ? '–' : Math.round(Number(v)) + ' ms';
+  const tpsText = (v) => v == null ? '–' : Number(v).toFixed(1);
+  const card = (label, value, sub) => `<div class="metric-card"><div class="metric-label"><span>${label}</span></div><div class="metric-value">${value}</div><div class="metric-sub">${sub}</div></div>`;
+  const storageTotal = (a.storage?.dbBytes || 0) + (a.storage?.walBytes || 0) + (a.storage?.logsBytes || 0) + (a.storage?.summariesBytes || 0);
+  wrap.insertAdjacentHTML('beforeend', `<div class="metric-grid">${card('TTFT p50 / p95', `${msText(a.latency?.ttftP50Ms)} / ${msText(a.latency?.ttftP95Ms)}`, '完成回合首个 token 延迟')}${card('TPS p50 / p95', `${tpsText(a.latency?.tpsP50)} / ${tpsText(a.latency?.tpsP95)}`, '完成回合输出吞吐')}${card('DB + WAL', `${bytes((a.storage?.dbBytes || 0) + (a.storage?.walBytes || 0))}`, `logs ${bytes(a.storage?.logsBytes || 0)} · summaries ${bytes(a.storage?.summariesBytes || 0)}`)}${card('本地存储合计', bytes(storageTotal), 'sessions.db、WAL、logs、summaries')}</div><section class="usage-section"><header><h3>按项目归因</h3><span>sessions、turns、token 与 subagent 分布</span></header><div class="section-body"><div class="table-scroll"><table class="utable"><tr><th>项目</th><th>sessions</th><th>turns</th><th>input</th><th>output</th><th>cache hit</th><th>subagents</th><th>models</th></tr>${(a.projects || []).map((p) => `<tr><td>${esc(p.project)}</td><td>${p.sessions}</td><td>${p.turns}</td><td>${fmt(p.inputTokens)}</td><td>${fmt(p.outputTokens)}</td><td>${p.cacheHitPct == null ? '–' : Number(p.cacheHitPct).toFixed(1) + '%'}</td><td>${p.subagents}</td><td>${esc((p.models || []).join(', '))}</td></tr>`).join('')}</table></div></div></section><section class="usage-section"><header><h3>工具调用与 Subagent</h3><span>完成、失败、运行中工具调用</span></header><div class="section-body">${(a.tools || []).map((t) => `<div style="margin:7px 0"><b>${esc(t.kind)}</b> total ${t.total} / completed ${t.completed} / failed ${t.failed} / running ${t.running}<div class="analytics-bar"><i style="width:${t.total ? Math.round(t.completed / t.total * 100) : 0}%"></i></div></div>`).join('') || '<div class="empty-block"><b>暂无工具调用</b><span>session transcript 中出现工具活动后显示。</span></div>'}<div class="metric-grid" style="margin-top:12px">${card('Subagents', a.subagents?.total ?? 0, '本地 transcript 观测')}${card('含 subagent sessions', a.subagents?.sessionsWithSubagents ?? 0, '去重 session 数')}${card('近期活跃', a.subagents?.activeRecent ?? 0, '最近 120s 更新')}</div></div></section><section class="usage-section"><header><h3>延迟与完成分布</h3><span>只统计可观测完成回合</span></header><div class="section-body"><div class="metric-grid">${card('TTFT p50', msText(a.latency?.ttftP50Ms), '中位数')}${card('TTFT p95', msText(a.latency?.ttftP95Ms), '尾延迟')}${card('TPS p50', tpsText(a.latency?.tpsP50), '中位输出吞吐')}${card('TPS p95', tpsText(a.latency?.tpsP95), '高吞吐尾部分位')}</div><div style="margin-top:10px">${Object.entries(a.latency?.finishReasons || {}).map(([k, v]) => `<span class="scope-chip">${esc(k)} ${v}</span>`).join('') || '<span class="scope-chip">暂无 finish reason</span>'}</div></div></section><section class="usage-section"><header><h3>本地存储健康</h3><span>本地索引与日志体积</span></header><div class="section-body"><div class="metric-grid">${card('DB', bytes(a.storage?.dbBytes || 0), 'sessions.db')}${card('WAL', bytes(a.storage?.walBytes || 0), 'SQLite WAL')}${card('Logs', bytes(a.storage?.logsBytes || 0), 'daemon logs')}${card('Summaries', bytes(a.storage?.summariesBytes || 0), '本地摘要')}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>session</th><th>nodes</th><th>bytes</th></tr>${(a.storage?.largestSessions || []).map((x) => `<tr><td>${esc(x.title || x.sessionId)}</td><td>${x.nodes}</td><td>${bytes(x.bytes)}</td></tr>`).join('')}</table></div>${(a.storage?.advice || []).length ? `<div class="setting-note">${esc(a.storage.advice.join(' '))}</div>` : ''}</div></section>`);
+}
+function pairingOfferHtml(offer) {
+  if (!offer) return '';
+  return `<div class="setting-note"><div style="background:white;display:inline-block;padding:10px;border-radius:8px;margin:8px 0">${offer.qrSvg}</div><div style="word-break:break-all">${esc(offer.pairUrl)}</div><div>expires ${esc(offer.expiresAt)}</div><button class="btn" data-copy="${esc(offer.pairUrl)}" onclick="copyPairUrl(this)">Copy</button></div>`;
+}
+async function renderSettings() {
+  if (remoteDevice) {
+    $('#content').innerHTML = `<div class="settings-box"><div class="settings-hero"><h2>已配对设备</h2><p>远程设备只能使用配对时授予的范围；本地管理功能不会暴露到远程桥。</p></div><section class="setting-section"><header><b>${esc(remoteDevice.name)}</b><span>已连接</span></header><div class="setting-row"><div class="setting-copy"><b>授权范围</b><span>${esc((remoteDevice.scopes || []).join(', '))}</span></div><div class="setting-control"><button class="btn danger" onclick="disconnectRemoteDevice()">断开此设备</button></div></div></section></div>`;
+    return;
+  }
+  await renderSettingsBase();
+  const r = await fetch('/api/remote/status').then((x) => x.json()).catch(() => null); if (!r) return;
+  const target = $('#content .settings-box .settings-grid') || $('#content .settings-box') || $('#content');
+  target.insertAdjacentHTML('beforeend', `<section class="setting-section" id="remote-settings"><header><b>手机与远程伴随 (Remote Companion)</b><span>只在 Tailscale/私有局域网监听；默认关闭。</span></header><div class="setting-row"><div class="setting-copy"><b>启用远程伴随</b><span>严格只在私有地址监听；配对设备使用一次性二维码。</span></div><div class="setting-control"><button type="button" id="remote-enabled-switch" class="switch ${r.config.enabled ? 'on' : ''}" role="switch" aria-checked="${r.config.enabled}" onclick="this.classList.toggle('on');this.setAttribute('aria-checked',this.classList.contains('on'))"><i></i></button></div></div><div class="setting-row"><div class="setting-copy"><b>绑定模式</b><span>Tailscale 优先；局域网模式也接受 RFC1918 私有地址。</span></div><div class="setting-control"><input type="hidden" id="remote-mode" value="${esc(r.config.bindMode)}"><div class="choice-group"><button type="button" class="mode-btn ${r.config.bindMode === 'tailscale' ? 'on' : ''}" data-remote-mode="tailscale" onclick="setRemoteBindMode('tailscale')">Tailscale 专网</button><button type="button" class="mode-btn ${r.config.bindMode === 'lan' ? 'on' : ''}" data-remote-mode="lan" onclick="setRemoteBindMode('lan')">Tailscale + 私有局域网</button></div></div></div><div class="setting-row"><div class="setting-copy"><b>监听地址</b><span>留空自动选择 detected private interface；不能填公网或 loopback。</span></div><div class="setting-control"><input id="remote-host" class="settings-input" value="${esc(r.config.host || '')}" placeholder="自动选择"></div></div><div class="setting-row"><div class="setting-copy"><b>端口</b><span>默认 3427。</span></div><div class="setting-control"><input id="remote-port" class="settings-input" type="number" value="${r.config.port || 3427}"><button class="btn" onclick="saveRemoteBridgeConfig()">保存</button></div></div><div class="setting-note">${r.running ? `运行中：<a href="${esc(r.url)}">${esc(r.url)}</a>` : `未运行${r.error ? ' · ' + esc(r.error) : ''}`}${(r.interfaces || []).length ? '<br>' + r.interfaces.map((x) => `${esc(x.interfaceName)} ${esc(x.address)} ${esc(x.kind)}`).join('<br>') : '<br>未检测到 Tailscale/RFC1918 私有接口'}</div><div class="setting-row"><div class="setting-copy"><b>生成配对二维码</b><span>设备名只用于本地设备列表；二维码 5 分钟过期且只能使用一次。</span></div><div class="setting-control"><input id="pair-label" class="settings-input" value="Phone"><button class="btn primary" onclick="generatePairingQr()">生成配对二维码</button></div></div><div class="setting-row"><div class="setting-copy"><b>授权范围</b><span>read 查看；steer 转向/中断；create 新建；approve 回答问题/权限。</span></div><div class="setting-control" style="display:flex;gap:8px;flex-wrap:wrap">${['read','steer','create','approve'].map((x) => `<label style="display:inline-flex;align-items:center;gap:4px;min-height:32px"><input type="checkbox" class="pair-scope" value="${x}" checked> ${x}</label>`).join('')}</div></div><div id="pair-output">${pairingOfferHtml(r.activeOffer)}</div><div class="setting-row"><div class="setting-copy"><b>已配对设备</b><span>撤销立即生效；明文 token 只在配对时显示一次，daemon 只保存 SHA-256 hash。</span></div><div class="setting-control"><button class="btn danger" onclick="revokeAllRemoteDevices()">全部撤销</button></div></div>${(r.devices || []).map((d) => `<div class="setting-row"><div class="setting-copy"><b>${esc(d.name)}</b><span>${esc((d.scopes || []).join(', '))} · ${d.revoked ? '已撤销' : 'active'} · last ${esc(d.lastSeenAt || 'never')} ${esc(d.lastIp || '')}</span></div><div class="setting-control"><button class="btn danger" onclick="revokeRemoteDevice('${esc(d.id)}')">撤销</button></div></div>`).join('') || '<div class="setting-note">暂无设备</div>'}</section>`);
+}
+window.setRemoteBindMode = (mode) => { $('#remote-mode').value = mode; document.querySelectorAll('[data-remote-mode]').forEach((btn) => btn.classList.toggle('on', btn.dataset.remoteMode === mode)); };
+window.saveRemoteBridgeConfig = async () => { const r = await fetch('/api/remote/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: $('#remote-enabled-switch').classList.contains('on'), bindMode: $('#remote-mode').value, host: $('#remote-host').value.trim() || null, port: Number($('#remote-port').value) || 3427 }) }); const d = await r.json().catch(() => ({})); if (!r.ok) return alert(d.error || '保存失败'); renderSettings(); };
+window.copyPairUrl = async (btn) => {
+  const text = btn?.dataset.copy || '';
+  try { await navigator.clipboard.writeText(text); showToast('配对链接已复制'); }
+  catch { window.prompt('复制配对链接', text); }
+};
+window.generatePairingQr = async () => {
+  const scopes = [...document.querySelectorAll('.pair-scope:checked')].map((x) => x.value);
+  const r = await fetch('/api/remote/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: $('#pair-label').value, scopes }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return alert(d.error || '配对失败');
+  $('#pair-output').innerHTML = pairingOfferHtml(d.offer);
+};
+window.revokeRemoteDevice = async (id) => { await fetch('/api/remote/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }); renderSettings(); };
+window.revokeAllRemoteDevices = async () => { await fetch('/api/remote/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ all: true }) }); renderSettings(); };
+
 window.addEventListener('hashchange', () => {
   const tab = location.hash.slice(1);
   if (tab.startsWith('session-')) {
@@ -2095,14 +2309,14 @@ window.addEventListener('hashchange', () => {
     else load().then(() => select(sessionId));
     return;
   }
-  if (['sessions', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
+  if (['sessions', 'search', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
 });
 
 const initialTab = location.hash.slice(1);
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   load().then(() => select(sessionId));
-} else if (['usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
+} else if (['search', 'usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
   load();
   switchTab(initialTab);
 } else if (initialTab === 'sessions') {
@@ -2110,11 +2324,11 @@ if (initialTab.startsWith('session-')) {
 } else {
   load();
 }
-setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
+setInterval(() => { if (currentTab === 'sessions') load(true); }, 3000);
 try {
   const devinppStreamPath = window.devinppDeviceToken ? `/api/events/stream?device_token=${encodeURIComponent(window.devinppDeviceToken)}` : '/api/events/stream';
   const devinppEvents = new EventSource(devinppStreamPath);
-  devinppEvents.addEventListener('change', () => load());
+  devinppEvents.addEventListener('change', () => load(true));
 } catch (e) {}
 </script>
 </body>

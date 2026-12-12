@@ -358,18 +358,22 @@ async function main() {
     }
     function render(data: any) {
       const locals = data.state.locals ?? [];
-      const counts: Record<string, number> = { needs_rescue: 0, possibly_active: 0, at_risk: 0, idle: 0, unknown: 0 };
+      const counts: Record<string, number> = { waiting_question: 0, waiting_permission: 0, needs_rescue: 0, working: 0, possibly_active: 0, at_risk: 0, idle: 0, unknown: 0 };
       for (const l of locals) counts[l.assessment?.status ?? 'unknown'] = (counts[l.assessment?.status ?? 'unknown'] ?? 0) + 1;
+      const pendingInteractions = (data.state.pendingInteractions ?? []).length;
+      const activeTurns = (data.state.activeTurns ?? []).length;
       const lines = [
-        `Devin++ TUI · ${new Date().toLocaleTimeString()} · q 退出`,
-        `要救 ${counts.needs_rescue} · 可能在跑 ${counts.possibly_active} · 风险 ${counts.at_risk} · 空闲 ${counts.idle}`,
+        `Devin++ TUI · ${new Date().toLocaleTimeString()} · q 退出 · r 刷新`,
+        `等答 ${counts.waiting_question} · 等权 ${counts.waiting_permission} · 要救 ${counts.needs_rescue} · 运行 ${counts.working + counts.possibly_active} · 风险 ${counts.at_risk} · 空闲 ${counts.idle} · 待交互 ${pendingInteractions} · 活跃回合 ${activeTurns}`,
       ];
       if (data.cloud?.quota) lines.push(`云端周额度 ${data.cloud.quota.weekly_percentage}% · 今日 ${data.cloud.quota.daily_percentage}% · 同步 ${data.cloud.at?.slice(11, 19) ?? '—'}`);
       for (const risk of data.state.globalRisks ?? []) lines.push(`${risk.severity}: ${risk.message}`);
       lines.push('');
       for (const l of locals.slice(0, 12)) {
         const a = l.assessment ?? {};
-        lines.push(`${String(a.status ?? 'unknown').padEnd(15)} ${String(l.id).padEnd(20)} ${String(a.label ?? '').padEnd(10)} ${l.model ?? 'model?'} ${l.tokens ? Math.round(l.tokens / 1000) + 'k峰值前文' : ''}`);
+        const project = String(l.working_directory ?? '').split('/').filter(Boolean).at(-1) ?? '-';
+        const tool = l.liveHook?.toolName ? ` · ${l.liveHook.toolName}` : '';
+        lines.push(`${String(a.status ?? 'unknown').padEnd(18)} ${String(l.id).padEnd(20)} ${project.padEnd(14)} ${String((a.label ?? '') + tool).padEnd(18)} ${l.model ?? 'model?'} ${l.tokens ? Math.round(l.tokens / 1000) + 'k峰值前文' : ''}`);
       }
       const pending = (data.queue.items ?? []).filter((q: any) => q.state === 'pending');
       lines.push('', `队列 pending ${pending.length}${pending.length ? ' · 下一个: ' + pending[0].sessionId : ''}`);
@@ -398,6 +402,7 @@ async function main() {
         process.stdout.write('\x1b[2J\x1b[H');
         process.exit(0);
       }
+      if (key?.name === 'r') void draw();
     });
     await draw();
     setInterval(() => void draw(), 2000);
