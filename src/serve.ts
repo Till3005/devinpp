@@ -35,6 +35,10 @@ import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './mo
 import { readSessionTranscript, searchSessions } from './history.ts';
 import { readLocalAnalytics } from './analytics.ts';
 import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
+import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
+import { InteractionBroker } from './interaction.ts';
+import { TurnRunner } from './turn-runner.ts';
+import { releaseSessionOwnership } from './actions.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -57,6 +61,8 @@ function writeCloudSnapshot(snapshot: any) {
 let cloudSnapshot: any = readCloudSnapshot();
 let officialCloudStatus: { lastAt?: string; lastError?: string; orgId?: string } = {};
 let activeInjector: CdpInjector | null = null;
+let interactionBroker: InteractionBroker | null = null;
+let turnRunner: TurnRunner | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
 function readUiRegistry() {
@@ -542,7 +548,7 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)) };
 }
 
 
@@ -1033,6 +1039,24 @@ function trustedWriteOrigin(req: IncomingMessage) {
 export function serve() {
   const middleware = new MiddlewareHost();
   void middleware.load();
+  interactionBroker = new InteractionBroker({
+    onChange: (event) => {
+      publishSse('change', { kind: 'interaction', interaction: event.view, interactionEvent: event.kind });
+      if (event.kind === 'enqueued') {
+        void notifyOnce(
+          `interaction:${event.view.id}`,
+          event.view.kind === 'question' ? 'Devin++ 等你回答' : 'Devin++ 等你授权',
+          `${event.view.sessionId}：${event.view.message ?? event.view.title}`,
+          0,
+        ).catch(() => false);
+      }
+    },
+  });
+  turnRunner = new TurnRunner({
+    ledgerDir,
+    broker: interactionBroker,
+    onChange: (turn) => publishSse('change', { kind: 'turn', turn }),
+  });
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
     try {
@@ -1094,6 +1118,12 @@ export function serve() {
         res.setHeader('content-disposition', `attachment; filename="devinpp-${section}.json"`);
         return jsonFor(req, res, data);
       }
+      if (url.pathname === '/api/create-options') {
+        const catalog = readModelCatalog();
+        return jsonFor(req, res, { workspaces: discoverWorkspaces(), models: catalog.entries, policy: loadPolicy(), modelCatalogError: catalog.error ?? null });
+      }
+      if (url.pathname === '/api/turns') return jsonFor(req, res, { turns: turnRunner?.list() ?? [] });
+      if (url.pathname === '/api/interactions') return jsonFor(req, res, { interactions: interactionBroker?.list(url.searchParams.get('session') ?? undefined) ?? [] });
       if (url.pathname === '/api/cloud-usage') return jsonFor(req, res, analyzeCloudUsageHistory(readQuotaHistory()));
       if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());
       if (url.pathname === '/api/cloud') {
@@ -1407,10 +1437,11 @@ export function serve() {
         const patch = JSON.parse(body || '{}');
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
-        await interruptActiveTurn(id, { cwd: sessionWorkingDirectory(id) });
-        appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'interrupt_sent', at: new Date().toISOString(), sessionId: id, method: 'session/cancel', data: { reason: String(patch.reason ?? 'manual').slice(0, 200) } });
+        const daemonOwned = turnRunner?.cancel(id) === true;
+        if (!daemonOwned) await interruptActiveTurn(id, { cwd: sessionWorkingDirectory(id) });
+        appendEvent(join(ledgerDir, `${id}.jsonl`), { type: 'interrupt_sent', at: new Date().toISOString(), sessionId: id, method: 'session/cancel', data: { reason: String(patch.reason ?? 'manual').slice(0, 200), daemonOwned } });
         publishSse('change', { kind: 'interrupt', sessionId: id });
-        return jsonFor(req, res, { ok: true, sessionId: id, sent: true, boundary: 'session/cancel is best-effort and does not refund consumed tokens' });
+        return jsonFor(req, res, { ok: true, sessionId: id, sent: true, daemonOwned, boundary: 'session/cancel is best-effort and does not refund consumed tokens' });
       }
 
       if (url.pathname === '/api/steer' && req.method === 'POST') {
@@ -1422,6 +1453,12 @@ export function serve() {
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
         if (text.length > 4000) return jsonFor(req, res, { error: 'text too long' }, 400);
+        const modelId = typeof patch.modelId === 'string' && patch.modelId.trim() ? patch.modelId.trim() : null;
+        if ((patch.async === true || modelId) && turnRunner) {
+          const turn = await turnRunner.startSteer({ sessionId: id, cwd: sessionWorkingDirectory(id), prompt: text, modelId, wait: patch.async !== true });
+          publishSse('change', { kind: 'steer', sessionId: id });
+          return jsonFor(req, res, { ok: true, turn }, patch.async === true ? 202 : 200);
+        }
         const client = await connectAuthed({});
         try {
           const cwd = sessionWorkingDirectory(id);
@@ -1432,10 +1469,46 @@ export function serve() {
           publishSse('change', { kind: 'steer', sessionId: id });
           return jsonFor(req, res, { ok: true, result });
         } finally {
-          client.dispose();
+          await releaseSessionOwnership(client, id);
         }
       }
 
+      if (url.pathname === '/api/session/create' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
+        if (typeof patch.prompt !== 'string') return jsonFor(req, res, { error: 'prompt must be a string' }, 400);
+        const prompt = patch.prompt;
+        if (!prompt.trim()) return jsonFor(req, res, { error: 'missing prompt' }, 400);
+        if (prompt.length > 8000) return jsonFor(req, res, { error: 'prompt too long' }, 400);
+        let cwd: string;
+        try {
+          cwd = validateWorkspacePath(String(patch.cwd ?? ''), discoverWorkspaces(), true);
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        const modelId = typeof patch.modelId === 'string' && patch.modelId.trim() ? patch.modelId.trim() : null;
+        const turn = await turnRunner.startCreate({ cwd, prompt, modelId, wait: patch.async === false });
+        publishSse('change', { kind: 'session-create', sessionId: turn.sessionId });
+        return jsonFor(req, res, { ok: true, turn }, patch.async === false ? 200 : 202);
+      }
+      if (url.pathname === '/api/interactions/respond' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        const id = typeof patch.id === 'string' ? patch.id : '';
+        if (!/^inter_[a-f0-9]{24}$/.test(id)) return jsonFor(req, res, { error: 'invalid interaction id' }, 400);
+        if (!interactionBroker) return jsonFor(req, res, { error: 'interaction broker unavailable' }, 500);
+        try {
+          const result = interactionBroker.respond(id, { action: patch.action, content: patch.content, decision: patch.decision });
+          if (!result) return jsonFor(req, res, { error: 'interaction unknown or already resolved' }, 404);
+          publishSse('change', { kind: 'interaction-responded', interaction: result });
+          return jsonFor(req, res, { ok: true, result });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
       if (url.pathname === '/api/priority' && req.method === 'POST') {
         let body = '';
         for await (const chunk of req) body += chunk;
@@ -1610,7 +1683,8 @@ export function serve() {
       }
       jsonFor(req, res, { error: 'not found' }, 404);
     } catch (e) {
-      jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 500);
+      const statusCode = Number((e as any)?.statusCode);
+      jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 500);
     }
   });
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));

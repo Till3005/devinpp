@@ -190,13 +190,17 @@ function permissionOptionId(options: any[], wanted: 'allow' | 'reject') {
   return option?.optionId ?? option?.id ?? null;
 }
 
+export function isHighRiskPermission(params: any): boolean {
+  return HIGH_RISK_PERMISSION_PATTERN.test(JSON.stringify(params?.toolCall ?? params ?? {}));
+}
+
 export function unattendedPermissionOutcome(params: any) {
   const options = Array.isArray(params?.options) ? params.options : [];
   const allow = permissionOptionId(options, 'allow');
   const reject = permissionOptionId(options, 'reject');
   const evidence = JSON.stringify({ title: params?.title, toolCall: params?.toolCall, options: params?.options }).slice(0, 1000);
   if (!allow) return { outcome: { outcome: 'cancelled' }, _devinppEvidence: evidence };
-  if (HIGH_RISK_PERMISSION_PATTERN.test(JSON.stringify(params?.toolCall ?? params ?? {}))) {
+  if (isHighRiskPermission(params)) {
     return reject
       ? { outcome: { outcome: 'selected', optionId: reject }, _devinppEvidence: evidence }
       : { outcome: { outcome: 'cancelled' }, _devinppEvidence: evidence };
@@ -237,13 +241,28 @@ export async function interruptActiveTurn(sessionId: string, opts: { bin?: strin
   }
 }
 
-export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent?: (method: string, params: any) => void; onMessage?: (message: any) => void }) {
+export interface ConnectAuthedOptions {
+  bin?: string;
+  auth?: string;
+  onEvent?: (method: string, params: any) => void;
+  onMessage?: (message: any) => void;
+  advertiseElicitation?: boolean;
+  onElicitation?: (params: any) => Promise<any>;
+  onPermission?: (params: any) => Promise<any>;
+}
+
+export async function connectAuthed(opts: ConnectAuthedOptions = {}) {
   const client = new AcpClient({
     bin: opts.bin,
     onNotification: opts.onEvent,
     onMessage: opts.onMessage,
     onServerRequest: async (req) => {
+      if (req.method === 'elicitation/create') {
+        if (opts.onElicitation) return await opts.onElicitation(req.params);
+        return undefined;
+      }
       if (req.method !== 'session/request_permission') return undefined;
+      if (opts.onPermission) return await opts.onPermission(req.params);
       if (!loadFeatures().autoApproveSafeTools) return { outcome: { outcome: 'cancelled' } };
       const decision = unattendedPermissionOutcome(req.params);
       opts.onEvent?.('_cognition.ai/permission_request', { sessionId: req.params?.sessionId, decision: decision.outcome, evidence: decision._devinppEvidence });
@@ -252,9 +271,14 @@ export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent
     },
   }).connect(opts.bin);
   const apiKey = localApiKey();
+  const capabilities = {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: false,
+    ...(opts.advertiseElicitation ? { elicitation: { form: {} } } : {}),
+  };
   try {
     await withTimeout(
-      client.initialize({ name: 'devinpp', version: CLIENT_VERSION }, { fs: { readTextFile: false, writeTextFile: false }, terminal: false }),
+      client.initialize({ name: 'devinpp', version: CLIENT_VERSION }, capabilities),
       10_000,
       'ACP initialize timed out; check the bundled devin binary',
     );
@@ -267,5 +291,15 @@ export async function connectAuthed(opts: { bin?: string; auth?: string; onEvent
   } catch (e) {
     client.dispose();
     throw e;
+  }
+}
+
+export async function releaseSessionOwnership(client: AcpClient, sessionId: string | null) {
+  try {
+    if (sessionId && !client.closed) {
+      await withTimeout(client.closeSession(sessionId), 5000, 'session/close timed out').catch(() => null);
+    }
+  } finally {
+    client.dispose();
   }
 }

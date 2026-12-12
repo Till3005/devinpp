@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +37,10 @@ import { mapHookEventToState, readLiveHookStatuses, recordHookPayload } from './
 import { readSessionTranscript, sanitizeFtsQuery, searchSessions } from './history.ts';
 import { percentile, readLocalAnalytics } from './analytics.ts';
 import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
+import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
+import { InteractionBroker, mapPermissionDecisions, parseElicitationRequest, validateElicitationResponse } from './interaction.ts';
+import { TurnRunner } from './turn-runner.ts';
+import { DEFAULT_FEATURES } from './features.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -3185,6 +3189,359 @@ test('HTTP API exposes search transcript analytics and export formats', { timeou
     assert.equal(usageCsv.status, 200);
     assert.match(usageCsv.headers.get('content-type') ?? '', /text\/csv/);
     assert.match(await usageCsv.text(), /^id,kind,model/);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+function phase4Catalog() {
+  return {
+    entries: [
+      { uid: 'swe-2-high', label: 'SWE-2 High', contextTokens: 262000, free: true },
+      { uid: 'swe-2-max', label: 'SWE-2 Max', contextTokens: 262000, free: false },
+    ],
+    fetchedAt: new Date().toISOString(),
+    source: 'fixture',
+  };
+}
+
+function phase4Policy(mode: 'warn' | 'enforce' = 'warn') {
+  return { masterSwitch: true, mode, allowedModels: ['swe-2-high'], requireStandardSpeed: true };
+}
+
+test('workspace discovery merges history and trusted paths with fail-closed validation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-workspaces-'));
+  const alpha = join(dir, 'alpha', 'app');
+  const beta = join(dir, 'beta', 'app');
+  const trustedOnly = join(dir, 'trusted-only');
+  mkdirSync(alpha, { recursive: true });
+  mkdirSync(beta, { recursive: true });
+  mkdirSync(trustedOnly, { recursive: true });
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT, last_activity_at INTEGER, hidden INTEGER DEFAULT 0)');
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run('s1', alpha, 100, 0);
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run('s2', alpha, 200, 0);
+  db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run('s3', beta, 300, 0);
+  db.close();
+  const trustedPath = join(dir, 'trusted_workspaces.json');
+  writeFileSync(trustedPath, JSON.stringify({ trusted_paths: [beta, trustedOnly, join(dir, 'missing')] }));
+  const choices = discoverWorkspaces({ dbPath, trustedPath, max: 10 });
+  assert.equal(choices.length, 4);
+  assert.equal(choices[0].path, realpathSync(beta));
+  assert.equal(choices[0].source, 'session_history');
+  assert.equal(choices[0].sessionCount, 1);
+  assert.equal(choices[0].lastActivityAt, 300);
+  assert.equal(choices.find((choice) => choice.path === realpathSync(alpha))?.sessionCount, 2);
+  assert.equal(choices.find((choice) => choice.path === realpathSync(trustedOnly))?.source, 'trusted_workspaces');
+  assert.equal(choices.find((choice) => choice.path.endsWith('/missing'))?.exists, false);
+  assert.deepEqual(choices.filter((choice) => choice.label.endsWith('/app')).map((choice) => choice.label), ['beta/app', 'alpha/app']);
+  assert.equal(validateWorkspacePath(alpha, choices, false), realpathSync(alpha));
+  assert.equal(validateWorkspacePath(trustedOnly, choices, false), realpathSync(trustedOnly));
+  assert.throws(() => validateWorkspacePath(join(dir, 'unapproved'), choices, false), /does not exist|not an approved/);
+  mkdirSync(join(dir, 'unapproved'), { recursive: true });
+  assert.equal(validateWorkspacePath(join(dir, 'unapproved'), choices, true), realpathSync(join(dir, 'unapproved')));
+  assert.throws(() => validateWorkspacePath(join(dir, 'unapproved'), choices, false), /not an approved workspace/);
+  assert.throws(() => validateWorkspacePath('relative/path', choices, true), /absolute/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('elicitation schema parsing and strict response validation cover supported field types', () => {
+  const params = {
+    message: 'Configure the run',
+    requestedSchema: {
+      type: 'object',
+      required: ['plan', 'count'],
+      properties: {
+        plan: { type: 'string', title: 'Plan', description: 'What do?', minLength: 2, maxLength: 20 },
+        mode: { type: 'string', enum: ['fast', 'safe'], enumNames: ['Fast', 'Safe'], _meta: { 'cognition.ai/allowOther': true } },
+        count: { type: 'integer', minimum: 1, maximum: 5 },
+        ratio: { type: 'number', minimum: 0, maximum: 1 },
+        enabled: { type: 'boolean' },
+        tags: { type: 'array', items: { type: 'string', enum: ['a', 'b'] } },
+      },
+    },
+  };
+  const parsed = parseElicitationRequest(params);
+  assert.equal(parsed?.message, 'Configure the run');
+  assert.equal(parsed?.fields.length, 6);
+  assert.equal(parsed?.fields.find((field) => field.name === 'tags')?.type, 'multi_select');
+  assert.equal(parsed?.fields.find((field) => field.name === 'mode')?.allowOther, true);
+  const accepted = validateElicitationResponse(parsed!.fields, 'accept', {
+    plan: 'ship it',
+    mode: 'custom mode',
+    count: 3,
+    ratio: 0.5,
+    enabled: true,
+    tags: ['a', 'a', 'b'],
+    unknown: 'strip me',
+  });
+  assert.deepEqual(accepted, { action: 'accept', content: { plan: 'ship it', mode: 'custom mode', count: 3, ratio: 0.5, enabled: true, tags: ['a', 'b'] } });
+  assert.throws(() => validateElicitationResponse(parsed!.fields, 'accept', { count: 3 }), /missing required field: plan/);
+  assert.throws(() => validateElicitationResponse(parsed!.fields, 'accept', { plan: 'x', count: 3 }), /shorter than 2/);
+  assert.throws(() => validateElicitationResponse(parsed!.fields, 'accept', { plan: 'ok', count: 6 }), /at most 5/);
+  assert.throws(() => validateElicitationResponse(parsed!.fields, 'accept', { plan: 'ok', count: 3, tags: ['c'] }), /unsupported choices/);
+  assert.deepEqual(validateElicitationResponse(parsed!.fields, 'decline'), { action: 'decline' });
+  assert.equal(parseElicitationRequest({ mode: 'url', url: 'https://example.com' }), null);
+  assert.equal(parseElicitationRequest({ requestedSchema: { type: 'object', properties: { nested: { type: 'object', properties: {} } } } }), null);
+});
+
+test('permission mapping is semantic and interaction broker resolves validates times out and preserves retries', async () => {
+  const params = {
+    title: 'Run command',
+    toolCall: { title: 'Execute', rawInput: { command: 'echo ok' } },
+    options: [
+      { optionId: 'raw-allow-once', kind: 'allow_once', name: 'Allow once' },
+      { optionId: 'raw-allow-always', kind: 'allow_always', name: 'Allow always' },
+      { optionId: 'raw-reject-once', kind: 'reject_once', name: 'Reject once' },
+      { optionId: 'raw-reject-always', kind: 'reject_always', name: 'Reject always' },
+    ],
+  };
+  const decisions = mapPermissionDecisions(params);
+  assert.deepEqual(decisions.map((choice) => choice.decision), ['allow_once', 'allow_session', 'reject_once', 'reject_always']);
+  const broker = new InteractionBroker({ defaultTimeoutMs: 40 });
+  const permissionPromise = broker.enqueuePermission('s1', params, 1000);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const pendingPermission = broker.list('s1')[0];
+  assert.equal(pendingPermission.kind, 'permission');
+  assert.equal(JSON.stringify(pendingPermission).includes('raw-'), false);
+  assert.throws(() => broker.respond(pendingPermission.id, {}), /decision is required/);
+  assert.equal(broker.list().length, 1);
+  assert.deepEqual(broker.respond(pendingPermission.id, { decision: 'allow_once' }), { id: pendingPermission.id, sessionId: 's1', kind: 'permission' });
+  assert.deepEqual(await permissionPromise, { outcome: { outcome: 'selected', optionId: 'raw-allow-once' } });
+
+  const questionParams = {
+    message: 'Answer',
+    requestedSchema: { type: 'object', required: ['answer'], properties: { answer: { type: 'string', minLength: 2 } } },
+  };
+  const questionPromise = broker.enqueueQuestion('s1', questionParams, 1000);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const pendingQuestion = broker.list()[0];
+  assert.throws(() => broker.respond(pendingQuestion.id, { action: 'accept', content: { answer: 'x' } }), /shorter than 2/);
+  assert.equal(broker.list().length, 1);
+  broker.respond(pendingQuestion.id, { action: 'accept', content: { answer: 'yes' } });
+  assert.deepEqual(await questionPromise, { action: 'accept', content: { answer: 'yes' } });
+
+  const timeoutPromise = broker.enqueueQuestion('s1', questionParams, 20);
+  assert.deepEqual(await timeoutPromise, { action: 'cancel' });
+  assert.equal(broker.list().length, 0);
+
+  const rejectPromise = broker.enqueuePermission('s1', params, 1000);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  broker.respond(broker.list()[0].id, { decision: 'reject_once' });
+  assert.deepEqual(await rejectPromise, { outcome: { outcome: 'selected', optionId: 'raw-reject-once' } });
+});
+
+async function drainPhase4Broker(runner: TurnRunner, broker: InteractionBroker, turnId: string, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const item of broker.list()) {
+      if (item.kind === 'question') broker.respond(item.id, { action: 'accept', content: { plan: 'do it', mode: 'safe' } });
+      else broker.respond(item.id, { decision: 'allow_once' });
+    }
+    const turn = runner.get(turnId);
+    if (turn && ['completed', 'failed', 'cancelled'].includes(turn.status)) return turn;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`turn did not finish: ${JSON.stringify(runner.get(turnId))}`);
+}
+
+test('turn runner drives interactive create end to end and enforces catalog cost guard and ownership release', { timeout: 15_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-turn-runner-'));
+  const ledgerDir = join(dir, 'ledger');
+  mkdirSync(ledgerDir, { recursive: true });
+  const envFiles = {
+    capabilities: join(dir, 'capabilities.json'),
+    close: join(dir, 'close.txt'),
+    elicitation: join(dir, 'elicitation.json'),
+    permission: join(dir, 'permission.json'),
+    prompt: join(dir, 'prompt.txt'),
+    config: join(dir, 'config.txt'),
+  };
+  process.env.DEVINPP_FAKE_CAPABILITIES_FILE = envFiles.capabilities;
+  process.env.DEVINPP_FAKE_CLOSE_FILE = envFiles.close;
+  process.env.DEVINPP_FAKE_ELICITATION_RESULT_FILE = envFiles.elicitation;
+  process.env.DEVINPP_FAKE_PERMISSION_RESULT_FILE = envFiles.permission;
+  process.env.DEVINPP_FAKE_PROMPT_FILE = envFiles.prompt;
+  process.env.DEVINPP_FAKE_CONFIG_WRITE_FILE = envFiles.config;
+  try {
+    const enforcingBroker = new InteractionBroker();
+    const enforcingRunner = new TurnRunner({
+      ledgerDir,
+      broker: enforcingBroker,
+      bin: join(process.cwd(), 'fixtures', 'fake-acp-interactive.mjs'),
+      catalogProvider: phase4Catalog,
+      policyProvider: () => phase4Policy('enforce'),
+      featuresProvider: () => ({ ...DEFAULT_FEATURES, autoApproveSafeTools: true }),
+    });
+    await assert.rejects(enforcingRunner.startCreate({ cwd: dir, prompt: 'hello', modelId: 'swe-2-max' }), /cost-guard enforce rejected/);
+    assert.equal(existsSync(envFiles.prompt), false);
+
+    const broker = new InteractionBroker({ defaultTimeoutMs: 2000 });
+    const runner = new TurnRunner({
+      ledgerDir,
+      broker,
+      bin: join(process.cwd(), 'fixtures', 'fake-acp-interactive.mjs'),
+      catalogProvider: phase4Catalog,
+      policyProvider: () => phase4Policy('warn'),
+      featuresProvider: () => ({ ...DEFAULT_FEATURES, autoApproveSafeTools: true }),
+    });
+    const started = await runner.startCreate({ cwd: dir, prompt: 'hello interactive', modelId: 'swe-2-high' });
+    assert.equal(started.sessionId, 'fake-interactive-session');
+    assert.equal(started.status === 'running' || started.status === 'awaiting_input', true);
+    const finished = await drainPhase4Broker(runner, broker, started.turnId);
+    assert.equal(finished.status, 'completed');
+    assert.equal(finished.stopReason, 'end_turn');
+    assert.equal(finished.outputTokens, 7);
+    assert.equal(finished.appliedModelId, 'swe-2-high');
+    assert.equal(finished.lastSnippet, 'interactive OK');
+    for (let i = 0; i < 100 && !existsSync(envFiles.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(readFileSync(envFiles.close, 'utf8'), 'fake-interactive-session');
+    assert.deepEqual(JSON.parse(readFileSync(envFiles.elicitation, 'utf8')), { action: 'accept', content: { plan: 'do it', mode: 'safe' } });
+    assert.deepEqual(JSON.parse(readFileSync(envFiles.permission, 'utf8')), { outcome: { outcome: 'selected', optionId: 'allow-once-secret' } });
+    assert.equal(JSON.parse(readFileSync(envFiles.capabilities, 'utf8')).elicitation.form !== undefined, true);
+    assert.match(readFileSync(envFiles.config, 'utf8'), /model=swe-2-high/);
+    const ledger = readFileSync(join(ledgerDir, 'fake-interactive-session.jsonl'), 'utf8');
+    assert.match(ledger, /"type":"steer_sent"/);
+    assert.match(ledger, /"outputTokens":7/);
+  } finally {
+    for (const key of ['DEVINPP_FAKE_CAPABILITIES_FILE', 'DEVINPP_FAKE_CLOSE_FILE', 'DEVINPP_FAKE_ELICITATION_RESULT_FILE', 'DEVINPP_FAKE_PERMISSION_RESULT_FILE', 'DEVINPP_FAKE_PROMPT_FILE', 'DEVINPP_FAKE_CONFIG_WRITE_FILE']) delete process.env[key];
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('turn runner steer switches model and rejects overlapping turns with 409', { timeout: 15_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-turn-steer-'));
+  mkdirSync(join(dir, 'ledger'), { recursive: true });
+  process.env.DEVINPP_FAKE_CLOSE_FILE = join(dir, 'close.txt');
+  process.env.DEVINPP_FAKE_CONFIG_WRITE_FILE = join(dir, 'config.txt');
+  process.env.DEVINPP_FAKE_ELICITATION_RESULT_FILE = join(dir, 'elicitation.json');
+  process.env.DEVINPP_FAKE_PERMISSION_RESULT_FILE = join(dir, 'permission.json');
+  process.env.DEVINPP_FAKE_PROMPT_FILE = join(dir, 'prompt.txt');
+  const broker = new InteractionBroker({ defaultTimeoutMs: 2000 });
+  const runner = new TurnRunner({
+    ledgerDir: join(dir, 'ledger'),
+    broker,
+    bin: join(process.cwd(), 'fixtures', 'fake-acp-interactive.mjs'),
+    catalogProvider: phase4Catalog,
+    policyProvider: () => phase4Policy('warn'),
+    featuresProvider: () => ({ ...DEFAULT_FEATURES, autoApproveSafeTools: true }),
+  });
+  try {
+    const first = await runner.startSteer({ sessionId: 'fake-steer-session', cwd: dir, prompt: 'continue', modelId: 'swe-2-max' });
+    await assert.rejects(runner.startSteer({ sessionId: 'fake-steer-session', cwd: dir, prompt: 'overlap' }), (error: any) => error?.statusCode === 409);
+    const finished = await drainPhase4Broker(runner, broker, first.turnId);
+    assert.equal(finished.status, 'completed');
+    assert.equal(finished.requestedModelId, 'swe-2-max');
+    assert.equal(finished.appliedModelId, 'swe-2-max');
+    assert.match(readFileSync(join(dir, 'config.txt'), 'utf8'), /model=swe-2-max/);
+  } finally {
+    for (const key of ['DEVINPP_FAKE_CLOSE_FILE', 'DEVINPP_FAKE_CONFIG_WRITE_FILE', 'DEVINPP_FAKE_ELICITATION_RESULT_FILE', 'DEVINPP_FAKE_PERMISSION_RESULT_FILE', 'DEVINPP_FAKE_PROMPT_FILE']) delete process.env[key];
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('HTTP API exposes create options interactive inbox responses and turns', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-interactive-api-'));
+  const workspace = join(dir, 'workspace');
+  const ledgerDir = join(dir, 'ledger');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(cliDir, { recursive: true });
+  writeFileSync(join(cliDir, 'trusted_workspaces.json'), JSON.stringify({ trusted_paths: [workspace] }));
+  const files = {
+    close: join(dir, 'close.txt'),
+    elicitation: join(dir, 'elicitation.json'),
+    permission: join(dir, 'permission.json'),
+    prompt: join(dir, 'prompt.txt'),
+    config: join(dir, 'config.txt'),
+  };
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19998',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-interactive.mjs'),
+      DEVINPP_FAKE_CLOSE_FILE: files.close,
+      DEVINPP_FAKE_ELICITATION_RESULT_FILE: files.elicitation,
+      DEVINPP_FAKE_PERMISSION_RESULT_FILE: files.permission,
+      DEVINPP_FAKE_PROMPT_FILE: files.prompt,
+      DEVINPP_FAKE_CONFIG_WRITE_FILE: files.config,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const post = async (path: string, body: any) => fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const deadline = Date.now() + 8000;
+    let ready = false;
+    while (Date.now() < deadline && !ready) {
+      try { ready = (await fetch(`http://127.0.0.1:${port}/api/identity`, { signal: AbortSignal.timeout(500) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 50)); }
+    }
+    assert.equal(ready, true, output);
+    const options = await (await fetch(`http://127.0.0.1:${port}/api/create-options`)).json() as any;
+    assert.equal(options.workspaces.some((choice: any) => choice.path === realpathSync(workspace)), true);
+    assert.equal(options.models.some((model: any) => model.uid === 'swe-2-high' && model.free === true), true);
+
+    const create = await post('/api/session/create', { cwd: workspace, prompt: 'interactive api prompt', modelId: 'swe-2-high' });
+    assert.equal(create.status, 202, await create.clone().text());
+    const created = await create.json() as any;
+    assert.equal(created.turn.sessionId, 'fake-interactive-session');
+
+    let interactions: any[] = [];
+    for (let i = 0; i < 160 && interactions.length === 0; i++) {
+      interactions = (await (await fetch(`http://127.0.0.1:${port}/api/interactions`)).json() as any).interactions;
+      if (!interactions.length) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(interactions[0]?.kind, 'question', output);
+    assert.equal(JSON.stringify(interactions[0]).includes('secret'), false);
+    const invalid = await post('/api/interactions/respond', { id: interactions[0].id, action: 'accept', content: { plan: 'x' } });
+    assert.equal(invalid.status, 400);
+    assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/interactions`)).json() as any).interactions.length, 1);
+    const missing = await post('/api/interactions/respond', { id: 'inter_000000000000000000000000', action: 'cancel' });
+    assert.equal(missing.status, 404);
+    const answered = await post('/api/interactions/respond', { id: interactions[0].id, action: 'accept', content: { plan: 'do it', mode: 'safe' } });
+    assert.equal(answered.status, 200, await answered.text());
+
+    let permission: any = null;
+    for (let i = 0; i < 160 && !permission; i++) {
+      const current = (await (await fetch(`http://127.0.0.1:${port}/api/interactions`)).json() as any).interactions;
+      permission = current.find((item: any) => item.kind === 'permission') ?? null;
+      if (!permission) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(permission?.kind, 'permission', output);
+    const permitted = await post('/api/interactions/respond', { id: permission.id, decision: 'allow_once' });
+    assert.equal(permitted.status, 200, await permitted.text());
+
+    let turn: any = null;
+    for (let i = 0; i < 160; i++) {
+      const turns = (await (await fetch(`http://127.0.0.1:${port}/api/turns`)).json() as any).turns;
+      turn = turns.find((item: any) => item.turnId === created.turn.turnId) ?? null;
+      if (turn?.status === 'completed' || turn?.status === 'failed') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(turn?.status, 'completed', `${output}\n${JSON.stringify(turn)}`);
+    assert.equal(turn?.outputTokens, 7);
+    const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json() as any;
+    assert.equal(Array.isArray(state.pendingInteractions), true);
+    assert.equal(Array.isArray(state.activeTurns), true);
+    for (let i = 0; i < 100 && !existsSync(files.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(readFileSync(files.close, 'utf8'), 'fake-interactive-session');
   } finally {
     child.kill();
     rmSync(dir, { recursive: true, force: true });

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop } from './desktop.ts';
-import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableQueueItem, readQueue, recoveryPrompt, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -23,6 +23,7 @@ import { readSessionPriorities, sessionPriority, setSessionPriority } from './pr
 import { readSessionTranscript, searchSessions } from './history.ts';
 import { readLocalAnalytics } from './analytics.ts';
 import { renderTranscriptMarkdown } from './export.ts';
+import { findModelCatalogEntry, readModelCatalog } from './model-catalog.ts';
 
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EPIPE') process.exit(0);
@@ -848,15 +849,48 @@ async function main() {
 
 
   if (cmd === 'new') {
+    const targetCwd = flag('cwd') ?? cwd;
+    const requestedModel = flag('model');
+    const prompt = flag('prompt');
+    if (prompt && !args.includes('--yes')) {
+      console.log('dry run: would create a local Devin session');
+      console.log(`cwd: ${targetCwd}`);
+      console.log(`model: ${requestedModel ?? '(session default)'}`);
+      console.log(`prompt: ${prompt.slice(0, 500)}${prompt.length > 500 ? '…' : ''}`);
+      console.log('rerun with --yes to create the session and send the prompt');
+      return;
+    }
+    const policy = loadPolicy();
+    let canonicalModel: string | null = null;
+    if (requestedModel) {
+      const catalog = readModelCatalog({ bin: flag('bin') });
+      const entry = findModelCatalogEntry(catalog.entries, requestedModel);
+      if (!entry) throw new Error(`model is not in the official catalog: ${requestedModel}`);
+      canonicalModel = entry.uid;
+      const allowedUids = policy.allowedModels.map((model) => findModelCatalogEntry(catalog.entries, model)?.uid ?? model);
+      if (policy.masterSwitch && policy.mode === 'enforce' && (!allowedUids.includes(entry.uid) || entry.free !== true)) {
+        throw new Error(`cost-guard enforce rejected paid or non-allowlisted model: ${entry.uid}`);
+      }
+    }
     const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth') });
+    let sessionId: string | null = null;
     try {
-      const session = await client.sessionNew(flag('cwd') ?? cwd, []);
-      const sessionId = session.sessionId as string;
-      const model = await applyPolicy(client, sessionId, session, loadPolicy(), { catalogBin: flag('bin') });
-      console.log(`${sessionId}\tmodel=${model.model ?? 'unverified'}\tspeed=${model.speed ?? 'unverified'}`);
-      console.log('created local session without prompting; use devinpp watch/rescue/queue or open it in Desktop');
+      let session = await client.sessionNew(targetCwd, []);
+      sessionId = session.sessionId as string;
+      if (canonicalModel) {
+        const updated = await client.setConfigOption(sessionId, 'model', canonicalModel);
+        session = { ...session, configOptions: updated?.configOptions ?? session.configOptions };
+      }
+      const model = await applyPolicy(client, sessionId, session, policy, { catalogBin: flag('bin') });
+      if (!prompt) {
+        console.log(`${sessionId}	model=${model.model ?? 'unverified'}	speed=${model.speed ?? 'unverified'}`);
+        console.log('created local session without prompting; use devinpp watch/rescue/queue or open it in Desktop');
+      } else {
+        const result = assertPromptCompleted(await client.prompt(sessionId, prompt), 'new session prompt');
+        console.log(`${sessionId}	model=${model.model ?? canonicalModel ?? 'unverified'}	stop=${result.stopReason}	outputTokens=${result.usage?.outputTokens ?? 0}`);
+      }
     } finally {
-      client.dispose();
+      await releaseSessionOwnership(client, sessionId);
     }
     return;
   }
