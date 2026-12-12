@@ -13,8 +13,10 @@ function cleanText(value, maxChars) {
 
 function redactSecrets(text) {
   return text
+    .replace(/((?:x-api-key|authorization)\s*:\s*)(Bearer\s+)?\S+/gi, (_match, prefix, bearer) => `${prefix}${bearer ? 'Bearer ' : ''}[redacted]`)
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
-    .replace(/\b(?:key|token|password)=\S+/gi, (match) => `${match.split('=')[0]}=[redacted]`);
+    .replace(/(--(?:token|api-key|apikey|secret|password|passwd|auth)\s+)\S+/gi, '$1[redacted]')
+    .replace(/([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|auth)[A-Za-z0-9_.-]*=)\S+/gi, '$1[redacted]');
 }
 
 function toolSummary(toolName, input, question = false) {
@@ -29,7 +31,7 @@ function toolSummary(toolName, input, question = false) {
     return path ? cleanText(basename(path), 100) : null;
   }
   if (toolName === 'exec') {
-    const command = typeof input.command === 'string' ? redactSecrets(input.command).slice(0, 60) : null;
+    const command = typeof input.command === 'string' ? redactSecrets(input.command).slice(0, 100) : null;
     return cleanText(command, 100);
   }
   if (toolName === 'grep' || toolName === 'glob') return cleanText(input.pattern, 100);

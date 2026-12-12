@@ -970,7 +970,7 @@ function renderSidebar() {
     const [cls, label] = sidebarStatus(item);
     const pct = s.ctx?.used && s.ctx?.size ? Math.min(100, s.ctx.used / s.ctx.size * 100) : 0;
     const col = pct > 75 ? 'var(--red)' : 'rgba(255,255,255,.45)';
-    return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select('${s.id}')" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select('${s.id}')}">
+    return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select(${esc(JSON.stringify(s.id))})" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select(${esc(JSON.stringify(s.id))})}">
       <div class="name"><i class="dot ${cls}"></i><span style="overflow:hidden;text-overflow:ellipsis">${esc(item.title || s.id)}</span></div>
       <div class="meta"><span>${esc(item.model || live.turn?.model || '未知模型')} · ${esc(s.id)}</span><span>${label}</span></div>
       <div class="ctxbar"><i style="width:${pct}%;background:${col}"></i></div>
@@ -1318,7 +1318,7 @@ window.dispatchQueue = async () => {
   else alert('恢复队列已开始发送；完成状态会稍后出现在队列里');
   setTimeout(renderDetail, 800);
 };
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 let currentTab = 'sessions';
 let uiRegistry = { statusItems: [], panels: [], pages: [], sessionActions: [] };
@@ -1737,7 +1737,7 @@ async function renderUsageBase() {
     const failed = action?.status === 'failed';
     const control = pending
       ? '<span style="color:var(--amber)">执行中</span>'
-      : `<button class="mini-btn" onclick="toggleAutomation('${esc(a.id)}',${!a.enabled})">${a.enabled ? '暂停' : '启用'}</button>`;
+      : `<button class="mini-btn" onclick="toggleAutomation(${esc(JSON.stringify(a.id))},${!a.enabled})">${a.enabled ? '暂停' : '启用'}</button>`;
     return `<tr><td>${esc(a.name || a.id)}</td><td>${a.enabled ? '启用' : '停用'}</td><td>${esc((a.triggerTypes || []).join(', ') || '–')}</td><td>${a.maxAcuLimit ?? '无上限'}</td><td>${a.maxConcurrentRuns ?? '–'}</td><td>${esc((a.lastInvocationAt || '–').slice(0, 16).replace('T', ' '))}</td><td>${control}${failed ? `<div style="color:var(--red);font-size:10px;max-width:180px;white-space:normal">${esc(action.error || '执行失败')}</div>` : ''}</td></tr>`;
   }).join('');
 
@@ -2222,7 +2222,7 @@ async function renderTranscriptPanel() {
   const host = $('#transcript-panel'); if (!host || !selected) return;
   const data = await fetch(`/api/session/transcript?session=${encodeURIComponent(selected)}&limit=80&thinking=1${transcriptAround ? `&around=${transcriptAround}` : ''}`).then((r) => r.ok ? r.json() : null).catch(() => null);
   if (!data) { host.innerHTML = '<div class="empty">transcript 不可用</div>'; return; }
-  host.innerHTML = `<div style="color:var(--dim);font-size:11px">${esc(data.workingDirectory || '')} · ${esc(data.agentMode || '')}</div>${(data.subagents || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${data.subagents.map((a) => `<span class="scope-chip"><i style="width:5px;height:5px;border-radius:50%;background:${a.active ? 'var(--green)' : 'var(--faint)'}"></i>subagent ${esc(a.agentId)}</span>`).join('')}</div>` : ''}${(data.messages || []).map((m) => `<article class="transcript-message ${m.role}"><div style="font-size:11px;color:var(--dim)">${m.role === 'user' ? 'User' : 'Assistant'} · ${new Date(m.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${esc(m.text || '')}</div>${m.thinking ? `<details><summary>thinking</summary><pre class="search-snippet">${esc(m.thinking)}</pre></details>` : ''}${(m.tools || []).map((t) => `<div class="tool-card"><span class="scope-chip">${esc(t.kind)} · ${esc(t.status)}</span> <b>${esc(t.title)}</b>${(t.paths || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}${t.commandPreview ? `<details><summary>command</summary><pre>${esc(t.commandPreview)}</pre></details>` : ''}${t.outputPreview ? `<details><summary>output</summary><pre>${esc(t.outputPreview)}</pre></details>` : ''}</div>`).join('')}<div style="font-size:10px;color:var(--faint)">${esc(m.model || '')} in ${fmt(m.inputTokens)} out ${fmt(m.outputTokens)} TTFT ${m.ttftMs != null ? Math.round(m.ttftMs) + 'ms' : '–'} TPS ${m.tps != null ? Number(m.tps).toFixed(1) : '–'}</div></article>`).join('')}`;
+  host.innerHTML = `<div style="color:var(--dim);font-size:11px">${esc(data.workingDirectory || '')} · ${esc(data.agentMode || '')}</div>${(data.subagents || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${data.subagents.map((a) => `<span class="scope-chip"><i style="width:5px;height:5px;border-radius:50%;background:${a.active ? 'var(--green)' : 'var(--faint)'}"></i>subagent ${esc(a.agentId)}</span>`).join('')}</div>` : ''}${(data.messages || []).map((m) => `<article class="transcript-message ${m.role}"><div style="font-size:11px;color:var(--dim)">${m.role === 'user' ? 'User' : 'Assistant'} · ${new Date(m.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${esc(m.text || '')}</div>${m.thinking ? `<details><summary>thinking</summary><pre class="search-snippet">${esc(m.thinking)}</pre></details>` : ''}${(m.tools || []).map((t) => `<div class="tool-card"><span class="scope-chip">${esc(t.kind)} · ${esc(t.status)}</span> <b>${esc(t.title)}</b>${(t.paths || []).length ? ' ' + (t.paths || []).map((x) => `<code>${esc(x)}</code>`).join(' ') : ''}${t.commandPreview ? `<details><summary>command</summary><pre>${esc(t.commandPreview)}</pre></details>` : ''}${t.outputPreview ? `<details><summary>output</summary><pre>${esc(t.outputPreview)}</pre></details>` : ''}</div>`).join('')}<div style="font-size:10px;color:var(--faint)">${esc(m.model || '')} in ${fmt(m.inputTokens)} out ${fmt(m.outputTokens)} TTFT ${m.ttftMs != null ? Math.round(m.ttftMs) + 'ms' : '–'} TPS ${m.tps != null ? Number(m.tps).toFixed(1) : '–'}</div></article>`).join('')}`;
 }
 window.openSessionAtNode = (sessionId, nodeId) => { transcriptAround = nodeId; detailView = 'transcript'; switchTab('sessions'); select(sessionId, true); };
 async function renderSearch() {

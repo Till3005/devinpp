@@ -2921,6 +2921,33 @@ test('live hook mapper covers all official lifecycle events', () => {
   assert.equal(mapHookEventToState({}), null);
 });
 
+test('live hook secret redaction matches the standalone hook runner', () => {
+  const command = 'api_key=sk_live_123 github_token=ghp_def --token ghp_abc -H "x-api-key: sec_999"';
+  const payload = {
+    session_id: 'redaction-parity',
+    hook_event_name: 'PreToolUse',
+    tool_name: 'exec',
+    tool_input: { command },
+  };
+  const direct = mapHookEventToState(payload);
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-hook-redaction-'));
+  const result = spawnSync(process.execPath, [join(process.cwd(), 'scripts', 'devinpp-hook.mjs')], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const runnerStatus = JSON.parse(readFileSync(join(dir, 'redaction-parity.json'), 'utf8'));
+  assert.equal(runnerStatus.toolSummary, direct?.toolSummary);
+  const summary = direct?.toolSummary ?? '';
+  assert.match(summary, /api_key=\[redacted\]/);
+  assert.match(summary, /github_token=\[redacted\]/);
+  assert.match(summary, /--token \[redacted\]/);
+  assert.match(summary, /x-api-key: \[redacted\]/);
+  for (const secret of ['sk_live_123', 'ghp_def', 'ghp_abc', 'sec_999']) assert.equal(summary.includes(secret), false, secret);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('live hook records support lifecycle, expiry, compaction logs, and invalid ids', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-live-hooks-'));
   const compactionLogPath = join(dir, 'compactions.jsonl');
@@ -3428,6 +3455,14 @@ test('permission mapping is semantic and interaction broker resolves validates t
   await new Promise((resolve) => setTimeout(resolve, 0));
   broker.respond(broker.list()[0].id, { decision: 'reject_once' });
   assert.deepEqual(await rejectPromise, { outcome: { outcome: 'selected', optionId: 'raw-reject-once' } });
+
+  const hugeTimeoutPromise = broker.enqueueQuestion('s1', questionParams, 1e15);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const hugePending = broker.list()[0];
+  assert.equal(hugePending?.kind, 'question');
+  assert.equal(Date.parse(hugePending.expiresAt) - Date.parse(hugePending.createdAt), 24 * 60 * 60 * 1000);
+  assert.equal(broker.cancelSession('s1'), 1);
+  assert.deepEqual(await hugeTimeoutPromise, { action: 'cancel' });
 });
 
 async function drainPhase4Broker(runner: TurnRunner, broker: InteractionBroker, turnId: string, timeoutMs = 5000) {
@@ -3791,6 +3826,12 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
     assert.equal((await remote('/sw.js')).status, 200);
     assert.match(await (await remote('/sw.js')).text(), /api\//);
     assert.equal((await remote('/')).status, 200);
+    const oversizedRedeem = await remote('/api/remote/pair/redeem', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ offerId: 'offer_oversized', secret: 'x', deviceName: 'x', padding: 'x'.repeat(9 * 1024) }),
+    });
+    assert.equal(oversizedRedeem.status, 413, await oversizedRedeem.text());
 
     async function pairDevice(scopes: string[], label: string) {
       const pair = await postJson(local, '/api/remote/pair', { scopes, label });

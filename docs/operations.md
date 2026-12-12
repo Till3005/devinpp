@@ -78,7 +78,7 @@ devinpp remote revoke <id|--all>
 devinpp remote disable
 ```
 
-The remote bridge is off by default. It refuses loopback, wildcard, link-local, malformed, and public bind addresses in normal operation. Pairing links expire and can be redeemed once. Device tokens are stored only as SHA-256 hashes in a `0600` local file. Read, steer, create, and approve scopes are checked server-side. Local administration routes remain unavailable to remote devices.
+The remote bridge is off by default. The remote bridge speaks HTTP; Tailscale encrypts it end-to-end with WireGuard, while LAN HTTP is cleartext, so prefer Tailscale on shared networks. Mobile service-worker registration requires HTTPS or localhost, but the responsive web app works directly over Tailscale or LAN HTTP. It refuses loopback, wildcard, link-local, malformed, and public bind addresses in normal operation. Pairing links expire and can be redeemed once. Device tokens are stored only as SHA-256 hashes in a `0600` local file. Read, steer, create, and approve scopes are checked server-side. Local administration routes remain unavailable to remote devices.
 
 ## Verification before distribution
 

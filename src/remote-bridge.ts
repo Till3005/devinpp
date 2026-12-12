@@ -223,6 +223,10 @@ export class RemoteBridgeStore {
     return pub;
   }
 
+  checkRedeemRateLimit(ip: string): boolean {
+    return this.#window(this.#redeemAttempts, ip, 10, 60_000, false);
+  }
+
   redeemPairingOffer(opts: { offerId: string; secret: string; deviceName: string; ip?: string }) {
     const ip = opts.ip ?? 'unknown';
     if (!this.#window(this.#redeemAttempts, ip, 10, 60_000, true)) throw Object.assign(new Error('too many pairing attempts'), { statusCode: 429 });

@@ -102,7 +102,7 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 - Compaction reduces context-pressure failure modes, but it cannot guarantee correct model behavior in every future long task.
 - Official billable ACU can be zero for free or unsettled sessions. Devin++ labels that value as billable ACU rather than treating it as total usage.
 - Token-pressure alerts are product heuristics: warning at 100k total or 4k output tokens in 10 minutes, critical at 250k total or 10k output. They are not vendor-published quota limits.
-- The remote companion is off by default. It binds only to Tailscale or RFC1918 private addresses, uses expiring one-time pairing offers, stores only token hashes, enforces scoped routes, and limits remote creation to approved workspaces.
+- The remote companion is off by default. It binds only to Tailscale or RFC1918 private addresses, uses expiring one-time pairing offers, stores only token hashes, enforces scoped routes, and limits remote creation to approved workspaces. The remote bridge speaks HTTP; Tailscale encrypts it end-to-end with WireGuard, while LAN HTTP is cleartext, so prefer Tailscale on shared networks. Mobile service-worker registration requires HTTPS or localhost, but the responsive web app works directly over Tailscale or LAN HTTP.
 - The mobile companion can answer supported question and permission prompts. It is not a general remote administration interface.
 - There is no honest import, fork-from-turn, or turn-rewind API in the official client today, so Devin++ does not offer one.
 

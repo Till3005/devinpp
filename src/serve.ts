@@ -70,6 +70,29 @@ function readUiRegistry() {
   try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [], sessionActions: [] }; }
 }
 function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
+async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<any> {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += part.byteLength;
+    if (totalBytes > maxBytes) {
+      const error = new Error('request body too large');
+      (error as any).statusCode = 413;
+      throw error;
+    }
+    chunks.push(part);
+  }
+  const text = Buffer.concat(chunks, totalBytes).toString('utf8');
+  if (!text.trim()) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error('invalid JSON body');
+    (error as any).statusCode = 400;
+    throw error;
+  }
+}
 function mergeMiddlewareUi(middleware: MiddlewareHost) {
   const registry = { statusItems: [], panels: [], pages: [], sessionActions: [], ...readUiRegistry() } as any;
   for (const mw of middleware.list()) {
@@ -1162,11 +1185,11 @@ export function serve() {
         const scope = requiredRemoteScope(req.method ?? 'GET', url.pathname);
         if (scope === 'deny') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
         if (url.pathname === '/api/remote/pair/redeem' && req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const ip = req.socket.remoteAddress ?? 'unknown';
+          if (!remoteStore.checkRedeemRateLimit(ip)) return jsonFor(req, res, { error: 'too many pairing attempts' }, 429);
+          const patch = await readJsonBody(req, 8 * 1024);
           try {
-            const result = remoteStore.redeemPairingOffer({ offerId: String(patch.offerId ?? ''), secret: String(patch.secret ?? ''), deviceName: String(patch.deviceName ?? 'Mobile device'), ip: req.socket.remoteAddress ?? 'unknown' });
+            const result = remoteStore.redeemPairingOffer({ offerId: String(patch.offerId ?? ''), secret: String(patch.secret ?? ''), deviceName: String(patch.deviceName ?? 'Mobile device'), ip });
             return jsonFor(req, res, { ok: true, ...result });
           } catch (error) {
             return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, Number((error as any)?.statusCode) || 400);
@@ -1253,9 +1276,7 @@ export function serve() {
       }
       if (channel === 'local' && url.pathname === '/api/remote/status' && req.method === 'GET') return jsonFor(req, res, remoteStatus());
       if (channel === 'local' && url.pathname === '/api/remote/config' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         if (patch.bindMode != null && !['tailscale', 'lan'].includes(patch.bindMode)) return jsonFor(req, res, { error: 'bindMode must be tailscale or lan' }, 400);
         if (patch.port != null && (!Number.isInteger(Number(patch.port)) || Number(patch.port) < 1 || Number(patch.port) > 65535)) return jsonFor(req, res, { error: 'port must be 1..65535' }, 400);
         if (patch.host != null && typeof patch.host !== 'string') return jsonFor(req, res, { error: 'host must be a string or null' }, 400);
@@ -1273,18 +1294,14 @@ export function serve() {
         return jsonFor(req, res, { ok: true, ...remoteStatus() });
       }
       if (channel === 'local' && url.pathname === '/api/remote/pair' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         if (!remoteRunning || !remoteHost || !remotePort) return jsonFor(req, res, { error: 'remote bridge is not running' }, 409);
         const scopes = Array.isArray(patch.scopes) ? patch.scopes : undefined;
         const offer = remoteStore.createPairingOffer({ bindAddress: remoteHost, port: remotePort, scopes, deviceLabel: patch.label ?? patch.deviceLabel });
         return jsonFor(req, res, { ok: true, offer });
       }
       if (channel === 'local' && url.pathname === '/api/remote/revoke' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         if (patch.all === true) return jsonFor(req, res, { ok: true, revoked: remoteStore.revokeAll() });
         const revoked = typeof patch.id === 'string' ? remoteStore.revokeDevice(patch.id) : false;
         return jsonFor(req, res, { ok: revoked, revoked: revoked ? 1 : 0 }, revoked ? 200 : 404);
@@ -1299,9 +1316,7 @@ export function serve() {
       if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());
       if (url.pathname === '/api/cloud') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const patchAt = patch.at ?? new Date().toISOString();
           const patchOrgId = typeof patch.orgId === 'string' && patch.orgId ? patch.orgId : null;
           const priorOrgId = typeof cloudSnapshot?.orgId === 'string' ? cloudSnapshot.orgId : null;
@@ -1330,9 +1345,7 @@ export function serve() {
 
       if (url.pathname === '/api/cloud-actions') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const automationId = String(patch.automationId ?? '');
           if (patch.kind !== 'automation-toggle') return jsonFor(req, res, { error: 'unsupported cloud action' }, 400);
           if (!/^auto-[0-9a-f]{32}$/.test(automationId)) return jsonFor(req, res, { error: 'invalid automationId' }, 400);
@@ -1353,9 +1366,7 @@ export function serve() {
         return jsonFor(req, res, { actions: readCloudActions().filter((a) => a.status === 'pending') });
       }
       if (url.pathname === '/api/cloud-actions/complete' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const status = patch.status === 'done' ? 'done' : 'failed';
         const action = completeCloudAction(String(patch.id ?? ''), status, patch.result, patch.error);
         if (!action) return jsonFor(req, res, { error: 'unknown action' }, 404);
@@ -1365,9 +1376,7 @@ export function serve() {
 
       if (url.pathname === '/api/ui-registry') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const kind = ['panels', 'pages', 'sessionActions'].includes(patch.kind) ? patch.kind : 'statusItems';
           let registry;
           if (patch.remove) {
@@ -1383,9 +1392,7 @@ export function serve() {
 
       if (url.pathname === '/api/middleware') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           if (patch.reload === true) {
             await middleware.load();
             publishSse('change', { kind: 'middleware' });
@@ -1403,9 +1410,7 @@ export function serve() {
 
       if (url.pathname === '/api/features') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const features = loadFeatures();
           for (const key of ['hud', 'rescueQueue', 'pluginManager', 'extensionHost', 'notifications', 'probeBeforeRescue', 'officialDaemon', 'autoWatch', 'autoResume', 'autoApproveSafeTools', 'pasteFix', 'cacheKeepalive', 'cloudOfficial']) {
             if (typeof patch[key] === 'boolean') features[key as keyof typeof features] = patch[key];
@@ -1427,10 +1432,8 @@ export function serve() {
           return jsonFor(req, res, { configured: Boolean(config.url), kind: config.kind ?? 'generic', redactedUrl: redactWebhookUrl(config.url) });
         }
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
           try {
-            const patch = JSON.parse(body || '{}');
+            const patch = await readJsonBody(req);
             if (patch.test === true) {
               const result = await sendWebhookNotification('Devin++ webhook 测试', '如果你收到这条消息，通知通道已经连通。', { key: 'manual-test', kind: 'test' });
               return jsonFor(req, res, result, result.sent ? 200 : 502);
@@ -1449,15 +1452,14 @@ export function serve() {
             const saved = saveWebhookConfig(update);
             return jsonFor(req, res, { ok: true, configured: Boolean(saved.url), kind: saved.kind ?? 'generic', redactedUrl: redactWebhookUrl(saved.url) });
           } catch (e) {
-            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
+            const statusCode = Number((e as any)?.statusCode);
+            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 400);
           }
         }
       }
       if (url.pathname === '/api/policy') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const policy = loadPolicy();
           if (patch.mode && ['off', 'warn', 'enforce'].includes(patch.mode)) policy.mode = patch.mode as PolicyMode;
           if (typeof patch.masterSwitch === 'boolean') policy.masterSwitch = patch.masterSwitch;
@@ -1492,22 +1494,19 @@ export function serve() {
           return jsonFor(req, res, { items });
         }
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
           try {
-            const patch = JSON.parse(body || '{}');
+            const patch = await readJsonBody(req);
             const sessionId = validApiSessionId(patch.sessionId);
             if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
             const bookmark = addBookmark(sessionId, String(patch.note ?? ''), patch.messageId ? String(patch.messageId) : undefined);
             return jsonFor(req, res, { ok: true, bookmark });
           } catch (e) {
-            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
+            const statusCode = Number((e as any)?.statusCode);
+            return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 400);
           }
         }
         if (req.method === 'DELETE') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           return jsonFor(req, res, { ok: removeBookmark(String(patch.id ?? '')) });
         }
       }
@@ -1525,9 +1524,7 @@ export function serve() {
       if (url.pathname === '/api/exports') return jsonFor(req, res, { exports: listExports() });
 
       if (url.pathname === '/api/session/delete' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (patch.confirmId !== id) return jsonFor(req, res, { error: 'confirmId must exactly match sessionId' }, 400);
@@ -1548,9 +1545,7 @@ export function serve() {
 
       if (url.pathname === '/api/plugins') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           let args;
           if (patch.action === 'update-all') args = ['update'];
           else if (patch.action === 'prune') args = ['prune'];
@@ -1579,9 +1574,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/cache-keepalive' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const model = localSessionModel(id);
@@ -1603,9 +1596,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/interrupt' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const daemonOwned = turnRunner?.cancel(id) === true;
@@ -1616,9 +1607,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/steer' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         const text = String(patch.text ?? '').trim();
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
@@ -1645,9 +1634,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/session/create' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
         if (typeof patch.prompt !== 'string') return jsonFor(req, res, { error: 'prompt must be a string' }, 400);
         const prompt = patch.prompt;
@@ -1665,9 +1652,7 @@ export function serve() {
         return jsonFor(req, res, { ok: true, turn }, patch.async === false ? 200 : 202);
       }
       if (url.pathname === '/api/interactions/respond' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = typeof patch.id === 'string' ? patch.id : '';
         if (!/^inter_[a-f0-9]{24}$/.test(id)) return jsonFor(req, res, { error: 'invalid interaction id' }, 400);
         if (!interactionBroker) return jsonFor(req, res, { error: 'interaction broker unavailable' }, 500);
@@ -1681,9 +1666,7 @@ export function serve() {
         }
       }
       if (url.pathname === '/api/priority' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const priority = setSessionPriority(id, patch.priority);
@@ -1704,13 +1687,13 @@ export function serve() {
       if (url.pathname === '/api/queue') {
         const queuePath = join(ledgerDir, 'queue.json');
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const sessionId = validApiSessionId(patch.sessionId);
           if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
           const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(sessionId);
-          const item = addQueueItem(queuePath, sessionId, String(patch.text || recoveryPrompt('interrupted or stalled turn')), patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
+          const text = String(patch.text || recoveryPrompt('interrupted or stalled turn'));
+          if (text.length > 8000) return jsonFor(req, res, { error: 'text too long' }, 400);
+          const item = addQueueItem(queuePath, sessionId, text, patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
           publishSse('change', { kind: 'queue' });
           return jsonFor(req, res, { ok: true, item });
         }
@@ -1718,9 +1701,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/queue/cancel' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const selector: { id?: string; sessionId?: string; all?: boolean } = {};
         if (typeof patch.id === 'string' && patch.id.trim()) selector.id = patch.id.trim();
         if (typeof patch.sessionId === 'string' && patch.sessionId.trim()) {
@@ -1737,9 +1718,7 @@ export function serve() {
       }
 
       if (url.pathname === '/api/queue/dispatch' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const patch = JSON.parse(body || '{}');
+        const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
@@ -1753,10 +1732,8 @@ export function serve() {
       }
 
       if (url.pathname === '/api/desktop-rate-limit' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
         try {
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           const resetMs = Date.parse(String(patch.resetAt || ''));
           if (!Number.isFinite(resetMs) || resetMs <= Date.now() || resetMs > Date.now() + 24 * 60 * 60 * 1000) {
             return jsonFor(req, res, { error: 'resetAt must be a future timestamp within 24 hours' }, 400);
@@ -1777,14 +1754,13 @@ export function serve() {
           publishSse('change', { kind: 'desktop-rate-limit' });
           return jsonFor(req, res, { ok: true, probe, rescheduled });
         } catch (e) {
-          return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, 400);
+          const statusCode = Number((e as any)?.statusCode);
+          return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 400);
         }
       }
       if (url.pathname === '/api/probe') {
         if (req.method === 'POST') {
-          let body = '';
-          for await (const chunk of req) body += chunk;
-          const patch = JSON.parse(body || '{}');
+          const patch = await readJsonBody(req);
           if (patch.confirm !== true) return jsonFor(req, res, { error: 'confirm must be true; probe sends one minimal free-model prompt' }, 400);
           const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot });
           publishSse('change', { kind: 'probe' });

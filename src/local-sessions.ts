@@ -132,6 +132,11 @@ export function readLocalSessions(dbPath: string, limit = 20): any[] {
           ? integerSessionStats(db, String(s.id), cnt, numberOrNull(s.last_activity_at ?? s.created_at))
           : legacySessionStats(db, String(s.id));
         sessionStatsCache.set(cacheKey, { sig, stats });
+        while (sessionStatsCache.size > 500) {
+          const oldest = sessionStatsCache.keys().next().value;
+          if (oldest === undefined) break;
+          sessionStatsCache.delete(oldest);
+        }
       }
       const firstAt = stats.first_at ?? s.created_at;
       const lastNodeAt = stats.last_node_at ?? s.created_at;

@@ -209,7 +209,7 @@ export class InteractionBroker {
 
   #enqueue(sessionId: string, kind: InteractionKind, viewBase: Omit<PendingInteractionView, 'id' | 'sessionId' | 'kind' | 'createdAt' | 'expiresAt'>, fallback: any, timeoutMs?: number, fields?: ElicitationField[], choices?: PermissionDecisionChoice[]) {
     const id = `inter_${randomBytes(12).toString('hex')}`;
-    const ttl = Math.max(1000, timeoutMs ?? this.#defaultTimeoutMs);
+    const ttl = Math.min(24 * 60 * 60 * 1000, Math.max(1000, timeoutMs ?? this.#defaultTimeoutMs));
     const createdAt = new Date();
     const view: PendingInteractionView = {
       id,

@@ -98,7 +98,7 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 - compaction 能降低上下文压力导致烂尾的触发条件，不能数学保证所有未来长任务行为正确。
 - 免费或未结算 session 的官方 billable ACU 可能为 0；Devin++ 会明确标注它是 billable ACU，而不是总用量。
 - token 压力提醒是产品启发式阈值：10 分钟 total 100k 或 output 4k 触发 warning，total 250k 或 output 10k 触发 critical；它们不是厂商公布的 quota 限制。
-- 远程伴随默认关闭。它只绑定 Tailscale 或 RFC1918 私有地址，使用一次性过期配对链接，只保存 token hash，强制执行 scoped route，并把远程创建限制在 approved workspace。
+- 远程伴随默认关闭。它只绑定 Tailscale 或 RFC1918 私有地址，使用一次性过期配对链接，只保存 token hash，强制执行 scoped route，并把远程创建限制在 approved workspace。远程桥使用 HTTP；经过 Tailscale 时由 WireGuard 端到端加密，在普通局域网中是明文，因此共享网络优先使用 Tailscale。手机浏览器注册 service worker 需要 HTTPS 或 localhost，但响应式 web app 可以直接通过 Tailscale 或局域网 HTTP 使用。
 - 手机伴随可以回答受支持的问题和权限 prompt。它不是通用远程管理接口。
 - 官方客户端目前没有可信的 import、fork-from-turn 或 turn rewind API，所以 Devin++ 不提供这些能力。
 
