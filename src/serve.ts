@@ -32,6 +32,9 @@ import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './model-catalog.ts';
+import { readSessionTranscript, searchSessions } from './history.ts';
+import { readLocalAnalytics } from './analytics.ts';
+import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -624,6 +627,18 @@ function json(res: ServerResponse, data: any, status = 200) {
   res.end(JSON.stringify(data));
 }
 
+function attachment(res: ServerResponse, body: string, contentType: string, filename: string) {
+  res.writeHead(200, {
+    'content-type': contentType,
+    'content-disposition': `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+  });
+  res.end(body);
+}
+
+function localSessionsDbPath() {
+  return join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+}
+
 
 function exportSession(id: string) {
   const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
@@ -1045,6 +1060,40 @@ export function serve() {
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/live-hooks') return jsonFor(req, res, { hooks: [...readLiveHookStatuses().values()] });
       if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
+      if (url.pathname === '/api/search') {
+        const role = url.searchParams.get('role');
+        return jsonFor(req, res, searchSessions(localSessionsDbPath(), url.searchParams.get('q') ?? '', {
+          limit: Number(url.searchParams.get('limit') ?? 30),
+          sessionId: url.searchParams.get('session') || undefined,
+          role: role === 'user' || role === 'assistant' ? role : undefined,
+          project: url.searchParams.get('project') || undefined,
+        }));
+      }
+      if (url.pathname === '/api/session/transcript') {
+        const id = validApiSessionId(url.searchParams.get('session'));
+        if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
+        const transcript = readSessionTranscript(localSessionsDbPath(), id, {
+          limit: Number(url.searchParams.get('limit') ?? 80),
+          aroundNodeId: url.searchParams.get('around') != null ? Number(url.searchParams.get('around')) : undefined,
+          includeThinking: url.searchParams.get('thinking') === '1',
+        });
+        if (!transcript) return jsonFor(req, res, { error: 'session transcript not found' }, 404);
+        return jsonFor(req, res, transcript);
+      }
+      if (url.pathname === '/api/analytics') {
+        return jsonFor(req, res, readLocalAnalytics(localSessionsDbPath(), { includeSessionBytes: url.searchParams.get('fast') !== '1' }));
+      }
+      if (url.pathname === '/api/usage/export') {
+        const format = url.searchParams.get('format') ?? 'json';
+        const section = ['sessions', 'models', 'days', 'projects'].includes(url.searchParams.get('section') ?? '') ? url.searchParams.get('section') as 'sessions' | 'models' | 'days' | 'projects' : 'sessions';
+        const report = usageReport();
+        const projects = readLocalAnalytics(localSessionsDbPath(), { includeSessionBytes: false }).projects;
+        if (format === 'csv') return attachment(res, renderUsageCsv(report, section, projects), 'text/csv; charset=utf-8', `devinpp-${section}.csv`);
+        if (format === 'md') return attachment(res, renderUsageMarkdown(report, projects), 'text/markdown; charset=utf-8', 'devinpp-usage.md');
+        const data = section === 'projects' ? { section, projects, generatedAt: report.generatedAt } : { section, rows: section === 'sessions' ? report.sessions : section === 'models' ? report.modelUsage : report.days, generatedAt: report.generatedAt };
+        res.setHeader('content-disposition', `attachment; filename="devinpp-${section}.json"`);
+        return jsonFor(req, res, data);
+      }
       if (url.pathname === '/api/cloud-usage') return jsonFor(req, res, analyzeCloudUsageHistory(readQuotaHistory()));
       if (url.pathname === '/api/proofs') return jsonFor(req, res, await proofsReport());
       if (url.pathname === '/api/cloud') {
@@ -1265,6 +1314,11 @@ export function serve() {
         const id = validApiSessionId(url.searchParams.get('session'));
         if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         if (req.method === 'POST') return jsonFor(req, res, { ok: true, exportPath: writeExport(id) });
+        if ((url.searchParams.get('format') ?? 'json') === 'md') {
+          const transcript = readSessionTranscript(localSessionsDbPath(), id, { limit: 500, includeThinking: true });
+          if (!transcript) return jsonFor(req, res, { error: 'session transcript not found' }, 404);
+          return attachment(res, renderTranscriptMarkdown(transcript), 'text/markdown; charset=utf-8', `${id}.md`);
+        }
         return jsonFor(req, res, exportSession(id));
       }
       if (url.pathname === '/api/exports') return jsonFor(req, res, { exports: listExports() });

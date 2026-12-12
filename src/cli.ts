@@ -20,6 +20,14 @@ import { readProbeState, runRateLimitProbeExclusive } from './probe.ts';
 import { parseResetAtFromText } from './reset-time.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
+import { readSessionTranscript, searchSessions } from './history.ts';
+import { readLocalAnalytics } from './analytics.ts';
+import { renderTranscriptMarkdown } from './export.ts';
+
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code === 'EPIPE') process.exit(0);
+  throw error;
+});
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -74,6 +82,9 @@ usage:
   devinpp setup [--no-launcher]
   devinpp replay <transcript.jsonl> [--stats] [--alerts]
   devinpp stats <ledger.jsonl>
+  devinpp search <query...> [--limit=20] [--role=user|assistant] [--project=TEXT] [--json]
+  devinpp export <sessionId> [--format=md|json] [--out=PATH]
+  devinpp analytics [--projects|--tools|--subagents|--storage|--json]
   devinpp watch-fixture <transcript.jsonl>
   devinpp new [--cwd=DIR]
   devinpp list [--cwd=DIR]
@@ -390,6 +401,70 @@ async function main() {
     process.stderr.write(cli.stderr);
     if (cli.status !== 0) throw new Error('devinpp CLI shim setup failed');
     console.log('setup complete; run `devinpp doctor` for verification');
+    return;
+  }
+
+  if (cmd === 'search') {
+    const query = args.slice(1).filter((arg) => !arg.startsWith('--')).join(' ');
+    if (!query) throw new Error('usage: search <query...> [--limit=20] [--role=user|assistant] [--project=TEXT] [--json]');
+    const role = flag('role');
+    const dbPath = join(homedir(), '.local', 'share', 'devin', 'cli', 'sessions.db');
+    const result = searchSessions(dbPath, query, {
+      limit: Number(flag('limit') ?? 20),
+      role: role === 'user' || role === 'assistant' ? role : undefined,
+      project: flag('project'),
+    });
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(result, null, 2));
+      return;
+    }
+    console.log(`search mode ${result.mode} · ${result.hits.length} hits`);
+    for (const hit of result.hits) console.log(`${hit.sessionId}:${hit.nodeId} ${hit.role} ${new Date(hit.createdAt * 1000).toISOString()}\n  ${hit.snippet}`);
+    return;
+  }
+
+  if (cmd === 'export') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: export <sessionId> [--format=md|json] [--out=PATH]');
+    const dbPath = join(homedir(), '.local', 'share', 'devin', 'cli', 'sessions.db');
+    const transcript = readSessionTranscript(dbPath, sessionId, { limit: 500, includeThinking: true });
+    if (!transcript) throw new Error(`session transcript not found: ${sessionId}`);
+    const format = flag('format') ?? 'md';
+    if (!['md', 'json'].includes(format)) throw new Error(`unknown export format ${format}`);
+    const output = format === 'md' ? renderTranscriptMarkdown(transcript) : JSON.stringify(transcript, null, 2) + '\n';
+    const out = flag('out');
+    if (out) {
+      writeFileSync(out, output);
+      console.log(out);
+    } else {
+      process.stdout.write(output);
+    }
+    return;
+  }
+
+  if (cmd === 'analytics') {
+    const dbPath = join(homedir(), '.local', 'share', 'devin', 'cli', 'sessions.db');
+    const report = readLocalAnalytics(dbPath, { includeSessionBytes: !args.includes('--fast') });
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    const showAll = !['--projects', '--tools', '--subagents', '--storage'].some((name) => args.includes(name));
+    if (showAll || args.includes('--projects')) {
+      console.log('projects:');
+      for (const row of report.projects.slice(0, 12)) console.log(`  ${row.project} · sessions ${row.sessions} · turns ${row.turns} · input ${row.inputTokens} · cache ${row.cacheReadTokens} · subagents ${row.subagents}`);
+    }
+    if (showAll || args.includes('--tools')) {
+      console.log('tools:');
+      for (const row of report.tools) console.log(`  ${row.kind} · total ${row.total} · completed ${row.completed} · failed ${row.failed} · running ${row.running}`);
+    }
+    if (showAll || args.includes('--subagents')) console.log(`subagents: total ${report.subagents.total} · sessions ${report.subagents.sessionsWithSubagents} · activeRecent ${report.subagents.activeRecent}`);
+    if (showAll || args.includes('--storage')) {
+      const gb = (n: number) => (n / 1e9).toFixed(2);
+      console.log(`storage: db ${gb(report.storage.dbBytes)}GB · wal ${gb(report.storage.walBytes)}GB · logs ${gb(report.storage.logsBytes)}GB · summaries ${gb(report.storage.summariesBytes)}GB`);
+      for (const row of report.storage.largestSessions.slice(0, 8)) console.log(`  ${row.sessionId} · ${(row.bytes / 1e6).toFixed(1)}MB · nodes ${row.nodes}`);
+      for (const advice of report.storage.advice) console.log(`  advice: ${advice}`);
+    }
     return;
   }
 

@@ -34,6 +34,9 @@ import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 import { parseInstalledPluginIds } from './plugins.ts';
 import { mapHookEventToState, readLiveHookStatuses, recordHookPayload } from './live-hooks.ts';
+import { readSessionTranscript, sanitizeFtsQuery, searchSessions } from './history.ts';
+import { percentile, readLocalAnalytics } from './analytics.ts';
+import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -2915,4 +2918,275 @@ test('menu bar installer compiles the Swift app into an override directory', (t)
   assert.equal(existsSync(binary), true);
   assert.match(readFileSync(join(appPath, 'Contents', 'Info.plist'), 'utf8'), /<key>LSUIElement<\/key><true\/>/);
   rmSync(dir, { recursive: true, force: true });
+});
+
+
+function createHistoryFixture(dir: string, fts = true) {
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, model TEXT, working_directory TEXT, agent_mode TEXT, created_at INTEGER, last_activity_at INTEGER, hidden INTEGER DEFAULT 0);
+CREATE TABLE message_nodes (row_id INTEGER PRIMARY KEY, session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT);
+CREATE TABLE tool_call_state (session_id TEXT, tool_call_id TEXT, tool_call_json TEXT, tool_call_update_json TEXT, source_node_ids TEXT, PRIMARY KEY(session_id, tool_call_id));
+CREATE TABLE subagent_heads (session_id TEXT, agent_id TEXT, chain_node_id INTEGER, updated_at INTEGER, PRIMARY KEY(session_id, agent_id));`);
+  if (fts) db.exec("CREATE VIRTUAL TABLE message_search USING fts5(content, content='', contentless_delete=1, tokenize='unicode61')");
+  const insertSession = db.prepare('INSERT INTO sessions (id,title,model,working_directory,agent_mode,created_at,last_activity_at,hidden) VALUES (?,?,?,?,?,?,?,?)');
+  insertSession.run('s1', 'Alpha session', 'model-a', '/repo', 'ask', 90, 200, 0);
+  insertSession.run('s2', 'Beta session', 'model-b', '/beta', 'ask', 90, 200, 0);
+  const insertNode = db.prepare('INSERT INTO message_nodes (row_id,session_id,node_id,created_at,chat_message,metadata) VALUES (?,?,?,?,?,?)');
+  const insertFts = fts ? db.prepare('INSERT INTO message_search(rowid,content) VALUES (?,?)') : null;
+  const addSearchMessage = (rowId: number, sessionId: string, nodeId: number, createdAt: number, role: string, content: string) => {
+    insertNode.run(rowId, sessionId, nodeId, createdAt, JSON.stringify({ message_id: `${sessionId}-${nodeId}`, role, content }), '{}');
+    insertFts?.run(rowId, content);
+  };
+  addSearchMessage(1, 's1', 1, 100, 'user', 'hello devinpp search world');
+  addSearchMessage(2, 's1', 2, 110, 'assistant', 'alpha devinpp answer with more context around the match');
+  addSearchMessage(3, 's2', 1, 120, 'user', 'devinpp beta project question');
+  return { dbPath, db };
+}
+
+test('FTS query sanitizer neutralizes operators while preserving CJK terms', () => {
+  assert.equal(sanitizeFtsQuery('devinpp'), '"devinpp"');
+  assert.equal(sanitizeFtsQuery('devinpp (rescue)'), '"devinpp" "(rescue)"');
+  assert.equal(sanitizeFtsQuery('  -bad column:title * wildcard ^  '), '"-bad" "column:title" "*" "wildcard" "^"');
+  assert.equal(sanitizeFtsQuery('中文 搜索'), '"中文" "搜索"');
+  assert.equal(sanitizeFtsQuery(' \0 "\u0001" '), '');
+  assert.equal(sanitizeFtsQuery(Array.from({ length: 20 }, (_, i) => `t${i}`).join(' ')).split(' ').length, 12);
+});
+
+test('session search uses FTS5 and supports role session and project filters', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-fts-search-'));
+  const { dbPath, db } = createHistoryFixture(dir, true);
+  db.close();
+  const all = searchSessions(dbPath, 'devinpp', { limit: 10 });
+  assert.equal(all.mode, 'fts5');
+  assert.equal(all.hits.length, 3);
+  assert.equal(all.hits[0].sessionId, 's2');
+  assert.match(all.hits[0].snippet, /devinpp/);
+  assert.equal(searchSessions(dbPath, 'devinpp', { role: 'assistant' }).hits.length, 1);
+  assert.equal(searchSessions(dbPath, 'devinpp', { sessionId: 's1' }).hits.length, 2);
+  assert.equal(searchSessions(dbPath, 'devinpp', { project: 'beta' }).hits.length, 1);
+  assert.equal(searchSessions(dbPath, 'devinpp', { project: 'ALPHA SESSION' }).hits.length, 2);
+  assert.equal(searchSessions(dbPath, 'devinpp', { limit: 1 }).hits.length, 1);
+  assert.equal(searchSessions(join(dir, 'missing.db'), 'devinpp').hits.length, 0);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('session search LIKE fallback supports the same filters without FTS', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-like-search-'));
+  const { dbPath, db } = createHistoryFixture(dir, false);
+  db.close();
+  const all = searchSessions(dbPath, 'devinpp', { limit: 10 });
+  assert.equal(all.mode, 'like');
+  assert.equal(all.hits.length, 3);
+  assert.equal(searchSessions(dbPath, 'devinpp', { role: 'assistant' }).hits.length, 1);
+  assert.equal(searchSessions(dbPath, 'devinpp', { sessionId: 's2', project: 'beta' }).hits.length, 1);
+  assert.equal(searchSessions(dbPath, 'devinpp', { project: 'nomatch' }).hits.length, 0);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('session transcript dedupes messages and correlates bounded tool activity', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-transcript-'));
+  const { dbPath, db } = createHistoryFixture(dir, false);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const assistantMessage = (text: string) => JSON.stringify({
+    message_id: 'assistant-1',
+    role: 'assistant',
+    content: text,
+    thinking: { thinking: 'private reasoning' },
+    tool_calls: [{ id: 'read:0#tool', name: 'read', arguments: { file_path: '/repo/src/a.ts' } }],
+    metadata: {
+      generation_model: 'model-a',
+      finish_reason: 'tool_calls',
+    },
+  });
+  const assistantRowMetadata = JSON.stringify({ metrics: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 50, tokens_per_sec: 25, ttft_ms: 120 } });
+  db.prepare('INSERT INTO message_nodes (row_id,session_id,node_id,created_at,chat_message,metadata) VALUES (?,?,?,?,?,?)')
+    .run(10, 's1', 10, 130, assistantMessage('old answer'), assistantRowMetadata);
+  db.prepare('INSERT INTO message_nodes (row_id,session_id,node_id,created_at,chat_message,metadata) VALUES (?,?,?,?,?,?)')
+    .run(11, 's1', 11, 131, assistantMessage('final answer'), assistantRowMetadata);
+  const initial = {
+    toolCallId: 'read:0#tool',
+    title: 'Read file',
+    kind: 'read',
+    locations: [{ path: '/repo/src/a.ts' }],
+    rawInput: { file_path: '/repo/src/a.ts' },
+    _meta: { 'cognition.ai/inferenceToolName': 'read' },
+  };
+  const update = {
+    toolCallId: 'read:0#tool',
+    status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: 'x'.repeat(2100) } }],
+    _meta: { 'cognition.ai/inferenceToolName': 'read' },
+  };
+  db.prepare('INSERT INTO tool_call_state VALUES (?,?,?,?,?)').run('s1', 'read:0#tool', JSON.stringify(initial), JSON.stringify(update), null);
+  db.prepare('INSERT INTO subagent_heads VALUES (?,?,?,?)').run('s1', 'agent-1', 11, nowSec);
+  db.close();
+  const transcript = readSessionTranscript(dbPath, 's1', { limit: 20, includeThinking: true, nowSec });
+  assert.equal(transcript?.title, 'Alpha session');
+  assert.equal(transcript?.workingDirectory, '/repo');
+  const assistant = transcript?.messages.find((message) => message.messageId === 'assistant-1');
+  assert.equal(assistant?.nodeId, 11);
+  assert.equal(assistant?.text, 'final answer');
+  assert.equal(assistant?.thinking, 'private reasoning');
+  assert.equal(assistant?.model, 'model-a');
+  assert.equal(assistant?.ttftMs, 120);
+  assert.equal(assistant?.tps, 25);
+  assert.equal(assistant?.finishReason, 'tool_calls');
+  assert.equal(assistant?.tools.length, 1);
+  const tool = assistant?.tools[0];
+  assert.equal(tool?.status, 'completed');
+  assert.deepEqual(tool?.paths, ['src/a.ts']);
+  assert.equal(tool?.outputPreview?.length, 2000);
+  assert.equal(tool?.truncated, true);
+  assert.deepEqual(transcript?.subagents, [{ agentId: 'agent-1', chainNodeId: 11, updatedAt: nowSec, active: true }]);
+  const around = readSessionTranscript(dbPath, 's1', { limit: 2, aroundNodeId: 10, includeThinking: false });
+  assert.equal(around?.messages.some((message) => message.thinking), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('local analytics aggregates projects tools subagents latency finish reasons and storage', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-analytics-'));
+  mkdirSync(join(dir, 'logs'), { recursive: true });
+  mkdirSync(join(dir, 'summaries'), { recursive: true });
+  writeFileSync(join(dir, 'logs', 'a.log'), 'log');
+  writeFileSync(join(dir, 'summaries', 'a.md'), 'summary');
+  const { dbPath, db } = createHistoryFixture(dir, false);
+  const nowSec = Math.floor(Date.now() / 1000);
+  db.prepare('UPDATE sessions SET last_activity_at = ?').run(nowSec);
+  const assistant = (sessionId: string, nodeId: number, input: number, output: number, cache: number, ttft: number, tps: number, finish: string | null) => JSON.stringify({
+    message_id: `${sessionId}-metric-${nodeId}`,
+    role: 'assistant',
+    content: 'work',
+    metadata: { finish_reason: finish, generation_model: 'actual-model', metrics: { input_tokens: input, output_tokens: output, cache_read_tokens: cache, ttft_ms: ttft, tokens_per_sec: tps } },
+  });
+  const insert = db.prepare('INSERT INTO message_nodes (row_id,session_id,node_id,created_at,chat_message,metadata) VALUES (?,?,?,?,?,?)');
+  insert.run(20, 's1', 20, nowSec - 10, assistant('s1', 20, 100, 10, 50, 100, 20, 'stop'), '{}');
+  insert.run(21, 's2', 20, nowSec - 10, assistant('s2', 20, 200, 20, 100, 300, 40, 'tool_calls'), '{}');
+  const completed = { kind: 'execute' };
+  db.prepare('INSERT INTO tool_call_state VALUES (?,?,?,?,?)').run('s1', 't1', JSON.stringify(completed), JSON.stringify({ status: 'completed' }), null);
+  db.prepare('INSERT INTO tool_call_state VALUES (?,?,?,?,?)').run('s1', 't2', JSON.stringify({ kind: 'read' }), JSON.stringify({ status: 'failed' }), null);
+  db.prepare('INSERT INTO tool_call_state VALUES (?,?,?,?,?)').run('s1', 't3', JSON.stringify({ kind: 'execute' }), null, null);
+  db.prepare('INSERT INTO subagent_heads VALUES (?,?,?,?)').run('s1', 'recent-agent', 20, nowSec);
+  db.prepare('INSERT INTO subagent_heads VALUES (?,?,?,?)').run('s2', 'old-agent', 20, nowSec - 1000);
+  db.close();
+  assert.equal(percentile([100, 300], 50), 100);
+  assert.equal(percentile([100, 300], 95), 300);
+  assert.equal(percentile([], 50), null);
+  const report = readLocalAnalytics(dbPath, { cliDir: dir, nowSec });
+  const repo = report.projects.find((row) => row.project === '/repo');
+  const beta = report.projects.find((row) => row.project === '/beta');
+  assert.equal(repo?.sessions, 1);
+  assert.equal(repo?.turns, 1);
+  assert.equal(repo?.inputTokens, 100);
+  assert.equal(repo?.cacheReadTokens, 50);
+  assert.equal(repo?.subagents, 1);
+  assert.equal(repo?.models.includes('model-a'), true);
+  assert.equal(repo?.models.includes('actual-model'), true);
+  assert.equal(beta?.inputTokens, 200);
+  const execute = report.tools.find((row) => row.kind === 'execute');
+  assert.deepEqual(execute, { kind: 'execute', total: 2, completed: 1, failed: 0, running: 1 });
+  const read = report.tools.find((row) => row.kind === 'read');
+  assert.equal(read?.failed, 1);
+  assert.deepEqual(report.subagents, { total: 2, sessionsWithSubagents: 2, activeRecent: 1 });
+  assert.equal(report.latency.samples, 2);
+  assert.equal(report.latency.ttftP50Ms, 100);
+  assert.equal(report.latency.ttftP95Ms, 300);
+  assert.equal(report.latency.tpsP50, 20);
+  assert.equal(report.latency.finishReasons.stop, 1);
+  assert.equal(report.latency.finishReasons.tool_calls, 1);
+  assert.equal(report.storage.dbBytes > 0, true);
+  assert.equal(report.storage.logsBytes, 3);
+  assert.equal(report.storage.summariesBytes, 7);
+  assert.equal(report.storage.largestSessions.length > 0, true);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('export renderers produce safe markdown and RFC4180 CSV', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-export-render-'));
+  const { dbPath, db } = createHistoryFixture(dir, false);
+  db.close();
+  const transcript = readSessionTranscript(dbPath, 's1', { includeThinking: true });
+  assert.ok(transcript);
+  const markdown = renderTranscriptMarkdown(transcript);
+  assert.match(markdown, /^---\nsession_id: "s1"/);
+  assert.match(markdown, /# Alpha session/);
+  assert.match(markdown, /## User —/);
+  assert.match(markdown, /## Assistant —/);
+  const csv = renderUsageCsv({ sessions: [{ id: '=evil', kind: 'session', model: 'a,"b"\nline', configuredModel: '+plus', turns: 1, input: 2, output: 3, cache: 4 }] }, 'sessions');
+  assert.match(csv, /^id,kind,model,configured_model,turns,input,output,cache\r\n/);
+  assert.match(csv, /'=evil/);
+  assert.match(csv, /"a,""b""\nline"/);
+  assert.match(csv, /'\+plus/);
+  const usageMd = renderUsageMarkdown({ modelUsage: [{ model: 'model|a', label: 'Model A', sessions: 1, turns: 2, input: 3, output: 4, cache: 5 }], days: { '2026-01-01': { turns: 2, input: 3, output: 4, cache: 5 } } }, [{ project: '/repo', sessions: 1, turns: 2, inputTokens: 3, outputTokens: 4, cacheReadTokens: 5, cacheHitPct: 62.5, subagents: 1, lastActivityAt: 1, models: ['model-a'] }]);
+  assert.match(usageMd, /## Models/);
+  assert.match(usageMd, /model\\\|a/);
+  assert.match(usageMd, /## Projects/);
+  assert.match(usageMd, /## Daily Trend/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('HTTP API exposes search transcript analytics and export formats', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-history-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(ledgerDir, { recursive: true });
+  const { db, dbPath } = createHistoryFixture(dbDir, true);
+  db.close();
+  assert.equal(dbPath, join(dbDir, 'sessions.db'));
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 8000;
+    let ready = false;
+    while (Date.now() < deadline && !ready) {
+      try {
+        ready = (await fetch(`http://127.0.0.1:${port}/api/identity`, { signal: AbortSignal.timeout(500) })).ok;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    assert.equal(ready, true, output);
+    const search = await (await fetch(`http://127.0.0.1:${port}/api/search?q=devinpp&role=assistant`)).json() as any;
+    assert.equal(search.mode, 'fts5');
+    assert.equal(search.hits.length, 1);
+    const transcript = await (await fetch(`http://127.0.0.1:${port}/api/session/transcript?session=s1&limit=10`)).json() as any;
+    assert.equal(transcript.sessionId, 's1');
+    assert.equal(transcript.messages.length, 2);
+    const missingTranscript = await fetch(`http://127.0.0.1:${port}/api/session/transcript?session=missing`);
+    assert.equal(missingTranscript.status, 404);
+    const analytics = await (await fetch(`http://127.0.0.1:${port}/api/analytics?fast=1`)).json() as any;
+    assert.equal(analytics.projects.length, 2);
+    const exportMd = await fetch(`http://127.0.0.1:${port}/api/session/export?session=s1&format=md`);
+    assert.equal(exportMd.status, 200);
+    assert.match(exportMd.headers.get('content-type') ?? '', /text\/markdown/);
+    assert.match(exportMd.headers.get('content-disposition') ?? '', /s1\.md/);
+    assert.match(await exportMd.text(), /# Alpha session/);
+    const usageCsv = await fetch(`http://127.0.0.1:${port}/api/usage/export?format=csv&section=sessions`);
+    assert.equal(usageCsv.status, 200);
+    assert.match(usageCsv.headers.get('content-type') ?? '', /text\/csv/);
+    assert.match(await usageCsv.text(), /^id,kind,model/);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

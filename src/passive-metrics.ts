@@ -27,6 +27,9 @@ export interface PassiveMetrics {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  ttftSamplesMs: number[];
+  tpsSamples: number[];
+  finishReasons: Record<string, number>;
   avgTps: number | null;
   latestTps: number | null;
   modelUsage: PassiveModelUsage[];
@@ -137,6 +140,17 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
     row.cacheReadTokens += numberOrNull(message.metrics?.cache_read_tokens) ?? 0;
     map.set(key, row);
   };
+  const ttftSamplesMs = operationalAssistants
+    .map((m) => numberOrNull(m.metrics?.ttft_ms) ?? numberOrNull(m.metrics?.time_to_first_token_ms) ?? numberOrNull(m.metrics?.first_token_ms))
+    .filter((n): n is number => n != null && n > 0);
+  const tpsSamples = operationalAssistants
+    .map((m) => numberOrNull(m.metrics?.tokens_per_sec))
+    .filter((n): n is number => n != null && n > 0);
+  const finishReasons: Record<string, number> = {};
+  for (const message of operationalAssistants) {
+    const reason = message.finishReason ?? 'unknown';
+    finishReasons[reason] = (finishReasons[reason] ?? 0) + 1;
+  }
   const modelUsageMap = new Map<string, PassiveModelUsage>();
   const modelUsage24hMap = new Map<string, PassiveModelUsage>();
   const cutoff24h = nowSec - 86400;
@@ -160,6 +174,9 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
     inputTokens,
     outputTokens,
     cacheReadTokens,
+    ttftSamplesMs,
+    tpsSamples,
+    finishReasons,
     avgTps: weightedSeconds > 0 ? timedOutput / weightedSeconds : null,
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
     modelUsage: [...modelUsageMap.values()],
