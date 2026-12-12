@@ -101,6 +101,12 @@ usage:
   devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
+  devinpp remote status
+  devinpp remote enable [--mode=tailscale|lan] [--host=IP] [--port=3427]
+  devinpp remote disable
+  devinpp remote pair [--scopes=read,steer,create,approve] [--label=Phone]
+  devinpp remote devices
+  devinpp remote revoke <id|--all>
   devinpp serve
   devinpp service install|restart|uninstall|status
   devinpp tui [--once] [--port=3426]
@@ -206,6 +212,19 @@ async function waitForCompaction(client: AcpClient, sessionId: string, timeoutMs
   });
 }
 
+async function daemonJson(path: string, method = 'GET', body?: any) {
+  const port = Number(process.env.DEVINPP_PORT ?? 3426);
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error((data as any)?.error ?? `daemon returned ${response.status}`);
+  return data as any;
+}
+
 async function main() {
   if (cmd === 'version' || cmd === '--version' || cmd === '-v') return console.log(VERSION);
   if (!cmd || cmd === 'help' || cmd === '--help') return printUsage();
@@ -213,6 +232,55 @@ async function main() {
   await middleware.load();
 
   if (cmd === 'serve') return serve();
+
+  if (cmd === 'remote') {
+    const sub = args[1] ?? 'status';
+    if (sub === 'status') {
+      const status = await daemonJson('/api/remote/status');
+      console.log(`remote: ${status.running ? `running at ${status.url}` : status.config.enabled ? `enabled but not running${status.error ? ` (${status.error})` : ''}` : 'disabled'}`);
+      console.log(`bind: mode=${status.config.bindMode} host=${status.config.host ?? 'auto'} port=${status.config.port}`);
+      console.log(`devices: ${status.devices.length} paired (${status.devices.filter((d: any) => !d.revoked).length} active)`);
+      for (const candidate of status.interfaces) console.log(`interface: ${candidate.interfaceName}\t${candidate.address}\t${candidate.kind}`);
+      return;
+    }
+    if (sub === 'enable' || sub === 'disable') {
+      const patch: any = { enabled: sub === 'enable' };
+      if (sub === 'enable') {
+        if (flag('mode')) patch.bindMode = flag('mode');
+        if (flag('host')) patch.host = flag('host');
+        if (flag('port')) patch.port = Number(flag('port'));
+      }
+      const status = await daemonJson('/api/remote/config', 'POST', patch);
+      console.log(sub === 'enable'
+        ? status.running ? `remote bridge enabled: ${status.url}` : `remote bridge saved but not running${status.error ? `: ${status.error}` : ''}`
+        : 'remote bridge disabled');
+      return;
+    }
+    if (sub === 'pair') {
+      const scopes = flag('scopes')?.split(',').map((scope) => scope.trim()).filter(Boolean);
+      const result = await daemonJson('/api/remote/pair', 'POST', { scopes, label: flag('label') ?? 'Mobile device' });
+      const offer = result.offer;
+      process.stdout.write(offer.qrTerminal);
+      console.log(`pair url: ${offer.pairUrl}`);
+      console.log(`scopes: ${offer.scopes.join(',')}`);
+      console.log(`expires: ${offer.expiresAt}`);
+      return;
+    }
+    if (sub === 'devices') {
+      const status = await daemonJson('/api/remote/status');
+      if (!status.devices.length) console.log('no paired devices');
+      for (const device of status.devices) console.log(`${device.id}\t${device.revoked ? 'revoked' : 'active'}\t${device.name}\tscopes=${device.scopes.join(',')}\tlast=${device.lastSeenAt ?? 'never'}${device.lastIp ? ` from ${device.lastIp}` : ''}`);
+      return;
+    }
+    if (sub === 'revoke') {
+      const target = args[2];
+      if (!target) throw new Error('usage: devinpp remote revoke <id|--all>');
+      const result = await daemonJson('/api/remote/revoke', 'POST', target === '--all' ? { all: true } : { id: target });
+      console.log(`revoked: ${result.revoked}`);
+      return;
+    }
+    throw new Error('usage: devinpp remote status|enable|disable|pair|devices|revoke');
+  }
 
   if (cmd === 'service') {
     const sub = args[1];

@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,8 @@ import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
 import { InteractionBroker, mapPermissionDecisions, parseElicitationRequest, validateElicitationResponse } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { DEFAULT_FEATURES } from './features.ts';
+import { encodeQr, renderQrSvg, renderQrTerminal } from './qr.ts';
+import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredRemoteScope } from './remote-bridge.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -3542,6 +3544,195 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
     assert.equal(Array.isArray(state.activeTurns), true);
     for (let i = 0; i < 100 && !existsSync(files.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(readFileSync(files.close, 'utf8'), 'fake-interactive-session');
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('QR encoder covers byte-mode versions renders opaque SVG and rejects invalid input', () => {
+  const boundaries: Array<[number, number]> = [[1, 1], [17, 1], [18, 2], [32, 2], [33, 3], [53, 3], [54, 4], [78, 4], [79, 5], [106, 5], [107, 6], [134, 6], [135, 7], [154, 7], [155, 8], [192, 8], [193, 9], [230, 9], [231, 10], [271, 10]];
+  for (const [length, version] of boundaries) {
+    const qr = encodeQr('x'.repeat(length));
+    assert.equal(qr.version, version, `length ${length}`);
+    assert.equal(qr.size, 17 + version * 4);
+  }
+  const qr = encodeQr('HELLO WORLD');
+  const finder = (top: number, left: number) => {
+    for (let row = 0; row < 7; row += 1) {
+      for (let col = 0; col < 7; col += 1) {
+        const expected = row === 0 || row === 6 || col === 0 || col === 6 || (row >= 2 && row <= 4 && col >= 2 && col <= 4);
+        assert.equal(qr.modules[top + row][left + col], expected, `${top},${left}:${row},${col}`);
+      }
+    }
+  };
+  finder(0, 0);
+  finder(0, qr.size - 7);
+  finder(qr.size - 7, 0);
+  const pairUrl = 'http://100.64.1.2:3427/#pair=offer_0123456789abcdef.abcdefghijklmnopqrstuvwxyz012345';
+  const svg = renderQrSvg(pairUrl);
+  assert.match(svg, /^<svg/);
+  assert.match(svg, /<rect width="100%" height="100%" fill="#ffffff"\/>/);
+  assert.match(svg, /fill="#000000"/);
+  const terminal = renderQrTerminal(pairUrl);
+  assert.match(terminal, /[▀▄█]/);
+  assert.equal(terminal.endsWith('\n'), true);
+  assert.throws(() => encodeQr(''), /must not be empty/);
+  assert.throws(() => encodeQr('x'.repeat(272)), /too long/);
+});
+
+test('remote private IP classification and fail-closed route scopes match security boundary', () => {
+  assert.equal(classifyPrivateIpv4('100.64.0.1'), 'tailscale');
+  assert.equal(classifyPrivateIpv4('100.127.255.254'), 'tailscale');
+  assert.equal(classifyPrivateIpv4('100.63.255.255'), null);
+  assert.equal(classifyPrivateIpv4('10.1.2.3'), 'lan');
+  assert.equal(classifyPrivateIpv4('172.16.0.1'), 'lan');
+  assert.equal(classifyPrivateIpv4('172.31.255.255'), 'lan');
+  assert.equal(classifyPrivateIpv4('172.32.0.1'), null);
+  assert.equal(classifyPrivateIpv4('192.168.1.8'), 'lan');
+  for (const rejected of ['127.0.0.1', '0.0.0.0', '169.254.1.1', '8.8.8.8', '999.1.1.1', '1.2.3', '1.2.3.4.5']) assert.equal(classifyPrivateIpv4(rejected), null, rejected);
+  assert.equal(isAllowedBindAddress('100.64.0.1', 'tailscale'), true);
+  assert.equal(isAllowedBindAddress('192.168.1.8', 'tailscale'), false);
+  assert.equal(isAllowedBindAddress('192.168.1.8', 'lan'), true);
+  assert.equal(isAllowedBindAddress('127.0.0.1', 'lan'), false);
+
+  assert.equal(requiredRemoteScope('GET', '/api/state'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/events/stream'), 'read');
+  assert.equal(requiredRemoteScope('POST', '/api/steer'), 'steer');
+  assert.equal(requiredRemoteScope('DELETE', '/api/bookmarks'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/session/create'), 'create');
+  assert.equal(requiredRemoteScope('POST', '/api/interactions/respond'), 'approve');
+  assert.equal(requiredRemoteScope('POST', '/api/remote/pair/redeem'), 'public_pair');
+  assert.equal(requiredRemoteScope('GET', '/manifest.webmanifest'), 'public_pair');
+  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
+});
+
+test('remote bridge store pairs once stores only token hashes revokes and rate limits', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-remote-store-'));
+  let now = 1_000_000;
+  const store = new RemoteBridgeStore({ devicesPath: join(dir, 'paired-devices.json'), configPath: join(dir, 'config.json'), nowMs: () => now });
+  const offer = store.createPairingOffer({ bindAddress: '100.64.0.2', port: 3427, scopes: ['steer'], deviceLabel: 'Phone', ttlMs: 5000 });
+  assert.deepEqual(offer.scopes, ['read', 'steer']);
+  assert.match(offer.pairUrl, /^http:\/\/100\.64\.0\.2:3427\/#pair=offer_[a-f0-9]{16}\./);
+  const secret = offer.pairUrl.split('#pair=')[1].split('.')[1];
+  const redeemed = store.redeemPairingOffer({ offerId: offer.offerId, secret, deviceName: 'My Phone', ip: '100.64.0.9' });
+  assert.match(redeemed.token, /^dpp_[A-Za-z0-9_-]+$/);
+  assert.deepEqual(redeemed.device.scopes, ['read', 'steer']);
+  const disk = readFileSync(join(dir, 'paired-devices.json'), 'utf8');
+  assert.equal(disk.includes(redeemed.token), false);
+  assert.match(disk, /"tokenHash": "[a-f0-9]{64}"/);
+  assert.equal(statSync(join(dir, 'paired-devices.json')).mode & 0o777, 0o600);
+  assert.throws(() => store.redeemPairingOffer({ offerId: offer.offerId, secret, deviceName: 'Replay', ip: '100.64.0.9' }), /unknown, expired, or already used/);
+
+  const second = store.createPairingOffer({ bindAddress: '100.64.0.2', port: 3427, ttlMs: 5000 });
+  const secondSecret = second.pairUrl.split('#pair=')[1].split('.')[1];
+  assert.throws(() => store.redeemPairingOffer({ offerId: second.offerId, secret: 'wrong', deviceName: 'Bad', ip: '100.64.0.10' }), /secret does not match/);
+  now += 6000;
+  assert.throws(() => store.redeemPairingOffer({ offerId: second.offerId, secret: secondSecret, deviceName: 'Late', ip: '100.64.0.10' }), /unknown, expired, or already used/);
+
+  const authed = store.authenticate(redeemed.token, '100.64.0.9');
+  assert.equal(authed.ok, true);
+  if (authed.ok) assert.equal(authed.device.id, redeemed.device.id);
+  assert.equal(store.revokeDevice(redeemed.device.id), true);
+  assert.equal(store.authenticate(redeemed.token, '100.64.0.9').ok, false);
+
+  let last: any = null;
+  for (let i = 0; i < 12; i += 1) last = store.authenticate('dpp_invalidinvalidinvalid', '100.64.0.30');
+  assert.equal(last.status, 401);
+  assert.equal((store.authenticate('dpp_invalidinvalidinvalid', '100.64.0.30') as any).status, 429);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary and revocation', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-remote-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  const unapproved = join(dir, 'unapproved');
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(cliDir, { recursive: true });
+  mkdirSync(unapproved, { recursive: true });
+  const port = testPort();
+  const remotePort = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19997',
+      DEVINPP_NOTIFY: '0',
+      DEVINPP_REMOTE_TEST_BIND: '1',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const local = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init);
+  const remote = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${remotePort}${path}`, init);
+  const postJson = (base: typeof local, path: string, body: any, token?: string) => base(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  try {
+    let ready = false;
+    for (let i = 0; i < 160 && !ready; i++) {
+      try { ready = (await local('/api/identity', { signal: AbortSignal.timeout(300) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(ready, true, output);
+    const configured = await postJson(local, '/api/remote/config', { enabled: true, bindMode: 'lan', host: '127.0.0.1', port: Number(remotePort) });
+    assert.equal(configured.status, 200, await configured.text());
+
+    let remoteReady = false;
+    for (let i = 0; i < 160 && !remoteReady; i++) {
+      try { remoteReady = (await remote('/manifest.webmanifest', { signal: AbortSignal.timeout(300) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(remoteReady, true, output);
+    assert.equal((await remote('/api/state')).status, 401);
+    assert.equal((await remote('/sw.js')).status, 200);
+    assert.match(await (await remote('/sw.js')).text(), /api\//);
+    assert.equal((await remote('/')).status, 200);
+
+    async function pairDevice(scopes: string[], label: string) {
+      const pair = await postJson(local, '/api/remote/pair', { scopes, label });
+      assert.equal(pair.status, 200, await pair.clone().text());
+      const offer = (await pair.json() as any).offer;
+      const secret = offer.pairUrl.split('#pair=')[1].split('.')[1];
+      const redeemed = await postJson(remote, '/api/remote/pair/redeem', { offerId: offer.offerId, secret, deviceName: label });
+      assert.equal(redeemed.status, 200, await redeemed.clone().text());
+      return { offer, redeemed: await redeemed.json() as any, secret };
+    }
+
+    const readonlyPair = await pairDevice(['read'], 'Readonly Phone');
+    const replay = await postJson(remote, '/api/remote/pair/redeem', { offerId: readonlyPair.offer.offerId, secret: readonlyPair.secret, deviceName: 'Replay' });
+    assert.equal(replay.status, 401);
+    const readToken = readonlyPair.redeemed.token;
+    assert.equal((await remote('/api/state', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
+    const me = await remote('/api/remote/me', { headers: { 'x-devinpp-device-token': readToken } });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json() as any).device.name, 'Readonly Phone');
+    for (const [path, body] of [
+      ['/api/steer', { sessionId: 'fake', text: 'x' }],
+      ['/api/session/create', { cwd: unapproved, prompt: 'x' }],
+      ['/api/interactions/respond', { id: 'inter_000000000000000000000000', action: 'cancel' }],
+    ] as const) assert.equal((await postJson(remote, path, body, readToken)).status, 403, path);
+
+    const fullPair = await pairDevice(['read', 'steer', 'create', 'approve'], 'Full Phone');
+    const fullToken = fullPair.redeemed.token;
+    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config']) {
+      assert.equal((await postJson(remote, path, {}, fullToken)).status, 403, path);
+    }
+    const unapprovedCreate = await postJson(remote, '/api/session/create', { cwd: unapproved, prompt: 'test' }, fullToken);
+    assert.equal(unapprovedCreate.status, 400, await unapprovedCreate.text());
+
+    const revoke = await postJson(local, '/api/remote/revoke', { id: fullPair.redeemed.device.id });
+    assert.equal(revoke.status, 200);
+    assert.equal((await remote('/api/state', { headers: { authorization: `Bearer ${fullToken}` } })).status, 401);
   } finally {
     child.kill();
     rmSync(dir, { recursive: true, force: true });

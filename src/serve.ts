@@ -39,6 +39,7 @@ import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
 import { InteractionBroker } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { releaseSessionOwnership } from './actions.ts';
+import { discoverPrivateInterfaces, isAllowedBindAddress, loadRemoteConfig, RemoteBridgeStore, requiredRemoteScope, resolveBindAddress, saveRemoteConfig, type RemoteBridgeConfig } from './remote-bridge.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -1036,6 +1037,30 @@ function trustedWriteOrigin(req: IncomingMessage) {
   }
 }
 
+const PWA_MANIFEST = JSON.stringify({
+  name: 'Devin++ Companion',
+  short_name: 'Devin++',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone',
+  background_color: '#09090b',
+  theme_color: '#09090b',
+  icons: [
+    { src: '/design/devinpp-app-icon.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' },
+    { src: '/design/devinpp-mark-white.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+  ],
+});
+
+const SERVICE_WORKER_JS = `const VERSION = 'devinpp-remote-v1';
+self.addEventListener('install', (event) => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/')) return;
+  event.respondWith(fetch(event.request));
+});
+`;
+
 export function serve() {
   const middleware = new MiddlewareHost();
   void middleware.load();
@@ -1057,9 +1082,109 @@ export function serve() {
     broker: interactionBroker,
     onChange: (turn) => publishSse('change', { kind: 'turn', turn }),
   });
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const remoteStore = new RemoteBridgeStore();
+  let remoteServer: ReturnType<typeof createServer> | null = null;
+  let remoteRunning = false;
+  let remoteHost: string | null = null;
+  let remotePort: number | null = null;
+  let remoteError: string | null = null;
+
+  async function stopRemoteServer() {
+    if (!remoteServer) return;
+    const serverToClose = remoteServer;
+    remoteServer = null;
+    remoteRunning = false;
+    await new Promise<void>((resolve) => {
+      serverToClose.close(() => resolve());
+      (serverToClose as any).closeAllConnections?.();
+    });
+  }
+
+  async function startRemoteServer(config: RemoteBridgeConfig) {
+    await stopRemoteServer();
+    const testLoopback = process.env.DEVINPP_REMOTE_TEST_BIND === '1';
+    let host = resolveBindAddress(config);
+    if (!host && testLoopback) host = '127.0.0.1';
+    if (!host) throw new Error(`no private ${config.bindMode} IPv4 address available for remote bridge`);
+    remoteServer = createServer((req, res) => { void handleRequest(req, res, 'remote'); });
+    await new Promise<void>((resolve, reject) => {
+      const onceError = (error: Error) => reject(error);
+      remoteServer!.once('error', onceError);
+      remoteServer!.listen(config.port, host, () => {
+        remoteServer!.off('error', onceError);
+        resolve();
+      });
+    });
+    remoteRunning = true;
+    remoteHost = host;
+    remotePort = config.port;
+    remoteError = null;
+  }
+
+  async function applyRemoteConfig(config: RemoteBridgeConfig) {
+    if (!config.enabled) {
+      await stopRemoteServer();
+      remoteHost = null;
+      remotePort = null;
+      remoteError = null;
+      return;
+    }
+    try {
+      await startRemoteServer(config);
+    } catch (error) {
+      remoteRunning = false;
+      remoteHost = null;
+      remotePort = null;
+      remoteError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  function remoteStatus() {
+    const config = loadRemoteConfig(remoteStore.configPath);
+    return {
+      config,
+      running: remoteRunning,
+      host: remoteHost,
+      port: remotePort,
+      url: remoteRunning && remoteHost && remotePort ? `http://${remoteHost}:${remotePort}/` : null,
+      error: remoteError,
+      interfaces: discoverPrivateInterfaces(),
+      devices: remoteStore.listDevices(),
+      activeOffer: remoteStore.latestActiveOffer(),
+    };
+  }
+
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse, channel: 'local' | 'remote') => {
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
     try {
+      let remoteDevice: any = null;
+      if (channel === 'remote') {
+        const scope = requiredRemoteScope(req.method ?? 'GET', url.pathname);
+        if (scope === 'deny') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        if (url.pathname === '/api/remote/pair/redeem' && req.method === 'POST') {
+          let body = '';
+          for await (const chunk of req) body += chunk;
+          const patch = JSON.parse(body || '{}');
+          try {
+            const result = remoteStore.redeemPairingOffer({ offerId: String(patch.offerId ?? ''), secret: String(patch.secret ?? ''), deviceName: String(patch.deviceName ?? 'Mobile device'), ip: req.socket.remoteAddress ?? 'unknown' });
+            return jsonFor(req, res, { ok: true, ...result });
+          } catch (error) {
+            return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, Number((error as any)?.statusCode) || 400);
+          }
+        }
+        if (scope !== 'public_pair') {
+          const auth = String(req.headers.authorization ?? '');
+          const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : null;
+          const headerToken = typeof req.headers['x-devinpp-device-token'] === 'string' ? req.headers['x-devinpp-device-token'] : null;
+          const queryToken = req.method === 'GET' && url.pathname === '/api/events/stream' ? url.searchParams.get('device_token') : null;
+          const authResult = remoteStore.authenticate(bearer ?? headerToken ?? queryToken, req.socket.remoteAddress ?? 'unknown');
+          if (!authResult.ok) return jsonFor(req, res, { error: authResult.error }, authResult.status);
+          remoteDevice = authResult.device;
+          if (!remoteDevice.scopes.includes(scope)) return jsonFor(req, res, { error: 'insufficient scope' }, 403);
+          if (req.method !== 'GET' && req.method !== 'HEAD' && !remoteStore.checkWriteRateLimit(remoteDevice.id)) return jsonFor(req, res, { error: 'remote write rate limit exceeded' }, 429);
+          if (url.pathname === '/api/remote/me') return jsonFor(req, res, { device: remoteDevice });
+        }
+      }
       if (req.method === 'OPTIONS') {
         res.writeHead(204, {
           ...(typeof req.headers.origin === 'string' ? { 'access-control-allow-origin': req.headers.origin, vary: 'origin' } : {}),
@@ -1069,16 +1194,24 @@ export function serve() {
         });
         return res.end();
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req)) {
+      if (channel === 'local' && req.method !== 'GET' && req.method !== 'HEAD' && !trustedWriteOrigin(req)) {
         return jsonFor(req, res, { error: 'untrusted origin' }, 403);
       }
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(uiHtml);
       }
-      if (url.pathname === '/design/devinpp-mark-white.png') {
+      if (url.pathname === '/design/devinpp-mark-white.png' || url.pathname === '/design/devinpp-app-icon.png') {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });
-        return res.end(readFileSync(join(repoRoot, 'design', 'devinpp-mark-white.png')));
+        return res.end(readFileSync(join(repoRoot, 'design', url.pathname.endsWith('app-icon.png') ? 'devinpp-app-icon.png' : 'devinpp-mark-white.png')));
+      }
+      if (url.pathname === '/manifest.webmanifest') {
+        res.writeHead(200, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(PWA_MANIFEST);
+      }
+      if (url.pathname === '/sw.js') {
+        res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(SERVICE_WORKER_JS);
       }
       if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
@@ -1117,6 +1250,44 @@ export function serve() {
         const data = section === 'projects' ? { section, projects, generatedAt: report.generatedAt } : { section, rows: section === 'sessions' ? report.sessions : section === 'models' ? report.modelUsage : report.days, generatedAt: report.generatedAt };
         res.setHeader('content-disposition', `attachment; filename="devinpp-${section}.json"`);
         return jsonFor(req, res, data);
+      }
+      if (channel === 'local' && url.pathname === '/api/remote/status' && req.method === 'GET') return jsonFor(req, res, remoteStatus());
+      if (channel === 'local' && url.pathname === '/api/remote/config' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        if (patch.bindMode != null && !['tailscale', 'lan'].includes(patch.bindMode)) return jsonFor(req, res, { error: 'bindMode must be tailscale or lan' }, 400);
+        if (patch.port != null && (!Number.isInteger(Number(patch.port)) || Number(patch.port) < 1 || Number(patch.port) > 65535)) return jsonFor(req, res, { error: 'port must be 1..65535' }, 400);
+        if (patch.host != null && typeof patch.host !== 'string') return jsonFor(req, res, { error: 'host must be a string or null' }, 400);
+        const bindMode = patch.bindMode ?? loadRemoteConfig(remoteStore.configPath).bindMode;
+        const host = patch.host === null ? null : typeof patch.host === 'string' && patch.host.trim() ? patch.host.trim() : undefined;
+        const testLoopback = process.env.DEVINPP_REMOTE_TEST_BIND === '1' && host === '127.0.0.1';
+        if (host && !isAllowedBindAddress(host, bindMode) && !testLoopback) return jsonFor(req, res, { error: 'remote bind host must be a private Tailscale/LAN IPv4 address' }, 400);
+        const configPatch: any = {};
+        if (typeof patch.enabled === 'boolean') configPatch.enabled = patch.enabled;
+        if (patch.bindMode) configPatch.bindMode = patch.bindMode;
+        if (host !== undefined) configPatch.host = host;
+        if (patch.port != null) configPatch.port = Number(patch.port);
+        saveRemoteConfig(configPatch, remoteStore.configPath);
+        await applyRemoteConfig(loadRemoteConfig(remoteStore.configPath));
+        return jsonFor(req, res, { ok: true, ...remoteStatus() });
+      }
+      if (channel === 'local' && url.pathname === '/api/remote/pair' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        if (!remoteRunning || !remoteHost || !remotePort) return jsonFor(req, res, { error: 'remote bridge is not running' }, 409);
+        const scopes = Array.isArray(patch.scopes) ? patch.scopes : undefined;
+        const offer = remoteStore.createPairingOffer({ bindAddress: remoteHost, port: remotePort, scopes, deviceLabel: patch.label ?? patch.deviceLabel });
+        return jsonFor(req, res, { ok: true, offer });
+      }
+      if (channel === 'local' && url.pathname === '/api/remote/revoke' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const patch = JSON.parse(body || '{}');
+        if (patch.all === true) return jsonFor(req, res, { ok: true, revoked: remoteStore.revokeAll() });
+        const revoked = typeof patch.id === 'string' ? remoteStore.revokeDevice(patch.id) : false;
+        return jsonFor(req, res, { ok: revoked, revoked: revoked ? 1 : 0 }, revoked ? 200 : 404);
       }
       if (url.pathname === '/api/create-options') {
         const catalog = readModelCatalog();
@@ -1484,7 +1655,7 @@ export function serve() {
         if (prompt.length > 8000) return jsonFor(req, res, { error: 'prompt too long' }, 400);
         let cwd: string;
         try {
-          cwd = validateWorkspacePath(String(patch.cwd ?? ''), discoverWorkspaces(), true);
+          cwd = validateWorkspacePath(String(patch.cwd ?? ''), discoverWorkspaces(), channel === 'local');
         } catch (error) {
           return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
         }
@@ -1686,7 +1857,10 @@ export function serve() {
       const statusCode = Number((e as any)?.statusCode);
       jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 500);
     }
-  });
+  };
+  const server = createServer((req, res) => { void handleRequest(req, res, 'local'); });
+  const initialRemoteConfig = loadRemoteConfig(remoteStore.configPath);
+  if (initialRemoteConfig.enabled) void applyRemoteConfig(initialRemoteConfig);
   const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));
   activeInjector = injector;
   injector.start();

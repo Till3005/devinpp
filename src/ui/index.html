@@ -4,6 +4,55 @@
 <meta charset="utf-8">
 <title>Devin++ — Rescue Plane</title>
 <link rel="icon" href="/design/devinpp-mark-white.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#09090b">
+<link rel="apple-touch-icon" href="/design/devinpp-app-icon.png">
+<script>
+(() => {
+  const key = 'devinpp.remoteDeviceToken';
+  try { window.devinppDeviceToken = localStorage.getItem(key) || ''; } catch { window.devinppDeviceToken = ''; }
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const rawUrl = typeof input === 'string' ? input : input.url;
+    const url = new URL(rawUrl, window.location.origin);
+    if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && window.devinppDeviceToken) {
+      const headers = new Headers(init.headers || (typeof input === 'object' ? input.headers : undefined));
+      if (!headers.has('authorization')) headers.set('authorization', `Bearer ${window.devinppDeviceToken}`);
+      init = { ...init, headers };
+    }
+    return nativeFetch(input, init);
+  };
+  if (location.hash.startsWith('#pair=')) {
+    const pair = location.hash.slice(6);
+    const dot = pair.indexOf('.');
+    if (dot > 0) {
+      const offerId = pair.slice(0, dot);
+      const secret = pair.slice(dot + 1);
+      nativeFetch('/api/remote/pair/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ offerId, secret, deviceName: `${navigator.platform || 'Mobile'} device` }) })
+        .then(async (response) => {
+          if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `pairing failed (${response.status})`);
+          return response.json();
+        })
+        .then((result) => {
+          localStorage.setItem(key, result.token);
+          window.devinppDeviceToken = result.token;
+          history.replaceState(null, '', '/');
+          location.reload();
+        })
+        .catch((error) => {
+          history.replaceState(null, '', '/');
+          document.addEventListener('DOMContentLoaded', () => {
+            const warning = document.createElement('div');
+            warning.style.cssText = 'position:fixed;z-index:99999;top:12px;left:12px;right:12px;padding:12px;border-radius:8px;background:#5c1f1f;color:white;font:14px system-ui';
+            warning.textContent = error.message;
+            document.body.appendChild(warning);
+          });
+        });
+    }
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+})();
+</script>
 <style>
   :root {
     --bg: #141414;
@@ -2063,7 +2112,8 @@ if (initialTab.startsWith('session-')) {
 }
 setInterval(() => { if (currentTab === 'sessions') load(); }, 3000);
 try {
-  const devinppEvents = new EventSource('/api/events/stream');
+  const devinppStreamPath = window.devinppDeviceToken ? `/api/events/stream?device_token=${encodeURIComponent(window.devinppDeviceToken)}` : '/api/events/stream';
+  const devinppEvents = new EventSource(devinppStreamPath);
   devinppEvents.addEventListener('change', () => load());
 } catch (e) {}
 </script>
