@@ -117,7 +117,7 @@
   .transcript-message{border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px;margin:8px 0;background:rgba(255,255,255,.025)}.transcript-message.user{border-color:rgba(122,167,201,.22)}
   .tool-card{margin:6px 0;padding:8px;border-radius:8px;background:rgba(255,255,255,.025);font-size:12px}.tool-card pre,.search-snippet{white-space:pre-wrap;word-break:break-word}mark{background:rgba(217,161,60,.35);color:inherit;border-radius:2px}
   .modal-backdrop{position:fixed;inset:0;z-index:9990;background:rgba(0,0,0,.58);display:none;align-items:center;justify-content:center;padding:20px}.modal-backdrop.open{display:flex}.modal-card{width:min(720px,100%);max-height:88vh;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:var(--panel);padding:16px;box-shadow:var(--shadow-overlay)}
-  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.remote-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px 17px;align-items:end}.form-grid label,.remote-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--dim)}.form-grid input,.form-grid select,.form-grid textarea,.remote-form input,.remote-form select,#global-search-input,.search-filter{min-height:32px;border-radius:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:5px 8px}.form-grid textarea{grid-column:1/-1;min-height:120px;resize:vertical}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form-grid>label{min-width:0}.remote-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px 17px;align-items:end}.form-grid label,.remote-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--dim)}.form-grid input,.form-grid select,.form-grid textarea,.remote-form input,.remote-form select,#global-search-input,.search-filter{min-height:32px;border-radius:7px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:5px 8px}.form-grid input,.form-grid select,.form-grid textarea{width:100%;max-width:100%;min-width:0}.form-grid textarea{grid-column:1/-1;min-height:120px;resize:vertical}
   .analytics-table{width:100%;border-collapse:collapse;font-size:12px}.analytics-table th,.analytics-table td{padding:7px;border-bottom:1px solid rgba(255,255,255,.05);text-align:left}.analytics-bar{height:7px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden}.analytics-bar i{display:block;height:100%;background:var(--green)}
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
@@ -656,7 +656,8 @@
   .board-hero { display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:18px; }
   .board-title-block h1 { font-size:24px;line-height:30px;font-weight:640;letter-spacing:-.025em; }
   .board-title-block p { margin-top:5px;font-size:12px;line-height:18px;color:rgba(255,255,255,.48); }
-  .board-toolbar { display:flex;align-items:center;gap:8px;flex-shrink:0; }
+  .board-toolbar { display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap; }
+  .board-toolbar .btn { white-space:nowrap;flex-shrink:0; }
   .board-search {
     width:280px;height:34px;display:flex;align-items:center;gap:7px;padding:0 10px;border-radius:9px;
     border:1px solid rgba(255,255,255,.075);background:rgba(255,255,255,.035);color:rgba(255,255,255,.42);
@@ -833,7 +834,7 @@
     .boot-hex, .boot-plus, .boot-word { animation: none !important; opacity: 1; transform: none; }
   }
   @media (max-width: 760px) {
-    body{overflow-x:hidden}.topbar{position:static;padding:8px}.rail{position:fixed;left:0;right:0;bottom:0;z-index:9000;background:var(--shell);border-top:1px solid rgba(255,255,255,.08);padding-bottom:env(safe-area-inset-bottom)}
+    body{overflow-x:hidden}.topbar{position:static;padding:8px;backdrop-filter:none}.rail{position:fixed;left:0;right:0;bottom:0;z-index:9000;background:var(--shell);border-top:1px solid rgba(255,255,255,.08);padding-bottom:env(safe-area-inset-bottom)}
     .rail .tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr));width:100%;box-sizing:border-box}.tab{min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;padding:0 2px;width:auto}.tab svg{width:18px;height:18px}.tab span{display:block}
     .content{padding-bottom:76px}.main,.board-grid,.settings-grid,.metric-grid,.form-grid{grid-template-columns:1fr!important}.btn,button{min-height:36px}.sidebar{display:none}.board-toolbar,.board-search{width:100%}.board-hero,.detail-head,.actions{flex-direction:column;align-items:stretch}.quota{display:none}
   }
@@ -904,8 +905,9 @@ async function load(fromPoll = false) {
     const r = await fetch('/api/state');
     if (r.status === 401) { renderRemoteSignin(); dismissBootLoader(); return; }
     state = await r.json();
+    connectEventStream();
     if (window.devinppDeviceToken && !remoteDevice) fetch('/api/remote/me').then((x) => x.ok ? x.json() : null).then((d) => { remoteDevice = d?.device || null; renderRemoteBadge(); }).catch(() => {});
-    void loadUiRegistry();
+    if (!window.devinppDeviceToken) void loadUiRegistry();
     $('#conn').innerHTML = 'daemon <b>已连接</b>';
     renderSidebar();
     const active = document.activeElement;
@@ -2220,7 +2222,7 @@ async function renderTranscriptPanel() {
   const host = $('#transcript-panel'); if (!host || !selected) return;
   const data = await fetch(`/api/session/transcript?session=${encodeURIComponent(selected)}&limit=80&thinking=1${transcriptAround ? `&around=${transcriptAround}` : ''}`).then((r) => r.ok ? r.json() : null).catch(() => null);
   if (!data) { host.innerHTML = '<div class="empty">transcript 不可用</div>'; return; }
-  host.innerHTML = `<div style="color:var(--dim);font-size:11px">${esc(data.workingDirectory || '')} · ${esc(data.agentMode || '')}</div>${(data.subagents || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${data.subagents.map((a) => `<span class="scope-chip"><i style="width:5px;height:5px;border-radius:50%;background:${a.active ? 'var(--green)' : 'var(--faint)'}"></i>subagent ${esc(a.agentId)}</span>`).join('')}</div>` : ''}${(data.messages || []).map((m) => `<article class="transcript-message ${m.role}"><div style="font-size:11px;color:var(--dim)">${m.role === 'user' ? 'User' : 'Assistant'} · ${new Date(m.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${esc(m.text || '')}</div>${m.thinking ? `<details><summary>thinking</summary><pre class="search-snippet">${esc(m.thinking)}</pre></details>` : ''}${(m.tools || []).map((t) => `<div class="tool-card"><span class="scope-chip">${esc(t.kind)} · ${esc(t.status)}</span> <b>${esc(t.title)}</b>${(t.paths || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}${t.commandPreview ? `<details><summary>command</summary><pre>${esc(t.commandPreview)}</pre></details>` : ''}${t.outputPreview ? `<details><summary>output</summary><pre>${esc(t.outputPreview)}</pre></details>` : ''}</div>`).join('')}<div style="font-size:10px;color:var(--faint)">${esc(m.model || '')} in ${fmt(m.inputTokens)} out ${fmt(m.outputTokens)} TTFT ${m.ttftMs || '–'}ms TPS ${m.tps || '–'}</div></article>`).join('')}`;
+  host.innerHTML = `<div style="color:var(--dim);font-size:11px">${esc(data.workingDirectory || '')} · ${esc(data.agentMode || '')}</div>${(data.subagents || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin:6px 0">${data.subagents.map((a) => `<span class="scope-chip"><i style="width:5px;height:5px;border-radius:50%;background:${a.active ? 'var(--green)' : 'var(--faint)'}"></i>subagent ${esc(a.agentId)}</span>`).join('')}</div>` : ''}${(data.messages || []).map((m) => `<article class="transcript-message ${m.role}"><div style="font-size:11px;color:var(--dim)">${m.role === 'user' ? 'User' : 'Assistant'} · ${new Date(m.createdAt * 1000).toLocaleString()}</div><div class="search-snippet">${esc(m.text || '')}</div>${m.thinking ? `<details><summary>thinking</summary><pre class="search-snippet">${esc(m.thinking)}</pre></details>` : ''}${(m.tools || []).map((t) => `<div class="tool-card"><span class="scope-chip">${esc(t.kind)} · ${esc(t.status)}</span> <b>${esc(t.title)}</b>${(t.paths || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}${t.commandPreview ? `<details><summary>command</summary><pre>${esc(t.commandPreview)}</pre></details>` : ''}${t.outputPreview ? `<details><summary>output</summary><pre>${esc(t.outputPreview)}</pre></details>` : ''}</div>`).join('')}<div style="font-size:10px;color:var(--faint)">${esc(m.model || '')} in ${fmt(m.inputTokens)} out ${fmt(m.outputTokens)} TTFT ${m.ttftMs != null ? Math.round(m.ttftMs) + 'ms' : '–'} TPS ${m.tps != null ? Number(m.tps).toFixed(1) : '–'}</div></article>`).join('')}`;
 }
 window.openSessionAtNode = (sessionId, nodeId) => { transcriptAround = nodeId; detailView = 'transcript'; switchTab('sessions'); select(sessionId, true); };
 async function renderSearch() {
@@ -2325,11 +2327,15 @@ if (initialTab.startsWith('session-')) {
   load();
 }
 setInterval(() => { if (currentTab === 'sessions') load(true); }, 3000);
-try {
-  const devinppStreamPath = window.devinppDeviceToken ? `/api/events/stream?device_token=${encodeURIComponent(window.devinppDeviceToken)}` : '/api/events/stream';
-  const devinppEvents = new EventSource(devinppStreamPath);
-  devinppEvents.addEventListener('change', () => load(true));
-} catch (e) {}
+let devinppEvents = null;
+function connectEventStream() {
+  if (devinppEvents) return;
+  try {
+    const devinppStreamPath = window.devinppDeviceToken ? `/api/events/stream?device_token=${encodeURIComponent(window.devinppDeviceToken)}` : '/api/events/stream';
+    devinppEvents = new EventSource(devinppStreamPath);
+    devinppEvents.addEventListener('change', () => load(true));
+  } catch (e) {}
+}
 </script>
 </body>
 </html>

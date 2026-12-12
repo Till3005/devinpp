@@ -25,7 +25,12 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 - **Rate-limit continuity**: interrupted sessions stay in a persistent priority queue. Before sending a recovery prompt, the daemon performs one minimal probe and uses exact reset evidence when Devin reports it.
 - **Experimental cache keep-alive**: an opt-in middleware plugin can queue one visible minimal `OK` prompt for explicitly enabled watched idle free-model sessions with meaningful context near the estimated prompt-cache TTL. It is off by default and per-session because warming itself consumes rate-limit capacity.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
-- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher.
+- **Live lifecycle status**: official hook events expose waiting questions, permission requests, active tool use, completion, and stale session locks without blocking Devin.
+- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher. A native macOS menu bar app can show the same control-plane state outside Devin.
+- **Indexed history**: local sessions can be searched with FTS5, opened as readable transcripts with tool activity, and exported as Markdown or JSON.
+- **Local analytics**: project, model, tool, subagent, latency, finish-reason, and storage reports are available in the console and CLI, with CSV and Markdown export.
+- **Session control**: the console can create local sessions, choose a model for steering, answer interactive questions and permission requests, and release ownership when a turn closes.
+- **Mobile companion**: an opt-in Tailscale or private-LAN bridge serves the responsive console to paired devices. Pairing uses a one-time QR link and scoped device tokens.
 - **Cloud budget visibility**: the daemon can directly poll official organizations, quota, and automation APIs with the local Devin credential; the console reconciles that data with visible cloud sessions and 24-hour cloud ACU deltas. Automation enable/disable actions still require the signed-in Desktop renderer and confirmation.
 - **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 
@@ -71,13 +76,19 @@ devinpp probe --yes             # send one minimal probe prompt
 devinpp compact <session-id>    # explain official compaction
 devinpp interrupt <session-id>  # explain best-effort turn stop
 devinpp plugins list            # managed plugin catalog
+devinpp install-menubar          # install native menu bar app
+devinpp search devinpp --limit=5 # search local session history
+devinpp export <session-id>      # export a readable transcript
+devinpp analytics --storage      # inspect local index storage
+devinpp new --cwd=. --prompt=x   # dry-run local session creation
+devinpp remote status            # inspect remote companion state
 ```
 
 Most state-changing commands print a dry run first and require `--yes`. Probe and smoke tests use a minimal free-model prompt, but they still consume one free-model request.
 
 ## How it works
 
-Devin++ runs one local daemon at `127.0.0.1:3426`. The daemon owns the append-only ledger, recovery queue, rate-limit probe state, notification state, and middleware lifecycle. The web console, CLI, xbar plugin, and Desktop status layer are thin clients over that state. Browser access to local daemon data is restricted to the console itself or the injected Desktop client. Session IDs accepted by the API are constrained before they are used in ledger, export, or watcher file paths.
+Devin++ runs one local daemon at `127.0.0.1:3426`. The daemon owns the append-only ledger, recovery queue, rate-limit probe state, notification state, and middleware lifecycle. The web console, CLI, xbar plugin, menu bar app, and Desktop status layer are thin clients over that state. FTS5 search and transcript reads use the local session database read-only. Interactive prompts use opaque broker handles and are validated again on the server. Browser access to local daemon data is restricted to the console itself or the injected Desktop client. Session IDs accepted by the API are constrained before they are used in ledger, export, or watcher file paths.
 
 Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for its core functionality; the optional zh localization patch is a separate project. Quota and automation data are read through official APIs using the local Devin credential when available; per-session cloud detail and write actions still use the signed-in Desktop renderer. Snapshots are cached locally with timestamps.
 
@@ -91,6 +102,8 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 - Compaction reduces context-pressure failure modes, but it cannot guarantee correct model behavior in every future long task.
 - Official billable ACU can be zero for free or unsettled sessions. Devin++ labels that value as billable ACU rather than treating it as total usage.
 - Token-pressure alerts are product heuristics: warning at 100k total or 4k output tokens in 10 minutes, critical at 250k total or 10k output. They are not vendor-published quota limits.
+- The remote companion is off by default. It binds only to Tailscale or RFC1918 private addresses, uses expiring one-time pairing offers, stores only token hashes, enforces scoped routes, and limits remote creation to approved workspaces.
+- The mobile companion can answer supported question and permission prompts. It is not a general remote administration interface.
 - There is no honest import, fork-from-turn, or turn-rewind API in the official client today, so Devin++ does not offer one.
 
 ## Development

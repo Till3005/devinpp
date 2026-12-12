@@ -41,6 +41,45 @@ open /Applications/Devin++.app
 
 `devinpp service install` and `devinpp service restart` also reconcile the fixed daemon port. An orphaned `devinpp` daemon that owns the port is stopped so launchd can take ownership; a foreign process on the port makes the command fail instead of pretending the restart succeeded.
 
+## Menu bar app
+
+```sh
+devinpp install-menubar
+```
+
+Builds and installs the native `Devin++ Menu.app` menu bar companion. It reads the local daemon state. It does not replace the web console or inject into Devin Desktop.
+
+## Indexed history, transcripts, and analytics
+
+```sh
+devinpp search <query...> [--limit=20] [--role=user|assistant] [--project=TEXT] [--json]
+devinpp export <session-id> [--format=md|json] [--out=PATH]
+devinpp analytics [--projects|--tools|--subagents|--storage|--json]
+```
+
+Search reads the local session index and uses FTS5 when available, with a LIKE fallback. Export writes a readable Markdown or JSON transcript. Analytics reports local project, tool, subagent, latency, and storage attribution. These commands are read-only unless `--out` is used to choose an export file.
+
+## Create a session
+
+```sh
+devinpp new --cwd=/path/to/project --model=swe-2-1-high --prompt="first instruction"
+```
+
+Without `--yes`, the command prints the planned action and spends nothing. With `--yes`, Devin++ creates a real session through the official local API path. Cost policy still applies. Remote creation is narrower and can use only approved discovered workspaces.
+
+## Remote companion
+
+```sh
+devinpp remote status
+devinpp remote enable [--mode=tailscale|lan] [--host=IP] [--port=3427]
+devinpp remote pair [--scopes=read,steer,create,approve] [--label=Phone]
+devinpp remote devices
+devinpp remote revoke <id|--all>
+devinpp remote disable
+```
+
+The remote bridge is off by default. It refuses loopback, wildcard, link-local, malformed, and public bind addresses in normal operation. Pairing links expire and can be redeemed once. Device tokens are stored only as SHA-256 hashes in a `0600` local file. Read, steer, create, and approve scopes are checked server-side. Local administration routes remain unavailable to remote devices.
+
 ## Verification before distribution
 
 ```sh
