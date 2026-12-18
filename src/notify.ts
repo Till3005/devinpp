@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
+import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 
 function quoted(value: string) {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').slice(0, 220);
@@ -22,7 +22,7 @@ export interface WebhookConfig {
   kind?: 'generic' | 'slack' | 'wecom' | 'dingtalk' | 'feishu';
 }
 
-const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
+const configPath = devinppConfigPath();
 
 function readConfig(path = configPath) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return {}; }
@@ -128,7 +128,7 @@ export function lifecycleNotificationCandidates(queueItems: any[], probe: any, n
 }
 
 export function notificationStatePath() {
-  return join(homedir(), '.config', 'devinpp', 'notifications.json');
+  return join(devinppDataDir(), 'notifications.json');
 }
 
 function readNotificationState(path = notificationStatePath()): Record<string, string> {

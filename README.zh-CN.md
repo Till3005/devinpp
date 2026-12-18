@@ -27,18 +27,18 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 - **PED 连续性运行时**：可选 hook 侧 continuity capsule 会跨压缩保留 mission、决策、触碰文件、验证状态和 git 证据。Finish Gate 可在 `Stop` 时要求验证命令通过；Safety Shield 可对高风险工具调用 warn/block；doom-loop 检测可识别重复失败和编辑抖动。
 - **独立 Review 与 Codemap**：fresh `--agent-type=review` / `--agent-type=codemap` session 不继承作者上下文，独立检查 workspace。review 报告带 severity 统计，也可显式发回原 session 修复。
 - **Worktree 舰队与模型 Arena**：同一任务可在隔离 git worktree 中执行，也可让 2–4 个模型从相同 base commit bakeoff。每个 run 保留 branch、patch、diffstat、verify 输出和清理安全证据。
-- **存储体检与 memory vault**：控制台只读审计 Devin 多 GB 本地存储；清理预览只允许 dead-PID lock 和过期普通日志；同时可检查 `memory/*.md` 与 `parent_summaries/*.md`，不跟随 symlink。
-- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、带新鲜度标记的 24 小时云端 ACU 增量、probe、队列、续跑状态，并可取消尚未发送的续跑。`Cmd+Shift+K` / `Ctrl+Shift+K` 会打开快捷命令层，用于跳转控制台、触发独立 review、fresh handoff 和查看活跃 session。原生 macOS 菜单栏应用也能在 Devin 外显示同一控制面状态。
+- **存储体检、桌面诊断与 memory/plan vault**：控制台只读审计 Devin 多 GB 本地存储；清理预览只允许 dead-PID lock 和过期普通日志；可检查 `memory/*.md`、`parent_summaries/*.md`，并只读普通非 symlink 的 `~/.devin/plans/*.md`。桌面诊断显示 Devin Desktop v3.17.22 进程 RAM/CPU watchdog、skills 健康与 dry-run-first 坏软链清理、bounded CLI 日志取证，以及显式触发且只返回聚合结果的 sessions.db 凭证扫描。
+- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、带新鲜度标记的 24 小时云端 ACU 增量、probe、队列、续跑状态、repo/branch 身份、未读状态、ACP/renderer RAM watchdog，并可取消尚未发送的续跑。活跃 session 提供 `排队下轮`，把下一条 prompt 持久排队，而不是和被占用的输入框搏斗。`Cmd+Shift+K` / `Ctrl+Shift+K` 会打开快捷命令层，用于跳转控制台、触发独立 review、fresh handoff、排队下轮、桌面诊断和查看活跃 session。原生 macOS 菜单栏应用也能在 Devin 外显示同一控制面状态。
 - **索引历史**：本地 session 支持 FTS5 搜索、可读 transcript、工具活动时间线，以及 Markdown 或 JSON 导出。
 - **本地分析**：控制台和 CLI 提供项目、模型、工具、subagent、延迟、finish reason 和存储分析，并支持 CSV 与 Markdown 导出。
-- **Session 控制**：控制台可创建本地 session、为 steering 选择模型、回答交互问题和权限请求，并在回合关闭时释放 ownership。
+- **Session 控制**：控制台可创建本地 session、为 steering 选择模型、回答交互问题和权限请求、重命名 session、标记未读/已读、在确认和 best-effort transcript 备份后删除 session、查看关联 plan，并在回合关闭时释放 ownership。
 - **手机伴随**：可选 Tailscale 或私有局域网桥向已配对设备提供响应式控制台。配对使用一次性二维码链接和 scoped device token。
 - **云端预算可见性**：控制台对账可见 cloud session、组织额度、24 小时云端 ACU 增量和启用的 automations；启停操作需要确认。
 - **本地提醒**：macOS notification 和可选 webhook 提醒救援需求、限流等待、恢复完成、高 token 速度和重要成本风险。
 
 ## 快速开始
 
-要求 macOS、Devin Desktop、Node.js 24 或更高版本。
+要求 macOS、Devin Desktop、Node.js 24 或更高版本。运行时已在本机 macOS 验证；Windows 物理运行时尚未实测。
 
 ```sh
 git clone https://github.com/Till3005/devinpp.git
@@ -90,6 +90,13 @@ devinpp codemap .                # 生成独立 codemap
 devinpp fleet list               # 查看 worktree fleet runs
 devinpp hygiene                  # 只读 Devin 存储审计
 devinpp memory list              # 查看 Devin memory vault
+devinpp diagnostics [--json]     # 进程、skills、日志诊断
+devinpp skills-audit [--clean --yes] # 审计或删除 dangling skill symlink
+devinpp secrets-audit [--json]   # 仅聚合输出的凭证形状审计
+devinpp plans list               # 只读浏览 ~/.devin/plans
+devinpp unread <session-id> on   # 标记 session 未读
+devinpp rename <session-id> ...  # 通过官方 ACP 重命名
+devinpp rm-session <id> --yes    # 确认后删除本地 session
 devinpp new --cwd=. --prompt=x   # dry-run 本地 session 创建
 devinpp remote status            # 查看远程伴随状态
 ```

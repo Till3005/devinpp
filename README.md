@@ -29,18 +29,18 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 - **PED continuity runtime**: optional hook-side continuity capsules preserve mission, decisions, touched files, verification state, and git evidence across compaction. Finish Gates can require a verification command at `Stop`; Safety Shield can warn on or block risky tool calls; doom-loop detection can warn or intervene after repeated failures or edit churn.
 - **Independent review and codemap**: fresh `--agent-type=review` and `--agent-type=codemap` sessions inspect a workspace without inheriting the author's context. Review reports carry severity counts and can be sent back to the source session as an explicit fix prompt.
 - **Worktree fleet and model arena**: one task can run in isolated git worktrees, including 2–4 model bakeoffs from the same base commit. Runs retain branch, patch, diffstat, verification output, and cleanup safety evidence.
-- **Storage hygiene and memory vault**: the console audits Devin's multi-GB local storage read-only, previews removal of only dead-PID lock files and aged regular log files, and inspects `memory/*.md` plus `parent_summaries/*.md` without following symlinks.
-- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher. `Cmd+Shift+K` / `Ctrl+Shift+K` opens a quick-action overlay for console navigation, independent review, fresh handoff, and active-session jumps. A native macOS menu bar app can show the same control-plane state outside Devin.
+- **Storage hygiene, diagnostics, and memory/plan vaults**: the console audits Devin's multi-GB local storage read-only, previews removal of only dead-PID lock files and aged regular log files, inspects `memory/*.md` plus `parent_summaries/*.md`, and reads regular non-symlink `~/.devin/plans/*.md` files. The Desktop diagnostics view surfaces Devin Desktop v3.17.22 process RAM/CPU watchdog data, skills health with dry-run-first broken-symlink cleanup, bounded CLI log forensics, and explicit aggregate-only sessions.db credential scanning.
+- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, repository/branch identity, unread state, ACP/renderer RAM watchdog alerts, and cancellation for unsent recovery work when Devin is launched through the included launcher. Active sessions expose a mid-turn `排队下轮` control that durably queues the next prompt instead of fighting a blocked composer. `Cmd+Shift+K` / `Ctrl+Shift+K` opens a quick-action overlay for console navigation, independent review, fresh handoff, queue-next-prompt, diagnostics, and active-session jumps. A native macOS menu bar app can show the same control-plane state outside Devin.
 - **Indexed history**: local sessions can be searched with FTS5, opened as readable transcripts with tool activity, and exported as Markdown or JSON.
 - **Local analytics**: project, model, tool, subagent, latency, finish-reason, and storage reports are available in the console and CLI, with CSV and Markdown export.
-- **Session control**: the console can create local sessions, choose a model for steering, answer interactive questions and permission requests, and release ownership when a turn closes.
+- **Session control**: the console can create local sessions, choose a model for steering, answer interactive questions and permission requests, rename sessions, mark them unread/read, delete them only after confirmation and a best-effort transcript backup, inspect linked plan files, and release ownership when a turn closes.
 - **Mobile companion**: an opt-in Tailscale or private-LAN bridge serves the responsive console to paired devices. Pairing uses a one-time QR link and scoped device tokens.
 - **Cloud budget visibility**: the daemon can directly poll official organizations, quota, and automation APIs with the local Devin credential; the console reconciles that data with visible cloud sessions and 24-hour cloud ACU deltas. Automation enable/disable actions still require the signed-in Desktop renderer and confirmation.
 - **Local notifications**: macOS notifications and optional webhooks report rescue needs, rate-limit waits, recovery completion, high token velocity, and material cost risk.
 
 ## Quick start
 
-Requirements: macOS, Devin Desktop, and Node.js 24 or newer.
+Requirements: macOS, Devin Desktop, and Node.js 24 or newer. The runtime is verified on macOS; Windows physical runtime is currently untested.
 
 ```sh
 git clone https://github.com/Till3005/devinpp.git
@@ -93,6 +93,13 @@ devinpp codemap .                # build an independent codemap
 devinpp fleet list               # inspect worktree fleet runs
 devinpp hygiene                  # read-only Devin storage audit
 devinpp memory list              # list Devin memory vault files
+devinpp diagnostics [--json]     # process, skills, and log diagnostics
+devinpp skills-audit [--clean --yes] # audit or remove dangling skill symlinks
+devinpp secrets-audit [--json]   # aggregate-only credential-shape audit
+devinpp plans list               # browse ~/.devin/plans read-only
+devinpp unread <session-id> on   # mark a session unread
+devinpp rename <session-id> ...  # rename through official ACP
+devinpp rm-session <id> --yes    # confirmed local session delete
 devinpp new --cwd=. --prompt=x   # dry-run local session creation
 devinpp remote status            # inspect remote companion state
 ```

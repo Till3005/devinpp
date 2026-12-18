@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 import { basename, join } from 'node:path';
 import { redactHookSecrets } from './live-hooks.ts';
 
@@ -65,7 +66,7 @@ const RUN_ID_PATTERN = /^flt_[a-f0-9]{12,32}$/;
 const STATUSES: FleetRunStatus[] = ['creating', 'running', 'verifying', 'completed', 'failed', 'removed'];
 
 export function fleetDir() {
-  return process.env.DEVINPP_FLEET_DIR ?? join(homedir(), '.config', 'devinpp', 'fleet');
+  return process.env.DEVINPP_FLEET_DIR ?? join(devinppDataDir(), 'fleet');
 }
 
 export function fleetWorktreesRoot() {

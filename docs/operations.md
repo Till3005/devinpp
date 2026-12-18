@@ -94,6 +94,24 @@ Fleet runs execute in isolated git worktrees. Dirty or unmerged worktrees requir
 
 The web console exposes these surfaces under the **强化** tab. The same safety boundary applies there: local administration stays local, while paired remote devices receive only their granted read/steer/create/approve scopes.
 
+## Desktop diagnostics and local session controls
+
+```sh
+devinpp diagnostics [--secrets] [--json]
+devinpp skills-audit [--clean] [--yes] [--json]
+devinpp secrets-audit [--json]
+devinpp plans [list | show <name> | session <session-id>] [--json]
+devinpp unread <session-id> [on|off]
+devinpp rename <session-id> <title...>
+devinpp rm-session <session-id> --yes
+```
+
+The **强化 → 桌面诊断** view is local-only and covers the Devin Desktop v3.17.22 process RAM/CPU watchdog, skills provider health, dry-run-first dangling-symlink cleanup, bounded CLI log forensics, and an explicit sessions.db credential-shape scan. Credential output is aggregate counts plus non-secret session IDs only; raw secret text is never returned. **强化 → 存储与记忆** additionally includes the read-only Plan Vault for regular non-symlink `~/.devin/plans/*.md` files.
+
+Local sessions carry cached repo/branch badges and unread state in the console and Desktop HUD. While a local turn is active, use the HUD or detail-card `排队下轮` control to append a durable `/api/chain/add` follow-up instead of relying on the busy Desktop composer. Rename and unread are available to appropriately scoped remote-steer clients; delete, plans, diagnostics, and cleanup remain local-only.
+
+These runtime paths are verified on macOS. Windows physical runtime is currently untested.
+
 ## Remote companion
 
 ```sh

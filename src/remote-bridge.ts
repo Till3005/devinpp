@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
+import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 import { renderQrSvg, renderQrTerminal } from './qr.ts';
 
 export type RemoteScope = 'read' | 'steer' | 'create' | 'approve';
@@ -29,11 +29,11 @@ function hashEqual(a: string, b: string) {
 }
 
 function defaultConfigPath() {
-  return join(homedir(), '.config', 'devinpp', 'config.json');
+  return process.env.DEVINPP_REMOTE_CONFIG_PATH ?? devinppConfigPath();
 }
 
 function defaultDevicesPath() {
-  return join(homedir(), '.config', 'devinpp', 'paired-devices.json');
+  return process.env.DEVINPP_PAIRED_DEVICES_PATH ?? join(devinppDataDir(), 'paired-devices.json');
 }
 
 function atomicWriteJson(path: string, value: unknown, mode?: number) {

@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { devinppDataDir } from './state-paths.ts';
 
 export const DEFAULT_SESSION_PRIORITY = 50;
 
 export type SessionPriorities = Record<string, number>;
 
 export function prioritiesPath() {
-  return join(process.env.HOME ?? '', '.config', 'devinpp', 'session-priorities.json');
+  return join(devinppDataDir(), 'session-priorities.json');
 }
 
 export function normalizePriority(value: unknown, fallback = DEFAULT_SESSION_PRIORITY) {

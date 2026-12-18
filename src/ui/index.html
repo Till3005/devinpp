@@ -522,7 +522,7 @@
   }
   @media (max-width: 820px) {
     .sidebar { width: 236px; }
-    .panels { flex-direction: column; }
+    .panels { flex-direction: column;flex-wrap:nowrap; }
     .queue { width: auto; border-left: 0; border-top: 1px solid var(--line); }
     .quota > div:nth-child(2), .quota > div:nth-child(3) { display: none; }
   }
@@ -707,6 +707,18 @@
   .session-chip.warning { color:var(--amber); }
   .session-chip.critical { color:var(--red); }
   .session-chip.subtle { color:rgba(255,255,255,.5); }
+  .session-chip.unread { color:var(--amber);background:rgba(217,161,60,.09);border:1px solid rgba(217,161,60,.16);height:auto;min-height:22px;padding:2px 7px; }
+  .session-filter-strip { display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;max-width:100%;margin:0 0 13px; }
+  .session-filter-chip { min-width:0;max-width:100%;min-height:28px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.025);color:var(--dim);padding:4px 10px;font-size:11px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+  .session-filter-chip.on { color:var(--text);border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.065); }
+  .session-filter-chip.unread-filter.on { color:var(--amber);border-color:rgba(217,161,60,.28);background:rgba(217,161,60,.08); }
+  .identity-badges { display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%;margin-top:6px; }
+  .identity-badge { display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:22px;border-radius:999px;padding:2px 8px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .identity-badge.unread { color:var(--amber);border-color:rgba(217,161,60,.22);background:rgba(217,161,60,.08); }
+  .session-plan-panel { min-width:0;max-width:100%;box-sizing:border-box;margin:0 30px 12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025); }
+  .session-plan-chips { display:flex;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%;margin-top:8px; }
+  .markdown-viewer,.patch-viewer { max-width:100%;box-sizing:border-box;overflow-x:auto;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere; }
+  @media (max-width:760px) { .session-plan-panel{margin:0 12px 12px}.session-filter-chip{min-height:34px}.identity-badge{max-width:100%} }
   .session-context { position:relative;height:17px;margin-top:9px;border-radius:999px;background:rgba(255,255,255,.045);overflow:hidden; }
   .session-context i { position:absolute;inset:0 auto 0 0;border-radius:inherit;background:linear-gradient(90deg,rgba(255,255,255,.28),rgba(255,255,255,.58)); }
   .session-context span { position:relative;z-index:1;display:block;padding:0 8px;font-size:10px;line-height:17px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums; }
@@ -755,12 +767,12 @@
   .proof-overview-copy span { font-size:11px;color:var(--faint); }
   .proof-overview .proof-spectrum { margin:0; }
 
-  .detail-hero { display:flex;align-items:flex-start;justify-content:space-between;gap:18px; }
-  .detail-title-block { min-width:0; }
+  .detail-hero { display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap; }
+  .detail-title-block { flex:1 1 360px;min-width:0; }
   .back-link { height:24px;padding:0;margin:0 0 5px;border:0;background:transparent;color:rgba(255,255,255,.48);font-size:12px;cursor:pointer; }
   .back-link:hover { color:var(--text); }
   .detail-title-block p { margin-top:4px;font-size:12px;line-height:18px;color:rgba(255,255,255,.46); }
-  .detail-actions { margin-top:0;justify-content:flex-end;flex-shrink:0; }
+  .detail-actions { margin-top:0;justify-content:flex-end;flex:1 1 420px;flex-wrap:wrap; }
   .btn.quiet-danger { color:var(--red);border-color:rgba(245,59,58,.12);background:rgba(245,59,58,.035); }
   .btn.quiet-danger:hover { background:rgba(245,59,58,.07); }
   .mini-meter { height:4px;margin-top:8px;border-radius:999px;background:rgba(255,255,255,.055);overflow:hidden; }
@@ -770,7 +782,8 @@
     body[data-tab="sessions"].has-selection .sidebar { display:none; }
   }
   @media (max-width: 760px) {
-    .detail-hero { flex-direction:column; }
+    .detail-hero { flex-direction:column;justify-content:flex-start; }
+    .detail-title-block, .detail-actions { flex:0 1 auto;width:100%; }
     .detail-actions { justify-content:flex-start; }
   }
 
@@ -781,8 +794,8 @@
     background:linear-gradient(180deg,rgba(255,255,255,.027),rgba(255,255,255,.015));
     box-shadow:0 1px 0 rgba(255,255,255,.03) inset;
   }
-  .timeline { flex:1 1 430px;padding:16px 16px 18px;min-height:320px; }
-  .queue { flex:1 1 290px;width:auto;border-left:0;padding:16px; }
+  .timeline { flex:1 1 430px;padding:16px 16px 18px;min-height:320px;min-width:0;max-width:100%;box-sizing:border-box; }
+  .queue { flex:1 1 290px;width:auto;border-left:0;padding:16px;min-width:0;max-width:100%;box-sizing:border-box; }
   .timeline h3, .queue h3 { font-size:14px;line-height:20px;color:var(--text);font-weight:570;letter-spacing:-.01em;margin-bottom:12px; }
   .ev {
     display:grid;grid-template-columns:62px 96px minmax(0,1fr);gap:10px;align-items:start;
@@ -825,8 +838,8 @@
   .mw-row { padding:13px 17px; }
 
   @media (max-width: 980px) {
-    .panels { grid-template-columns:1fr;padding-left:20px;padding-right:20px; }
-    .queue { max-width:none; }
+    .panels { flex-direction:column;flex-wrap:nowrap;padding-left:20px;padding-right:20px; }
+    .timeline,.queue { width:auto;max-width:100%; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -881,7 +894,7 @@
         <span class="boot-word">Devin++</span>
       </div>
 <script>
-let state = null, selected = null;
+let state = null, selected = null, sessionPlanOpen = null;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => n == null ? '–' : n >= 1000 ? (n/1000).toFixed(1) + 'k' : String(n);
 const fmtDecimal = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : Number(n).toFixed(2).replace(/\.00$/, '');
@@ -947,6 +960,18 @@ function sidebarStatus(item) {
 }
 
 let sessionQuery = '';
+let sessionRepoFilter = '';
+let sessionUnreadOnly = false;
+window.setSessionRepoFilter = (repo) => {
+  sessionRepoFilter = String(repo || '');
+  sessionUnreadOnly = false;
+  renderBoard();
+};
+window.toggleSessionUnreadOnly = () => {
+  sessionUnreadOnly = !sessionUnreadOnly;
+  if (sessionUnreadOnly) sessionRepoFilter = '';
+  renderBoard();
+};
 window.setSessionQuery = (value) => {
   sessionQuery = value.trim().toLowerCase();
   renderSidebar();
@@ -956,12 +981,13 @@ window.setSessionQuery = (value) => {
 function itemMatchesQuery(item) {
   if (!sessionQuery) return true;
   const status = sidebarStatus(item)[1];
-  const hay = [item.id, item.title, item.model, status, item.assessment?.label, item.watching ? 'watching' : ''].filter(Boolean).join(' ').toLowerCase();
+  const repoIdentity = [item.repoName, item.gitBranch, item.repoName ? `${item.repoName}@${item.gitBranch || ''}` : ''].filter(Boolean).join(' ');
+  const hay = [item.id, item.title, item.model, status, item.assessment?.label, repoIdentity, item.unread ? 'unread 未读' : '', item.watching ? 'watching' : ''].filter(Boolean).join(' ').toLowerCase();
   return hay.includes(sessionQuery);
 }
 
 function visibleBoardItems() {
-  return boardItems().filter(itemMatchesQuery);
+  return boardItems().filter((item) => itemMatchesQuery(item) && (!sessionRepoFilter || item.repoName === sessionRepoFilter) && (!sessionUnreadOnly || item.unread === true));
 }
 
 function renderSidebar() {
@@ -976,13 +1002,13 @@ function renderSidebar() {
     const col = pct > 75 ? 'var(--red)' : 'rgba(255,255,255,.45)';
     return `<div class="sess ${s.id === selected ? 'active' : ''}" onclick="select(${esc(JSON.stringify(s.id))})" tabindex="0" role="button" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();select(${esc(JSON.stringify(s.id))})}">
       <div class="name"><i class="dot ${cls}"></i><span style="overflow:hidden;text-overflow:ellipsis">${esc(item.title || s.id)}</span></div>
-      <div class="meta"><span>${esc(item.model || live.turn?.model || '未知模型')} · ${esc(s.id)}</span><span>${label}</span></div>
+      <div class="meta"><span>${esc(item.model || live.turn?.model || '未知模型')} · ${esc(s.id)}${item.repoName ? ' · ' + esc(item.repoName + (item.gitBranch ? '@' + item.gitBranch : '')) : ''}${item.unread ? ' · 未读' : ''}</span><span>${label}</span></div>
       <div class="ctxbar"><i style="width:${pct}%;background:${col}"></i></div>
     </div>`;
   }).join('') || `<div style="padding:14px;color:var(--faint);font-size:12px">${sessionQuery ? '没有匹配结果<br>试试 session id、模型或状态关键词' : '暂无 session<br>跑一次 smoke 或 watch 后出现'}</div>`;
 }
 
-window.select = async (id, preserveAround = false) => { selected = id; if (!preserveAround) transcriptAround = null; document.body.classList.add('has-selection'); renderSidebar(); renderDetail(); };
+window.select = async (id, preserveAround = false) => { if (selected !== id) sessionPlanOpen = null; selected = id; if (!preserveAround) transcriptAround = null; document.body.classList.add('has-selection'); renderSidebar(); renderDetail(); };
 
 async function renderDetailBase() {
   const live = (state.sessions || []).find(x => x.id === selected);
@@ -1032,7 +1058,7 @@ async function renderDetailBase() {
       <div class="detail-title-block">
         <button class="back-link" onclick="backToBoard()" aria-label="返回控制板">← 控制板</button>
         <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
-        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}${local?.agent_mode ? ` · ${esc(local.agent_mode)}` : ''}</p>${local?.working_directory ? `<p style="font-family:var(--mono);font-size:10px;word-break:break-all">${esc(local.working_directory)}</p>` : ''}${pedBadges ? `<div class="ped-badges">${pedBadges}</div>` : ''}
+        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}${local?.agent_mode ? ` · ${esc(local.agent_mode)}` : ''}</p>${local?.working_directory ? `<p style="font-family:var(--mono);font-size:10px;word-break:break-all">${esc(local.working_directory)}</p>` : ''}<div class="identity-badges">${local?.repoName ? `<span class="identity-badge" title="${esc(local.working_directory || '')}">${esc(local.repoName + (local.gitBranch ? '@' + local.gitBranch : ''))}</span>` : ''}${local?.unread === true ? '<span class="identity-badge unread">未读</span>' : ''}</div>${pedBadges ? `<div class="ped-badges">${pedBadges}</div>` : ''}
       </div>
       <div class="actions detail-actions">
         ${s.watching
@@ -1040,6 +1066,8 @@ async function renderDetailBase() {
           : `<button class="btn primary" onclick="watch(false)">开始观察</button>
              <button class="btn danger" onclick="watch(true)">强制接管</button>`}
         ${canInterrupt ? `<button class="btn danger" onclick="interruptTurn()">停止本轮</button>` : ''}
+        <button class="btn" onclick="renameSession()">重命名</button>
+        <button class="btn" onclick="setSessionUnreadFlag(selected,${local?.unread === true ? 'false' : 'true'})">${local?.unread === true ? '标为已读' : '标为未读'}</button>
         <button class="btn" onclick="sessionIndependentReview()">独立 Review</button>
         <button class="btn" onclick="sessionFreshHandoff()">Distill 新开会话</button>
         <button class="btn" onclick="addSessionChainStep()">加入多步队列</button>
@@ -1111,6 +1139,7 @@ async function renderDetailBase() {
         <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
           <input id="steer-text" placeholder="转向/补充指令；活动回合会在下一步读取" style="flex:1;min-width:0;height:28px;border-radius:6px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:var(--text);padding:0 8px;font-size:12px;outline:none">
           <button class="btn" onclick="steerSession()">转向/发送</button>
+          <button class="btn" title="当前回合运行中或 Desktop 输入被占用时，排入 FIFO chain，结束后自动续跑" onclick="queueNextTurn()">排队下轮</button>
         </div>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:5px">
           ${queueItems.slice(0, 4).map((q) => `<div style="display:flex;gap:6px;align-items:center;font-size:10px;font-family:var(--mono);color:${q.state === 'failed' ? 'var(--red)' : q.state === 'sent' ? 'var(--green)' : q.state === 'cancelled' ? 'var(--faint)' : 'var(--amber)'}" title="${esc(q.error || q.text || '')}"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(q.state)} · P${q.priority ?? 50} · ${esc(q.id)}${queueItemDetails(q) ? ' · ' + esc(queueItemDetails(q)) : ''}${q.error ? ' · ' + esc(q.error) : ''}</span>${q.state === 'pending' ? `<button class="btn" style="height:20px;padding:0 5px;font-size:9px" onclick="cancelQueueItem('${esc(q.id)}')">取消</button>` : ''}</div>`).join('') || '<div style="color:var(--faint);font-size:10px">暂无队列</div>'}
@@ -1269,12 +1298,47 @@ window.steerSession = async () => {
   if (!confirm('发送转向/补充指令会占用一次 session prompt；cost-guard enforce 会先锁定免费模型和 standard speed。确认发送？')) return;
   const r = await fetch('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId: selected, text, modelId: $('#steer-model')?.value || undefined, async: true }) });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) alert('转向失败：' + (body.error || r.status));
-  else {
+  if (!r.ok) {
+    const errorText = String(body.error || r.status);
+    const runningTurn = /running|in progress|active turn|current turn|already.*turn|回合|运行中/i.test(errorText);
+    alert('转向失败：' + errorText + (runningTurn ? '\n当前回合仍在运行；请点击旁边的「排队下轮」。' : ''));
+  } else {
     showToast('转向/补充指令已发送');
     if (input) input.value = '';
   }
   setTimeout(renderDetail, 800);
+};
+window.queueNextTurn = async () => {
+  const input = $('#steer-text');
+  let text = (input?.value || '').trim();
+  if (!text) text = (prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
+  if (!text) return;
+  const r = await fetch('/api/chain/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: selected, prompt: text }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('排队下轮失败：' + (body.error || r.status));
+  else {
+    showToast(`已排队下轮 step ${body.item?.stepIndex ?? ''}`);
+    if (input) input.value = '';
+    renderDetail();
+  }
+};
+window.renameSession = async () => {
+  const local = (state.locals || []).find((x) => x.id === selected);
+  const title = prompt('新的 session 标题：', local?.title || '');
+  if (title == null) return;
+  const clean = title.trim();
+  if (!clean) return alert('标题不能为空');
+  const r = await fetch('/api/session/rename', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: selected, title: clean }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('重命名失败：' + (body.error || r.status));
+  else { showToast('session 已重命名'); setTimeout(load, 250); }
+};
+window.setSessionUnreadFlag = async (sessionId, unread) => {
+  const r = await fetch('/api/session/unread', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, unread: unread === true }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('未读状态设置失败：' + (body.error || r.status));
+  else showToast(unread ? '已标为未读' : '已标为已读');
+  setTimeout(load, 200);
 };
 window.addSessionBookmark = async () => {
   const input = document.getElementById('bookmark-note');
@@ -1514,6 +1578,13 @@ function renderBoard() {
         ? `探针异常 · ${p.error || '未知错误'}${probeStale ? ' · 需重测' : ''}`
         : '尚未探测 · 到期救援会自动探测';
   const probeClass = probeStale ? 'stale' : (p.state || 'idle');
+  const unreadCount = allItems.filter((item) => item.unread === true).length;
+  const repoCounts = new Map();
+  for (const item of allItems) {
+    if (!item.repoName) continue;
+    repoCounts.set(item.repoName, (repoCounts.get(item.repoName) || 0) + 1);
+  }
+  const filterStrip = `<div class="session-filter-strip"><button class="session-filter-chip ${!sessionRepoFilter && !sessionUnreadOnly ? 'on' : ''}" onclick="setSessionRepoFilter('')">全部 ${allItems.length}</button><button class="session-filter-chip unread-filter ${sessionUnreadOnly ? 'on' : ''}" onclick="toggleSessionUnreadOnly()">未读 (${unreadCount})</button>${[...repoCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([repo, count]) => `<button class="session-filter-chip ${sessionRepoFilter === repo ? 'on' : ''}" title="${esc(repo)}" onclick="setSessionRepoFilter(${esc(JSON.stringify(repo))})">${esc(repo)} ${count}</button>`).join('')}</div>`;
   $('#content').innerHTML = `
     <div class="board-wrap">
       <header class="board-hero">
@@ -1527,6 +1598,7 @@ function renderBoard() {
           <button class="btn" onclick="runProbe()" title="发送一次最小免费模型 prompt，验证限流是否解除">探测限流</button>
         </div>
       </header>
+      ${filterStrip}
       <div class="board-kpis">
         ${kpi('等你处理', laneCount('attention') + (state.pendingInteractions || []).length, '问题/权限待处理', laneCount('attention') ? 'warn' : '')}
         ${kpi('要救', laneCount('rescue'), '需要立即处理', laneCount('rescue') ? 'danger' : '')}
@@ -1575,7 +1647,8 @@ function renderSessionCard(item) {
       </div>
       <div class="session-meta">${esc(metaBits.join(' · '))}</div>
       <div class="session-chip-row">
-        ${item.working_directory ? `<span class="session-chip subtle" title="${esc(item.working_directory)}"><small>项目</small>${esc(String(item.working_directory).split('/').filter(Boolean).pop() || item.working_directory)}</span>` : ''}
+        ${item.repoName ? `<span class="session-chip subtle" title="${esc(item.working_directory || item.repoRoot || '')}"><small>repo</small>${esc(item.repoName + (item.gitBranch ? '@' + item.gitBranch : ''))}</span>` : item.working_directory ? `<span class="session-chip subtle" title="${esc(item.working_directory)}"><small>项目</small>${esc(String(item.working_directory).split('/').filter(Boolean).pop() || item.working_directory)}</span>` : ''}
+        ${item.unread === true ? '<span class="session-chip unread">未读</span>' : ''}
         ${item.liveHook?.toolName ? `<span class="session-chip good" title="${esc(item.liveHook.toolSummary || item.liveHook.toolName)}"><small>工具</small>${esc(item.liveHook.toolName)}</span>` : ''}
         ${metricChip('平均 TPS', live?.usage?.avgTps ? fmt(Math.round(live.usage.avgTps)) : '')}
         ${item.burnWindow?.totalTokens ? metricChip('10m 压力', fmt(item.burnWindow.totalTokens) + (item.burnWindow.tokensPerMin ? ` · ${fmt(Math.round(item.burnWindow.tokensPerMin))}/min` : ''), item.burn?.level === 'critical' ? 'critical' : item.burn?.level === 'warning' ? 'warning' : '') : ''}
@@ -1588,6 +1661,7 @@ function renderSessionCard(item) {
       ${risks ? `<div class="session-risk">${esc(risks)}</div>` : `<div class="session-reason">${esc(reason)}</div>`}
     </div>
     <div class="session-actions">
+      <button class="mini-btn" onclick="event.stopPropagation();setSessionUnreadFlag(${esc(qid)},${item.unread === true ? 'false' : 'true'})">${item.unread === true ? '标为已读' : '标为未读'}</button>
       <select class="priority-select" title="续跑优先级：0 暂停自动续跑，100 最高" onclick="event.stopPropagation()" onchange="setPriority(${esc(qid)},this.value)">
         ${[[100,'P100 关键'],[90,'P90 高'],[50,'P50 普通'],[10,'P10 低'],[0,'P0 暂停']].map(([v,label]) => `<option value="${v}" ${Number(item.priority ?? 50) === v ? 'selected' : ''}>${label}</option>`).join('')}
       </select>
@@ -2247,7 +2321,38 @@ async function renderDetail() {
   fillSteerModels();
   await renderTranscriptPanel();
   setDetailView(detailView);
+  void renderSessionPlanPanel();
 }
+async function renderSessionPlanPanel() {
+  document.querySelector('#session-plan-panel')?.remove();
+  const local = (state?.locals || []).find((x) => x.id === selected);
+  const hero = $('#content .detail-hero');
+  if (!local || !hero || Boolean(remoteDevice || window.devinppDeviceToken)) return;
+  const panel = document.createElement('section');
+  panel.id = 'session-plan-panel';
+  panel.className = 'session-plan-panel';
+  hero.insertAdjacentElement('afterend', panel);
+  panel.innerHTML = '<div class="empty-block"><b>关联 Plan</b><span>正在只读查询 plan vault…</span></div>';
+  const data = await fetch('/api/plans?sessionId=' + encodeURIComponent(selected)).then((r) => r.ok ? r.json() : null).catch(() => null);
+  if (!document.body.contains(panel)) return;
+  const plans = data?.plans || [];
+  if (!plans.length) {
+    panel.innerHTML = '<div class="empty-block"><b>关联 Plan</b><span>此 session 没有可读取的 ~/.devin/plans markdown 引用。</span></div>';
+    return;
+  }
+  panel.innerHTML = `<header style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><b>关联 Plan</b><span style="color:var(--dim);font-size:11px">${plans.length} 个本地 markdown · 只读</span></header><div class="session-plan-chips">${plans.map((plan) => `<button class="session-filter-chip" title="${esc(plan.modifiedAt)} · ${esc(plan.preview)}" onclick="showSessionPlan(${esc(JSON.stringify(plan.name))})">${esc(plan.title || plan.name)}</button>`).join('')}</div><div id="session-plan-viewer" style="margin-top:10px"></div>`;
+  if (sessionPlanOpen && plans.some((plan) => plan.name === sessionPlanOpen)) void window.showSessionPlan(sessionPlanOpen);
+}
+window.showSessionPlan = async (name) => {
+  sessionPlanOpen = name;
+  const host = $('#session-plan-viewer');
+  if (!host) return;
+  host.innerHTML = '<div class="empty">读取 plan…</div>';
+  const data = await fetch('/api/plans?name=' + encodeURIComponent(name)).then((r) => r.ok ? r.json() : null).catch(() => null);
+  host.innerHTML = data?.plan?.content != null
+    ? `<h3 style="margin:0 0 7px">${esc(name)}</h3><pre class="markdown-viewer">${esc(data.plan.content)}</pre>${data.plan.truncated ? '<div class="note" style="margin-top:5px">内容已按安全上限截断</div>' : ''}`
+    : `<div class="empty">${esc(data?.error || 'plan 不可用')}</div>`;
+};
 window.setDetailView = (view) => {
   detailView = view;
   const transcript = $('#transcript-panel');
@@ -2304,7 +2409,7 @@ window.submitCreateSession = async () => {
   const d = await r.json().catch(() => ({})); if (!r.ok) return alert(d.error || '创建失败');
   closeCreateModal(); showToast('会话创建已提交'); await load(); if (d.turn?.sessionId) select(d.turn.sessionId);
 };
-let boostView = 'ped', boostData = null, boostCleanupPreview = null;
+let boostView = 'ped', boostData = null, boostCleanupPreview = null, boostSkillsCleanup = null;
 function bytesUi(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GB';
@@ -2337,7 +2442,7 @@ function boostModelOptions(multi = false) {
   return rows.map((m) => `<option value="${esc(m.uid)}">${esc(m.label || m.uid)} · ${m.free ? 'Free' : 'Paid'}</option>`).join('');
 }
 function boostShell(sectionHtml) {
-  const views = [['ped', 'PED 护航'], ['fleet', 'Fleet / Arena'], ['reviews', '独立 Review'], ['hygiene', '存储与记忆']];
+  const views = [['ped', 'PED 护航'], ['fleet', 'Fleet / Arena'], ['reviews', '独立 Review'], ['hygiene', '存储与记忆'], ['diagnostics', '桌面诊断']];
   return `<div class="boost-wrap"><div class="boost-head"><div><h2>强化</h2><p>PED 护航、隔离 worktree 舰队、独立 review/codemap、存储体检与 Devin memory vault。破坏性写操作仍只在本地通道开放。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${sectionHtml}</div>`;
 }
 window.setBoostView = (view) => { boostView = view; renderBoost(); };
@@ -2350,16 +2455,19 @@ async function renderBoost() {
     fetch('/api/reviews').then((r) => r.json()).catch(() => ({ reviews: [] })),
     boostOptions().catch(() => ({ models: [], workspaces: [] })),
   ]);
-  let hygiene = null, memory = { entries: [] }, diagnostics = null;
-  if (!remote) {
-    [hygiene, memory, diagnostics] = await Promise.all([
-      fetch('/api/hygiene').then((r) => r.ok ? r.json() : null).catch(() => null),
-      fetch('/api/memory').then((r) => r.ok ? r.json() : { entries: [] }).catch(() => ({ entries: [] })),
-      fetch('/api/diagnostics').then((r) => r.ok ? r.json() : null).catch(() => null),
+  let hygiene = null, memory = { entries: [] }, diagnostics = null, plans = { plans: [] };
+  if (!remote && (boostView === 'hygiene' || boostView === 'diagnostics')) {
+    const needsHygiene = boostView === 'hygiene';
+    const needsDiagnostics = boostView === 'diagnostics';
+    [hygiene, memory, diagnostics, plans] = await Promise.all([
+      needsHygiene ? fetch('/api/hygiene').then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+      needsHygiene ? fetch('/api/memory').then((r) => r.ok ? r.json() : { entries: [] }).catch(() => ({ entries: [] })) : Promise.resolve({ entries: [] }),
+      needsDiagnostics ? fetch('/api/diagnostics').then((r) => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+      needsHygiene ? fetch('/api/plans').then((r) => r.ok ? r.json() : { plans: [] }).catch(() => ({ plans: [] })) : Promise.resolve({ plans: [] }),
     ]);
   }
-  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], diagnostics, remote };
-  const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : renderPedBoost();
+  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], diagnostics, plans: plans?.plans || [], remote };
+  const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : boostView === 'diagnostics' ? renderDiagnosticsBoost() : renderPedBoost();
   $('#content').innerHTML = boostShell(html);
 }
 function renderPedBoost() {
@@ -2468,22 +2576,45 @@ window.applyReviewFixes = async (reviewId, sessionId) => {
   catch (e) { alert(e.message); }
 };
 function secretDiagnosticsHtml(secrets) {
-  if (!secrets) return `<div class="empty-block"><b>Credential exposure scan not run</b><span>扫描 sessions.db 需要一次全表只读聚合；结果只包含计数和 session id，永不返回原始密钥。</span></div><div class="boost-actions"><button class="btn" onclick="loadSecretDiagnostics()">显式扫描 secrets (?secrets=1)</button></div>`;
-  return `<div class="metric-grid">${metricCardHtml({ label: 'matched nodes', value: secrets.totalMatchedNodes, sub: '聚合计数，无原始密钥' })}${metricCardHtml({ label: 'affected sessions', value: secrets.affectedSessions, sub: 'sessions.db' })}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>pattern</th><th>nodes</th><th>sessions</th><th>session ids</th></tr>${(secrets.matches || []).map((match) => `<tr><td>${esc(match.label)}<div class="note">${esc(match.pattern)}</div></td><td>${match.nodeCount}</td><td>${match.sessionCount}</td><td>${esc((match.sessions || []).slice(0, 6).map((session) => session.sessionId).join(', '))}${(match.sessions || []).length > 6 ? '…' : ''}</td></tr>`).join('') || '<tr><td colspan="4">未发现已知 credential 形状</td></tr>'}</table></div>`;
+  if (!secrets) return `<div class="empty-block"><b>Credential exposure scan not run</b><span>扫描 sessions.db 需要一次全表只读聚合；结果只包含计数和 session id，永不返回原始密钥。</span></div><div class="boost-actions"><button class="btn" onclick="loadSecretDiagnostics()">运行凭证泄露扫描</button></div>`;
+  return `<div class="metric-grid">${metricCardHtml({ label: 'matched nodes', value: secrets.totalMatchedNodes, sub: '聚合计数，无原始密钥' })}${metricCardHtml({ label: 'affected sessions', value: secrets.affectedSessions, sub: 'sessions.db' })}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>pattern</th><th>nodes</th><th>sessions</th><th>session ids</th></tr>${(secrets.matches || []).map((match) => `<tr><td>${esc(match.label)}<div class="note">${esc(match.pattern)}</div></td><td>${match.nodeCount}</td><td>${match.sessionCount}</td><td>${esc((match.sessions || []).slice(0, 8).map((session) => session.sessionId).join(', '))}${(match.sessions || []).length > 8 ? '…' : ''}</td></tr>`).join('') || '<tr><td colspan="4">未发现已知 credential 形状</td></tr>'}</table></div>`;
 }
-function renderRuntimeDiagnostics() {
+function renderDiagnosticsBoost() {
+  if (boostData?.remote) return '<section class="boost-section"><header><b>桌面诊断</b><span>本地专用</span></header><div class="boost-body"><div class="empty-block"><b>仅 Mac 本地可用</b><span>远程桥永远不暴露进程、skills、日志、sessions.db 或磁盘诊断。</span></div></div></section>';
   const d = boostData?.diagnostics;
-  if (!d) return `<section class="boost-section"><header><b>Desktop Runtime Diagnostics</b><span>processes · skills · logs · sessions.db</span></header><div class="boost-body"><div class="empty">诊断不可用</div></div></section>`;
+  if (!d) return `<section class="boost-section"><header><b>桌面诊断</b><span>processes · skills · logs · sessions.db</span></header><div class="boost-body"><div class="empty">诊断不可用</div></div></section>`;
   const p = d.processes || {};
   const skills = d.skills || {};
   const logs = d.logs || {};
   const alerts = p.alerts || [];
-  const incidentRows = (logs.recentIncidents || []).slice(0, 6).map((incident) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(incident.kind)}</div><div class="boost-row-meta">${esc(incident.at)}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(incident.detail)}</div></div></div>`).join('');
-  return `<section class="boost-section"><header><b>Desktop Runtime Diagnostics</b><span>只读；进程采样缓存 8 秒；secrets 扫描显式 opt-in</span></header><div class="boost-body"><div class="metric-grid">${metricCardHtml({ label: 'Devin RSS', value: bytesUi(p.totalRssBytes || 0), sub: `${p.processes?.length || 0} processes · sampled ${esc(p.sampledAt || '')}` })}${metricCardHtml({ label: 'ACP family RSS', value: bytesUi(p.acpRssBytes || 0), sub: `renderer ${bytesUi(p.rendererRssBytes || 0)}` })}${metricCardHtml({ label: '进程告警', value: alerts.length, sub: alerts.map((alert) => `${alert.severity}:${alert.code}:pid${alert.pid}`).slice(0, 3).join(' · ') || 'none' })}${metricCardHtml({ label: 'Skills', value: `${skills.totalValid || 0} valid`, sub: `${skills.totalBrokenSymlinks || 0} broken links · ${skills.totalMissingSkillMd || 0} missing SKILL.md · ${skills.totalBadFrontmatter || 0} bad frontmatter` })}</div>
-  ${alerts.length ? `<div class="setting-note">${alerts.slice(0, 5).map((alert) => esc(alert.message)).join('<br>')}</div>` : ''}
-  <h3 style="margin:14px 0 7px">CLI log forensics</h3><div class="boost-row-meta">files ${logs.filesScanned || 0} · empty compactions ${logs.emptyCompactions || 0} · prefix duplications ${logs.prefixDuplications || 0}/${logs.maxMessagesCopied || 0} copied · rate-limit aborts ${logs.rateLimitAborts || 0} · skills errors ${logs.skillsLoadErrorEvents || 0}/${logs.maxSkillsLoadErrors || 0} max · disconnects ${logs.disconnectRetries || 0} · tool-json errors ${logs.toolJsonErrors || 0} · dropped todos ${logs.droppedTodos || 0}</div><div class="boost-list" style="margin-top:8px">${incidentRows || '<div class="empty-block"><b>暂无匹配 incident</b><span>未在最近 CLI logs 中发现已知 failure signature。</span></div>'}</div>
-  <h3 style="margin:14px 0 7px">sessions.db credential exposure</h3><div id="secret-diagnostics-panel">${secretDiagnosticsHtml(d.secrets)}</div></div></section>`;
+  const processRows = (p.processes || []).slice(0, 18).map((proc) => `<tr><td>${proc.pid}</td><td>${esc(proc.role)}</td><td>${bytesUi(proc.rssBytes || 0)}</td><td>${Number(proc.cpuPct || 0).toFixed(1)}%</td><td>${esc(proc.elapsed || '')}</td><td title="${esc(proc.command || '')}">${esc(String(proc.command || '').slice(0, 180))}</td></tr>`).join('');
+  const providerRows = (skills.providers || []).map((provider) => `<tr><td>${esc(provider.provider)}<div class="note">${esc(provider.dir)}</div></td><td>${provider.validSkills || 0}</td><td>${provider.brokenSymlinks?.length || 0}</td><td>${provider.missingSkillMd?.length || 0}</td><td>${provider.badFrontmatter?.length || 0}</td><td>${provider.exists ? 'yes' : 'missing'}</td></tr>`).join('');
+  const incidentRows = (logs.recentIncidents || []).slice(0, 12).map((incident) => `<tr><td>${esc(incident.kind)}</td><td>${esc(incident.at || '')}</td><td>${esc(incident.detail || '')}</td></tr>`).join('');
+  const duplicateText = (skills.duplicateNames || []).slice(0, 8).map((dup) => `${dup.name}(${dup.providers?.length || 0})`).join(' · ');
+  const cleanup = boostSkillsCleanup;
+  return `<section class="boost-section"><header><b>Live Process RAM / CPU Watchdog</b><span>#25 / #35 · 只读 · 采样缓存 8 秒</span></header><div class="boost-body"><div class="metric-grid">${metricCardHtml({ label: 'Total RSS', value: bytesUi(p.totalRssBytes || 0), sub: `${p.processes?.length || 0} 个 Devin 进程` })}${metricCardHtml({ label: 'ACP RSS', value: bytesUi(p.acpRssBytes || 0), sub: 'acp + summarizer + codemap' })}${metricCardHtml({ label: 'Renderer RSS', value: bytesUi(p.rendererRssBytes || 0), sub: 'Devin renderer processes' })}${metricCardHtml({ label: 'Alerts', value: alerts.length, sub: alerts.length ? '需要检查内存/CPU watchdog' : '无活动告警' })}</div>${alerts.map((alert) => `<div class="risk-banner" title="pid ${alert.pid} · ${esc(alert.code)}">${esc(alert.severity)} · ${esc(alert.message)}</div>`).join('')}<div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>pid</th><th>role</th><th>RSS</th><th>CPU</th><th>elapsed</th><th>command</th></tr>${processRows || '<tr><td colspan="6">未发现 Devin 进程</td></tr>'}</table></div></div></section>
+  <section class="boost-section"><header><b>Skills Health & Broken-Symlink Cleaner</b><span>六个 provider 根目录 · 清理只删除 dangling symlinks</span></header><div class="boost-body"><div class="metric-grid">${metricCardHtml({ label: 'valid skills', value: skills.totalValid || 0, sub: `${skills.providers?.length || 0} providers` })}${metricCardHtml({ label: 'broken symlinks', value: skills.totalBrokenSymlinks || 0, sub: 'dry-run first' })}${metricCardHtml({ label: 'missing SKILL.md', value: skills.totalMissingSkillMd || 0, sub: `${skills.totalBadFrontmatter || 0} bad frontmatter` })}${metricCardHtml({ label: 'duplicate names', value: skills.duplicateNames?.length || 0, sub: duplicateText || 'none' })}</div><div class="boost-actions"><button class="btn" onclick="previewBrokenSkillsCleanup()">预演清理坏软链</button>${cleanup?.dryRun === true ? '<button class="btn danger" onclick="executeBrokenSkillsCleanup()">执行清理坏软链</button>' : ''}</div>${cleanup ? `<div class="setting-note">${cleanup.dryRun ? 'dry-run' : 'cleanup'}：可删除 ${cleanup.removed?.length || 0} 个 dangling symlink，跳过 ${cleanup.skipped?.length || 0} 个；有效 skill 不会被触碰。</div>` : ''}<div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>provider</th><th>valid</th><th>broken links</th><th>missing SKILL.md</th><th>bad frontmatter</th><th>root</th></tr>${providerRows || '<tr><td colspan="6">无 provider 数据</td></tr>'}</table></div></div></section>
+  <section class="boost-section"><header><b>CLI Log Forensics</b><span>#56 / #66 · newest logs bounded tail scan · incidents redacted</span></header><div class="boost-body"><div class="metric-grid">${metricCardHtml({ label: 'empty compactions', value: logs.emptyCompactions || 0, sub: `${logs.filesScanned || 0} files scanned` })}${metricCardHtml({ label: 'prefix duplications', value: logs.prefixDuplications || 0, sub: `max copied ${logs.maxMessagesCopied || 0}` })}${metricCardHtml({ label: 'skills_loading errors', value: logs.skillsLoadErrorEvents || 0, sub: `max per log ${logs.maxSkillsLoadErrors || 0}` })}${metricCardHtml({ label: 'rate-limit aborts', value: logs.rateLimitAborts || 0, sub: `disconnect retries ${logs.disconnectRetries || 0}` })}${metricCardHtml({ label: 'dropped todos', value: logs.droppedTodos || 0, sub: `tool JSON errors ${logs.toolJsonErrors || 0}` })}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>kind</th><th>time</th><th>redacted detail</th></tr>${incidentRows || '<tr><td colspan="3">暂无匹配 incident</td></tr>'}</table></div></div></section>
+  <section class="boost-section"><header><b>sessions.db Credential Exposure Audit</b><span>#34 · explicit opt-in · aggregate only · never raw secrets</span></header><div class="boost-body"><div id="secret-diagnostics-panel">${secretDiagnosticsHtml(d.secrets)}</div></div></section>`;
 }
+window.previewBrokenSkillsCleanup = async () => {
+  try {
+    const data = await boostPost('/api/diagnostics/clean-broken-skills', { dryRun: true });
+    boostSkillsCleanup = data.result || null;
+    renderBoost();
+  } catch (e) { alert(e.message); }
+};
+window.executeBrokenSkillsCleanup = async () => {
+  const count = boostSkillsCleanup?.removed?.length || 0;
+  if (!boostSkillsCleanup?.dryRun) return;
+  if (!confirm(`确认删除 ${count} 个 dangling skill symlink？有效 skill 和普通文件不会被触碰。`)) return;
+  try {
+    const data = await boostPost('/api/diagnostics/clean-broken-skills', { dryRun: false });
+    boostSkillsCleanup = data.result || null;
+    showToast(`坏软链清理完成：${boostSkillsCleanup?.removed?.length || 0} 个`);
+    renderBoost();
+  } catch (e) { alert(e.message); }
+};
 window.loadSecretDiagnostics = async () => {
   const host = $('#secret-diagnostics-panel');
   if (host) host.innerHTML = '<div class="empty">正在只读扫描 sessions.db（大库可能需要数秒）…</div>';
@@ -2498,16 +2629,29 @@ window.loadSecretDiagnostics = async () => {
   }
 };
 
+function renderPlanVaultBoost() {
+  const plans = boostData?.plans || [];
+  return `<section class="boost-section"><header><b>Plan Vault</b><span>~/.devin/plans · regular non-symlink markdown · 只读</span></header><div class="boost-body"><div class="boost-list">${plans.map((entry) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(entry.title || entry.name)}</div><div class="boost-row-meta">${esc(entry.name)} · ${bytesUi(entry.bytes || 0)} · ${esc(entry.modifiedAt || '')}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(entry.preview || '')}</div></div><button class="btn" onclick="showPlanVaultFile(${esc(JSON.stringify(entry.name))})">读取</button></div>`).join('') || '<div class="empty-block"><b>暂无 Plan Vault 文件</b><span>Devin Desktop 写入 ~/.devin/plans/plan-*.md 后显示。</span></div>'}</div><div id="plan-file-panel" style="margin-top:10px"></div></div></section>`;
+}
+window.showPlanVaultFile = async (name) => {
+  const host = $('#plan-file-panel');
+  if (!host) return;
+  host.innerHTML = '<div class="empty">读取 plan…</div>';
+  const data = await fetch('/api/plans?name=' + encodeURIComponent(name)).then((r) => r.ok ? r.json() : null).catch(() => null);
+  host.innerHTML = data?.plan?.content != null
+    ? `<h3 style="margin:0 0 7px">${esc(name)}</h3><pre class="markdown-viewer">${esc(data.plan.content)}</pre>${data.plan.truncated ? '<div class="note" style="margin-top:5px">内容已按安全上限截断</div>' : ''}`
+    : `<div class="empty">${esc(data?.error || 'plan 不可用')}</div>`;
+};
 function renderHygieneBoost() {
   if (boostData?.remote) return '<section class="boost-section"><header><b>存储体检与 Memory</b><span>本地专用</span></header><div class="boost-body"><div class="empty-block"><b>仅 Mac 本地可用</b><span>远程桥永远不暴露磁盘审计、清理或 memory vault。</span></div></div></section>';
   const h = boostData?.hygiene;
   const deadLocks = (h?.staleLocks || []).filter((lock) => lock.pid != null && !lock.alive).length;
-  return `${renderRuntimeDiagnostics()}<section class="boost-section"><header><b>存储体检</b><span>只读审计；清理只限 dead-PID lock 与过期普通日志</span></header><div class="boost-body">${h ? `<div class="metric-grid">${metricCardHtml({ label: '总占用', value: bytesUi(h.totalBytes), sub: h.rootDir })}${metricCardHtml({ label: 'sessions.db', value: bytesUi(h.sqlite?.dbBytes || 0), sub: `WAL ${bytesUi(h.sqlite?.walBytes || 0)} · freelist ${bytesUi(h.sqlite?.freelistBytes || 0)}` })}${metricCardHtml({ label: '死锁文件', value: deadLocks, sub: `${h.staleLocks?.length || 0} lock files` })}${metricCardHtml({ label: '可回收旧日志', value: bytesUi(h.oldLogFiles?.bytes || 0), sub: `${h.oldLogFiles?.count || 0} files older than ${h.oldLogFiles?.olderThanDays || 14}d` })}</div>
+  return `<section class="boost-section"><header><b>存储体检</b><span>只读审计；清理只限 dead-PID lock 与过期普通日志</span></header><div class="boost-body">${h ? `<div class="metric-grid">${metricCardHtml({ label: '总占用', value: bytesUi(h.totalBytes), sub: h.rootDir })}${metricCardHtml({ label: 'sessions.db', value: bytesUi(h.sqlite?.dbBytes || 0), sub: `WAL ${bytesUi(h.sqlite?.walBytes || 0)} · freelist ${bytesUi(h.sqlite?.freelistBytes || 0)}` })}${metricCardHtml({ label: '死锁文件', value: deadLocks, sub: `${h.staleLocks?.length || 0} lock files` })}${metricCardHtml({ label: '可回收旧日志', value: bytesUi(h.oldLogFiles?.bytes || 0), sub: `${h.oldLogFiles?.count || 0} files older than ${h.oldLogFiles?.olderThanDays || 14}d` })}</div>
   <div class="boost-actions"><button class="btn primary" onclick="previewHygieneClean()">预览清理 (Dry Run)</button>${boostCleanupPreview ? '<button class="btn danger" onclick="confirmHygieneClean()">确认执行安全清理</button>' : ''}</div>${boostCleanupPreview ? `<div class="setting-note">dry-run：将删除 ${boostCleanupPreview.removedLocks.length} 个 dead lock、${boostCleanupPreview.removedLogs.length} 个旧日志，可回收 ${bytesUi(boostCleanupPreview.reclaimedBytes)}；跳过 ${boostCleanupPreview.skippedActiveLocks.length} 个活跃锁。</div>` : ''}
   <div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>bucket</th><th>bytes</th><th>files</th><th>reclaimable</th><th>note</th></tr>${(h.buckets || []).map((bucket) => `<tr><td>${esc(bucket.name)}</td><td>${bytesUi(bucket.bytes)}</td><td>${bucket.files}</td><td>${bytesUi(bucket.reclaimableBytes)}</td><td>${esc(bucket.note)}</td></tr>`).join('')}</table></div>
   <h3 style="margin:14px 0 7px">最大 sessions</h3><div class="table-scroll"><table class="utable"><tr><th>session</th><th>bytes</th><th>messages</th><th>locked</th></tr>${(h.topSessions || []).slice(0, 8).map((row) => `<tr><td>${esc(row.title || row.id)}<div class="note">${esc(row.workingDirectory || '')}</div></td><td>${bytesUi(row.bytes)}</td><td>${row.messageCount}</td><td>${row.locked ? 'yes' : 'no'}</td></tr>`).join('')}</table></div>
   <h3 style="margin:14px 0 7px">CLI versions advisor（从不自动删除）</h3>${(h.versions || []).map((v) => `<span class="boost-chip">${esc(v.name)} · ${bytesUi(v.bytes)}</span>`).join('') || '<span class="boost-chip">none</span>'}` : '<div class="empty">存储审计不可用</div>'}</div></section>
-  <section class="boost-section"><header><b>Memory Vault</b><span>Devin ~/.local/share/devin memory 与 parent_summaries</span></header><div class="boost-body"><div class="boost-list">${(boostData?.memory || []).map((entry) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(entry.name)}</div><div class="boost-row-meta">${esc(entry.source)} · ${bytesUi(entry.bytes)} · ${esc(entry.updatedAt)}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(entry.preview)}</div></div><button class="btn" onclick="showMemoryFile(${esc(JSON.stringify(entry.source))},${esc(JSON.stringify(entry.name))})">读取</button></div>`).join('') || '<div class="empty-block"><b>暂无 memory vault 文件</b><span>Devin 写入 memory/*.md 后显示。</span></div>'}</div><div id="memory-file-panel" style="margin-top:10px"></div></div></section>`;
+  <section class="boost-section"><header><b>Memory Vault</b><span>Devin ~/.local/share/devin memory 与 parent_summaries</span></header><div class="boost-body"><div class="boost-list">${(boostData?.memory || []).map((entry) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(entry.name)}</div><div class="boost-row-meta">${esc(entry.source)} · ${bytesUi(entry.bytes)} · ${esc(entry.updatedAt)}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(entry.preview)}</div></div><button class="btn" onclick="showMemoryFile(${esc(JSON.stringify(entry.source))},${esc(JSON.stringify(entry.name))})">读取</button></div>`).join('') || '<div class="empty-block"><b>暂无 memory vault 文件</b><span>Devin 写入 memory/*.md 后显示。</span></div>'}</div><div id="memory-file-panel" style="margin-top:10px"></div></div></section>${renderPlanVaultBoost()}`;
 }
 window.previewHygieneClean = async () => {
   try { boostCleanupPreview = await boostPost('/api/hygiene/clean', { dryRun: true }); renderBoost(); }
@@ -2579,7 +2723,9 @@ window.addEventListener('hashchange', () => {
   if (['sessions', 'search', 'boost', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
 });
 
-const initialTab = location.hash.slice(1) || new URLSearchParams(location.search).get('tab') || '';
+const initialParams = new URLSearchParams(location.search);
+const initialTab = location.hash.slice(1) || initialParams.get('tab') || '';
+if (initialTab === 'boost' && ['ped', 'fleet', 'reviews', 'hygiene', 'diagnostics'].includes(initialParams.get('sub'))) boostView = initialParams.get('sub');
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   load().then(() => select(sessionId));

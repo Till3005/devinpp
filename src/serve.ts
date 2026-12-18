@@ -45,12 +45,13 @@ import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, up
 import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
 import { auditDevinStorage, cleanSafeArtifacts, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
-import { auditDesktopHealth, cleanBrokenSkillSymlinks } from './diagnostics.ts';
+import { auditDesktopHealth, auditDevinProcessesCached, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
+import { devinppDataDir } from './state-paths.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
-const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? join(repoRoot, '.devinpp');
+const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? (process.env.DEVINPP_DATA_DIR ? join(devinppDataDir(), 'ledger') : join(repoRoot, '.devinpp'));
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
@@ -74,7 +75,7 @@ let turnRunner: TurnRunner | null = null;
 let reviewEngine: ReviewEngine | null = null;
 let worktreeFleet: WorktreeFleet | null = null;
 const sseClients = new Set<ServerResponse>();
-const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
+const uiRegistryFile = join(devinppDataDir(), 'ui-registry.json');
 function readUiRegistry() {
   try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [], sessionActions: [] }; }
 }
@@ -137,7 +138,7 @@ function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages' | 'sessionActions
   return registry;
 }
 
-const cloudActionsFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'cloud-actions.json');
+const cloudActionsFile = join(devinppDataDir(), 'cloud-actions.json');
 type CloudAction = { id: string; kind: 'automation-toggle'; automationId: string; enabled: boolean; status: 'pending' | 'done' | 'failed'; result?: unknown; error?: string; createdAt: string; updatedAt: string };
 function readCloudActions(): CloudAction[] {
   try { return JSON.parse(readFileSync(cloudActionsFile, 'utf8')); } catch { return []; }
@@ -597,6 +598,20 @@ async function state() {
     })
     .filter((entry) => entry.remaining > 0)
     .sort((a, b) => b.remaining - a.remaining)[0] ?? null;
+  let diagnosticsSummary = null;
+  try {
+    const processHealth = auditDevinProcessesCached();
+    const topProcessAlert = processHealth.alerts[0];
+    diagnosticsSummary = {
+      totalRssBytes: processHealth.totalRssBytes,
+      acpRssBytes: processHealth.acpRssBytes,
+      rendererRssBytes: processHealth.rendererRssBytes,
+      processCount: processHealth.processes.length,
+      alertCount: processHealth.alerts.length,
+      topAlert: topProcessAlert ? { severity: topProcessAlert.severity, title: topProcessAlert.code, detail: topProcessAlert.message } : null,
+    };
+  } catch {
+  }
   const ped = {
     shieldMode: pedPolicy.safetyShield,
     doomLoopMode: pedPolicy.doomLoop,
@@ -610,7 +625,7 @@ async function state() {
     cacheWarmthSec: cacheWarm?.remaining ?? 0,
     cacheWarmthSessionId: cacheWarm?.id ?? null,
   };
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)), ped };
+  return { sessions, locals: visibleLocals, diagnosticsSummary, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)), ped };
 }
 
 
@@ -1776,7 +1791,7 @@ export function serve(opts: StartServerOpts = {}) {
       if (url.pathname === '/api/steer' && req.method === 'POST') {
         const patch = await readJsonBody(req);
         const id = validApiSessionId(patch.sessionId);
-        const text = String(patch.text ?? '').trim();
+        const text = String(patch.text ?? patch.prompt ?? '').trim();
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
         if (text.length > 4000) return jsonFor(req, res, { error: 'text too long' }, 400);
@@ -1849,7 +1864,7 @@ export function serve(opts: StartServerOpts = {}) {
         const patch = await readJsonBody(req);
         const sessionId = validApiSessionId(patch.sessionId);
         if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
-        const text = String(patch.text ?? '').trim();
+        const text = String(patch.text ?? patch.prompt ?? '').trim();
         if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
         if (text.length > 8000) return jsonFor(req, res, { error: 'text too long' }, 400);
         const item = addChainStep(join(ledgerDir, 'queue.json'), sessionId, text, {

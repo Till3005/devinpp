@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 import { basename, dirname, join } from 'node:path';
 
 export type LiveHookState =
@@ -34,7 +34,7 @@ const liveStates = new Set<LiveHookState>(['starting', 'working', 'waiting_quest
 const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function liveStatusDir(): string {
-  return process.env.DEVINPP_LIVE_STATUS_DIR ?? join(homedir(), '.config', 'devinpp', 'live-status');
+  return process.env.DEVINPP_LIVE_STATUS_DIR ?? join(devinppDataDir(), 'live-status');
 }
 
 function cleanText(value: unknown, maxChars: number) {
@@ -111,7 +111,7 @@ export function recordHookPayload(payload: Record<string, unknown>, opts: { dir?
   const sessionId = typeof payload.session_id === 'string' ? payload.session_id : null;
   if (!sessionId || !sessionIdPattern.test(sessionId)) return null;
   if (payload.hook_event_name === 'PostCompaction') {
-    const logPath = opts.compactionLogPath ?? join(homedir(), '.config', 'devinpp', 'official-compaction-hooks.jsonl');
+    const logPath = opts.compactionLogPath ?? join(devinppDataDir(), 'official-compaction-hooks.jsonl');
     try {
       mkdirSync(dirname(logPath), { recursive: true });
       writeFileSync(logPath, JSON.stringify(payload) + '\n', { flag: 'a' });

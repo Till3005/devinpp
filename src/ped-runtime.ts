@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 import { dirname, join } from 'node:path';
 import { recordHookPayload, redactHookSecrets, type LiveHookStatus } from './live-hooks.ts';
 import { findMatchingFinishGate, loadPedPolicy, type DoomLoopMode, type FinishGateRule, type PedPolicy, type SafetyShieldMode } from './ped-policy.ts';
@@ -109,11 +110,11 @@ const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const sensitiveWritePattern = /(?:^|\/)(?:\.npmrc|id_rsa|id_ed25519)$|(?:^|\/|\b)credentials\.toml(?:$|\b)|(?:^|\/)\.ssh(?:\/|$)|(?:^|\/)\.aws\/credentials(?:$|\/)|(?:^|\/)\.gnupg(?:\/|$)/i;
 
 export function capsulesDir(): string {
-  return process.env.DEVINPP_CAPSULES_DIR ?? join(homedir(), '.config', 'devinpp', 'capsules');
+  return process.env.DEVINPP_CAPSULES_DIR ?? join(devinppDataDir(), 'capsules');
 }
 
 export function shieldAuditPath(): string {
-  return process.env.DEVINPP_SHIELD_AUDIT_PATH ?? join(homedir(), '.config', 'devinpp', 'shield-audit.jsonl');
+  return process.env.DEVINPP_SHIELD_AUDIT_PATH ?? join(devinppDataDir(), 'shield-audit.jsonl');
 }
 
 function nowIso() {

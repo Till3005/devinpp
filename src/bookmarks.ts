@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 
 export interface Bookmark {
   id: string;
@@ -10,7 +10,7 @@ export interface Bookmark {
   createdAt: string;
 }
 
-const defaultPath = join(homedir(), '.config', 'devinpp', 'bookmarks.json');
+const defaultPath = join(devinppDataDir(), 'bookmarks.json');
 
 export function readBookmarks(path = defaultPath): Bookmark[] {
   try {

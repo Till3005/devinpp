@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 import { join } from 'node:path';
 import { assertPromptCompleted, connectAuthed, releaseSessionOwnership } from './actions.ts';
 import type { AcpClient } from './acp-client.ts';
@@ -40,7 +40,7 @@ const REVIEW_ID_PATTERN = /^rev_[a-f0-9]{12,32}$/;
 const MARKDOWN_LIMIT = 120_000;
 
 export function reviewsDir() {
-  return process.env.DEVINPP_REVIEWS_DIR ?? join(homedir(), '.config', 'devinpp', 'reviews');
+  return process.env.DEVINPP_REVIEWS_DIR ?? join(devinppDataDir(), 'reviews');
 }
 
 function zeroSeverity(): ReviewSeveritySummary {

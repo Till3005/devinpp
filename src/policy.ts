@@ -1,6 +1,5 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { homedir } from 'node:os';
+import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 import { findModelCatalogEntry, readModelCatalog, type ModelCatalogEntry } from './model-catalog.ts';
 
 // Cost-guard policy: the single source of truth for what may burn money.
@@ -23,7 +22,7 @@ export const DEFAULT_POLICY: Policy = {
   requireStandardSpeed: true,
 };
 
-const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
+const configPath = devinppConfigPath();
 
 export function loadPolicy(): Policy {
   if (!existsSync(configPath)) return { ...DEFAULT_POLICY };
@@ -36,7 +35,7 @@ export function loadPolicy(): Policy {
 }
 
 export function savePolicy(policy: Policy) {
-  mkdirSync(join(homedir(), '.config', 'devinpp'), { recursive: true });
+  mkdirSync(devinppDataDir(), { recursive: true });
   const existing = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {};
   writeFileSync(configPath, JSON.stringify({ ...existing, costGuard: policy }, null, 2));
 }

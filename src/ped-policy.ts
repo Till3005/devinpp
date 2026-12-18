@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { devinppConfigPath } from './state-paths.ts';
+import { dirname } from 'node:path';
 
 export type SafetyShieldMode = 'off' | 'warn' | 'protect';
 export type DoomLoopMode = 'off' | 'warn' | 'intervene';
@@ -37,7 +37,7 @@ export const DEFAULT_PED_POLICY: PedPolicy = {
 };
 
 export function pedConfigPath(): string {
-  return process.env.DEVINPP_CONFIG_PATH ?? join(homedir(), '.config', 'devinpp', 'config.json');
+  return process.env.DEVINPP_PED_POLICY_PATH ?? devinppConfigPath();
 }
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {

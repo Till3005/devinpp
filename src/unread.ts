@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devinppDataDir } from './state-paths.ts';
 import { dirname, join } from 'node:path';
 
 export interface UnreadSessionState {
@@ -16,7 +16,7 @@ const UNREAD_LIMIT = 500;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export function unreadStatePath() {
-  return process.env.DEVINPP_UNREAD_PATH ?? join(homedir(), '.config', 'devinpp', 'unread.json');
+  return process.env.DEVINPP_UNREAD_PATH ?? join(devinppDataDir(), 'unread.json');
 }
 
 function validSessionId(sessionId: string) {

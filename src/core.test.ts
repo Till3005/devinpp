@@ -723,6 +723,13 @@ test('web console exposes phase 6 mobile interaction and analytics surfaces with
   const scripts = [...ui.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
   assert.equal(scripts.length > 0, true);
   for (const script of scripts) assert.doesNotThrow(() => new Function(script));
+  const scriptCheckDir = mkdtempSync(join(tmpdir(), 'devinpp-ui-script-check-'));
+  scripts.forEach((script, index) => {
+    const file = join(scriptCheckDir, `inline-${index}.js`);
+    writeFileSync(file, script);
+    const checked = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+    assert.equal(checked.status, 0, `inline script ${index} failed node --check: ${checked.stderr}`);
+  });
   assert.equal((ui.match(/function laneOf\(/g) || []).length, 1);
   assert.equal((ui.match(/function sidebarStatus\(/g) || []).length, 1);
   for (const expected of [
@@ -751,6 +758,20 @@ test('web console exposes phase 6 mobile interaction and analytics surfaces with
     'class="table-scroll"><table class="utable"',
     'pairingOfferHtml(r.activeOffer)',
     '没有匹配结果',
+    'session-filter-strip',
+    'setSessionRepoFilter',
+    'toggleSessionUnreadOnly',
+    'session-chip unread',
+    'setSessionUnreadFlag',
+    'renameSession',
+    'renderSessionPlanPanel',
+    'showSessionPlan',
+    '桌面诊断',
+    '运行凭证泄露扫描',
+    '预演清理坏软链',
+    '执行清理坏软链',
+    'Plan Vault',
+    'showPlanVaultFile',
   ]) assert.ok(ui.includes(expected), `missing ${expected}`);
 });
 
@@ -808,16 +829,36 @@ test('hud payload executes cleanly with interactive waiting and working sessions
       cacheWarmthSec: 145,
       cacheWarmthSessionId: 'sw',
     },
+    diagnosticsSummary: {
+      totalRssBytes: 3 * 1024 * 1024 * 1024,
+      acpRssBytes: 512 * 1024 * 1024,
+      rendererRssBytes: 1024 * 1024 * 1024,
+      processCount: 9,
+      alertCount: 1,
+      topAlert: { severity: 'critical', title: 'ACP memory critical', detail: 'acp process exceeded watchdog budget' },
+    },
     locals: [
-      { id: 'sq', title: 'question', assessment: { status: 'waiting_question', label: '等你回答' }, liveHook: null },
+      { id: 'sq', title: 'question', repoName: 'devinpp', gitBranch: 'main', working_directory: '/tmp/devinpp', unread: true, assessment: { status: 'waiting_question', label: '等你回答' }, liveHook: null },
       { id: 'sp', title: 'permission', assessment: { status: 'waiting_permission', label: '等你授权' }, liveHook: null },
-      { id: 'sw', title: 'working', assessment: { status: 'working', label: '运行中 · exec' }, liveHook: { toolName: 'exec', state: 'working', doomLoop: { active: true, kind: 'repeat', detail: 'same command' } }, tokens: 130000, contextWindow: 262000 },
+      { id: 'sw', title: 'working', repoName: 'devinpp', gitBranch: 'feat/desktop-companion-v2', working_directory: '/tmp/devinpp', assessment: { status: 'working', label: '运行中 · exec' }, liveHook: { toolName: 'exec', state: 'working', doomLoop: { active: true, kind: 'repeat', detail: 'same command' } }, tokens: 130000, contextWindow: 262000 },
     ],
   };
   const localStorageMock = { getItem: () => null, setItem() {} };
   const nodeConstants = { DOCUMENT_POSITION_PRECEDING: 2 };
   const result = new Function('document', 'window', 'localStorage', 'Node', `return (${buildExpression(state)})`)(documentMock, windowMock, localStorageMock, nodeConstants);
   assert.equal(result, 'devinpp-hud-ok');
+  const deepText = (node: any): string => [node.textContent || '', ...(node.children || []).map((child: any) => deepText(child))].join(' ');
+  const hudText = deepText(body);
+  assert.ok(hudText.includes('devinpp@feat/desktop-companion-v2'), 'repo/branch pill renders in the runtime HUD');
+  assert.ok(hudText.includes('⚠ RAM'), 'RAM watchdog alert chip renders in the runtime HUD');
+  assert.ok(hudText.includes('排队下轮'), 'mid-turn queue control renders in the runtime HUD');
+  assert.equal(HUD_PAYLOAD.includes('innerHTML'), false);
+  for (const expected of [
+    'Queue Next Prompt for Active Session (#62)',
+    'Open Desktop Diagnostics (#25 / #34)',
+    '/api/chain/add',
+    '?tab=boost&sub=diagnostics',
+  ]) assert.ok(HUD_PAYLOAD.includes(expected), `missing HUD payload feature ${expected}`);
 });
 
 test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
@@ -5710,6 +5751,14 @@ test('local session controls plans and broken-skills cleanup HTTP routes enforce
     assert.equal(localSession?.repoName, 'repo');
     assert.equal(localSession?.gitBranch, 'api-test');
     assert.equal(localSession?.repoRoot, repo);
+    assert.deepEqual(Object.keys(state.diagnosticsSummary ?? {}).sort(), ['acpRssBytes', 'alertCount', 'processCount', 'rendererRssBytes', 'topAlert', 'totalRssBytes']);
+    assert.equal(Array.isArray(state.diagnosticsSummary?.processes), false);
+    assert.equal(Array.isArray(state.diagnosticsSummary?.alerts), false);
+
+    assert.equal((await postJson('/api/chain/add', { sessionId: 'session-a' })).status, 400);
+    const chainResponse = await postJson('/api/chain/add', { sessionId: 'session-a', prompt: 'continue with the next bounded step' });
+    assert.equal(chainResponse.status, 201, await chainResponse.clone().text());
+    assert.equal((await chainResponse.json() as { item: { text: string } }).item.text, 'continue with the next bounded step');
 
     assert.equal((await postJson('/api/session/rename', { sessionId: 'session-a', title: '   ' })).status, 400);
     assert.equal((await postJson('/api/session/rename', { sessionId: 'session-a', title: 'x'.repeat(161) })).status, 400);

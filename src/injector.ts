@@ -134,6 +134,22 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     };
   }
+  function queueNextPrompt(sessionId, prefill, onDone) {
+    let text = typeof prefill === 'string' ? prefill.trim() : '';
+    if (!text) text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
+    if (!text) return false;
+    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/chain/add', localWriteInit({ sessionId, prompt: text }))
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
+        if (typeof onDone === 'function') onDone(null, body);
+      })
+      .catch((error) => {
+        if (typeof onDone === 'function') onDone(error);
+        else alert('排队下轮失败：' + (error && error.message || error));
+      });
+    return true;
+  }
   function completeCloudAction(port, payload) {
     return fetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', localWriteInit(payload)).catch(() => {});
   }
@@ -506,8 +522,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const ledgersNow = (state && state.sessions) || [];
     const ledgerMap = {};
     for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
-    const canInterruptLocal = (l) => l && ((l.assessment && l.assessment.status === 'possibly_active') || l.lockOwner === 'external' || l.watching);
-    const prime = localsNow.find((l) => canInterruptLocal(l) && l.lockOwner === 'external') || localsNow.find((l) => l.assessment && l.assessment.status === 'possibly_active') || localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.watching) || localsNow[0] || null;
+    const canInterruptLocal = (l) => l && ((l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || l.lockOwner === 'external' || l.watching);
+    const prime = localsNow.find((l) => canInterruptLocal(l) && l.lockOwner === 'external') || localsNow.find((l) => l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
     brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
     const ns = 'http://www.w3.org/2000/svg';
@@ -560,6 +576,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const statusText = a.status === 'waiting_question' ? '等你回答' : a.status === 'waiting_permission' ? '等你授权' : working ? (prime.liveHook && prime.liveHook.toolName ? '运行·' + prime.liveHook.toolName : '运行中') : (a.label || '空闲');
       const dotColor = waiting || a.status === 'needs_rescue' || a.status === 'at_risk' ? '#d9a13c' : working ? '#00ec7e' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
       strip.appendChild(stripChip(statusText + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
+      if (prime.repoName) strip.appendChild(stripChip(String(prime.repoName) + (prime.gitBranch ? '@' + String(prime.gitBranch) : ''), null, prime.working_directory || prime.repoRoot || 'local repository'));
       const primeRescue = rescueInfo(prime.id);
       if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
       if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
@@ -571,6 +588,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(prime.id), localWriteInit())
             .then((r) => { if (!r.ok) throw new Error('watch failed'); })
             .catch((e) => alert('watch 失败：' + (e && e.message || e)));
+        }));
+      }
+      const primeActiveForQueue = working || a.status === 'possibly_active' || prime.watching || prime.lockOwner === 'external';
+      if (primeActiveForQueue) {
+        strip.appendChild(stripAction('排队下轮', 'Desktop 正在占用输入时，把下一条 prompt 排入 FIFO chain；当前回合结束后自动续跑', () => {
+          queueNextPrompt(prime.id);
         }));
       }
       if (canInterruptLocal(prime)) {
@@ -603,6 +626,23 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       empty.textContent = '本地无 session';
       strip.appendChild(empty);
       strip.title = '点击打开 Devin++ 控制台';
+    }
+    const diagnostics = (state && state.diagnosticsSummary) || null;
+    const openDiagnostics = () => window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/?tab=boost&sub=diagnostics', '_blank');
+    if (diagnostics && Number(diagnostics.alertCount) > 0) {
+      const totalGb = (Number(diagnostics.totalRssBytes || 0) / (1024 * 1024 * 1024)).toFixed(1);
+      const critical = diagnostics.topAlert && diagnostics.topAlert.severity === 'critical';
+      const ram = stripChip('⚠ RAM ' + totalGb + 'GB · ' + Number(diagnostics.alertCount), critical ? '#f53b3a' : '#d9a13c', String((diagnostics.topAlert && diagnostics.topAlert.title) || 'process alert') + '\\n' + String((diagnostics.topAlert && diagnostics.topAlert.detail) || ''));
+      ram.style.cursor = 'pointer';
+      ram.onclick = (event) => { event.stopPropagation(); openDiagnostics(); };
+      strip.appendChild(ram);
+    } else if (diagnostics && Number(diagnostics.acpRssBytes || 0) >= 256 * 1024 * 1024) {
+      const mb = Math.round(Number(diagnostics.acpRssBytes || 0) / (1024 * 1024));
+      const title = 'ACP ' + mb + 'MB\\nRenderer ' + Math.round(Number(diagnostics.rendererRssBytes || 0) / (1024 * 1024)) + 'MB\\nTotal ' + (Number(diagnostics.totalRssBytes || 0) / (1024 * 1024 * 1024)).toFixed(2) + 'GB across ' + Number(diagnostics.processCount || 0) + ' processes';
+      const acp = stripChip('ACP ' + mb + 'MB', null, title);
+      acp.style.cursor = 'pointer';
+      acp.onclick = (event) => { event.stopPropagation(); openDiagnostics(); };
+      strip.appendChild(acp);
     }
     const pendingHud = ((state && state.pendingInteractions) || []);
     const waitingQuestionCount = localsNow.filter((l) => l.assessment && l.assessment.status === 'waiting_question').length;
@@ -841,6 +881,18 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           postPaletteCommand('/api/session/handoff', { sessionId: topLocal.id }, 'Fresh Handoff Brief');
         },
       },
+      {
+        title: 'Queue Next Prompt for Active Session (#62)',
+        detail: topLocal ? 'FIFO chain: ' + (topLocal.title || topLocal.id) : 'no local session available',
+        keywords: 'queue next prompt chain active session steer mid-turn ' + (topLocal ? topLocal.id : ''),
+        run: () => {
+          if (!topLocal || !topLocal.id) { commandFeedback('没有可用本地 session，无法排队', '#f53b3a'); return; }
+          const text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
+          if (!text) return;
+          postPaletteCommand('/api/chain/add', { sessionId: topLocal.id, prompt: text }, 'Queue Next Prompt');
+        },
+      },
+      { title: 'Open Desktop Diagnostics (#25 / #34)', detail: 'process RAM watchdog, skills health, logs, credential audit', keywords: 'diagnostics desktop ram acp renderer skills logs secrets', run: () => openPage('?tab=boost&sub=diagnostics') },
     ].filter((action) => matches([action.title, action.detail, action.keywords]));
     list.textContent = '';
     if (actions.length) {
@@ -853,6 +905,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       l.assessment && l.assessment.label || '',
       l.liveHook && l.liveHook.toolName || '',
       l.liveHook && l.liveHook.toolSummary || '',
+      l.repoName || '',
+      l.gitBranch || '',
     ])).slice(0, 8);
     if (sessionRows.length) {
       list.appendChild(paletteSection('ACTIVE / WAITING LOCAL SESSIONS'));
@@ -864,13 +918,14 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         const stateText = assessment.label || assessment.status || 'unknown';
         const hookStateText = liveHook.state ? 'hook ' + liveHook.state : '';
         const toolText = [liveHook.toolName, liveHook.toolSummary].filter(Boolean).join(' · ');
-        const detail = stateText + (hookStateText ? ' · ' + hookStateText : '') + (toolText ? ' · ' + toolText : '') + (ctxPct != null ? ' · ctx ' + ctxPct + '%' : '') + (doom ? ' · doom-loop' : '');
+        const repoText = l.repoName ? String(l.repoName) + (l.gitBranch ? '@' + String(l.gitBranch) : '') : '';
+        const detail = stateText + (repoText ? ' · ' + repoText : '') + (l.unread === true ? ' · 未读' : '') + (hookStateText ? ' · ' + hookStateText : '') + (toolText ? ' · ' + toolText : '') + (ctxPct != null ? ' · ctx ' + ctxPct + '%' : '') + (doom ? ' · doom-loop' : '');
         list.appendChild(paletteRow(l.title || l.id, detail, () => {
           const anchor = document.querySelector('a[href*="' + l.id + '"]');
           if (anchor) anchor.click();
           else window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(l.id), '_blank');
           closeCommandPalette();
-        }, doom ? '#f53b3a' : assessment.status === 'waiting_question' || assessment.status === 'waiting_permission' || assessment.status === 'needs_rescue' ? '#d9a13c' : '#00ec7e'));
+        }, doom ? '#f53b3a' : l.unread === true || assessment.status === 'waiting_question' || assessment.status === 'waiting_permission' || assessment.status === 'needs_rescue' ? '#d9a13c' : '#00ec7e'));
       }
     }
     if (!actions.length && !sessionRows.length) {
@@ -1021,7 +1076,22 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         lmeta.style.cssText = 'flex-shrink:0;font-size:11px;color:rgba(255,255,255,0.45);';
         const rescue = rescueInfo(l.id);
         lmeta.textContent = assessment.label || (l.tokens ? fmtNum(l.tokens) + ' 峰值前文' : '—');
-        lrow.appendChild(ldot); lrow.appendChild(lname); lrow.appendChild(lmeta);
+        lrow.appendChild(ldot); lrow.appendChild(lname);
+        if (l.repoName) {
+          const repo = document.createElement('span');
+          repo.textContent = short(String(l.repoName) + (l.gitBranch ? '@' + String(l.gitBranch) : ''), 18);
+          repo.title = l.working_directory || '';
+          repo.style.cssText = 'flex-shrink:0;font-size:9px;color:rgba(255,255,255,0.48);border:1px solid rgba(255,255,255,0.07);border-radius:999px;padding:1px 5px;background:rgba(255,255,255,0.025);';
+          lrow.appendChild(repo);
+        }
+        if (l.unread === true) {
+          const unread = document.createElement('span');
+          unread.textContent = '未读';
+          unread.title = 'Marked unread / needs follow-up';
+          unread.style.cssText = 'flex-shrink:0;font-size:9px;color:#d9a13c;border:1px solid rgba(217,161,60,0.22);border-radius:999px;padding:1px 5px;background:rgba(217,161,60,0.08);';
+          lrow.appendChild(unread);
+        }
+        lrow.appendChild(lmeta);
         if (rescue) {
           const rbadge = document.createElement('span');
           rbadge.textContent = rescue.label;
@@ -1232,10 +1302,31 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               if (!text) return;
               send.disabled = true;
               fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
-                .then(() => { send.textContent = '已发送'; input.value = ''; })
-                .catch(() => { send.textContent = '失败'; send.disabled = false; });
+                .then(async (response) => {
+                  const body = await response.json().catch(() => ({}));
+                  if (!response.ok) {
+                    const error = String(body.error || ('HTTP ' + response.status));
+                    if (/running|in progress|active turn|current turn|already.*turn|回合|运行中/i.test(error)) throw new Error(error + '；当前回合仍在运行，请点击“排队下轮”');
+                    throw new Error(error);
+                  }
+                  send.textContent = '已发送'; input.value = '';
+                })
+                .catch((error) => { send.textContent = '失败'; send.disabled = false; alert('转向/发送失败：' + (error && error.message || error)); });
             };
-            steer.appendChild(input); steer.appendChild(send);
+            const queueNext = document.createElement('button');
+            queueNext.type = 'button';
+            queueNext.textContent = '排队下轮';
+            queueNext.title = '当前回合正在运行或 Desktop 阻止输入时，把这条 prompt 排入 FIFO chain，结束后自动续跑';
+            queueNext.style.cssText = send.style.cssText;
+            queueNext.onclick = (ev) => {
+              ev.stopPropagation();
+              if (!queueNextPrompt(l.id, input.value, (error) => {
+                queueNext.textContent = error ? '失败' : '已排队';
+                queueNext.disabled = Boolean(error);
+                if (!error) input.value = '';
+              })) return;
+            };
+            steer.appendChild(input); steer.appendChild(send); steer.appendChild(queueNext);
             det.appendChild(steer);
           }
           if (assessment.label === '冷却待救') {

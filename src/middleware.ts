@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { judgeModel, loadPolicy } from './policy.ts';
@@ -58,8 +58,8 @@ export interface MiddlewareInfo {
   tickSkipped?: boolean;
 }
 
-const configPath = join(homedir(), '.config', 'devinpp', 'config.json');
-const middlewareDir = join(homedir(), '.config', 'devinpp', 'middleware');
+const configPath = devinppConfigPath();
+const middlewareDir = join(devinppDataDir(), 'middleware');
 
 function readConfig(path = configPath) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return {}; }
