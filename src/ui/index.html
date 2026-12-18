@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Devin++ — Rescue Plane</title>
-<link rel="icon" href="/design/devinpp-mark-white.png">
+<link rel="icon" type="image/svg+xml" href="/design/devinpp-favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#09090b">
 <link rel="apple-touch-icon" href="/design/devinpp-app-icon.png">
@@ -1235,6 +1235,44 @@
 
   .settings-mobile-bar { display: none; }
   .usage-hero .quota-meta, .usage-quota-meta, .quota-side, .usage-section .metric-card .metric-sub, .usage-wrap [class*="quota"] { min-width: 0; overflow-wrap: anywhere; }
+  .cx-brand .brand-svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .boot-piece.brand-svg { color: #fff; }
+  /* home self-explanatory hero */
+  .home-hero { margin-bottom: 12px; }
+  .chain-steps { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 12px; }
+  .chain-step { flex: 1; min-width: 0; }
+  .chain-lbl { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  .chain-desc { font-size: 11.5px; color: var(--dim); margin-top: 4px; line-height: 1.45; }
+  .chain-arrow { color: var(--dim); opacity: .6; padding-top: 1px; flex-shrink: 0; }
+  .chain-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .chain-dot.ok { background: var(--ok); } .chain-dot.warn { background: var(--warn); }
+  .chain-dot.err { background: var(--err); } .chain-dot.muted { background: var(--dim); }
+  .hero-cta-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .hero-cta-row .cx-primary-btn { flex-shrink: 0; min-width: 210px; }
+  .hero-reassure { flex: 1; min-width: 200px; font-size: 11.5px; color: var(--dim); line-height: 1.5; margin: 0; }
+  .hero-tech { margin-top: 10px; }
+  .hero-tech summary { font-size: 11.5px; color: var(--dim); cursor: pointer; user-select: none; }
+  .hero-tech summary:hover { color: var(--text); }
+  .hero-tech .launch-facts { margin-top: 8px; }
+  .qc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+  .qc-row + .qc-row { border-top: 1px solid var(--border); }
+  .qc-copy { flex: 1; min-width: 0; }
+  .qc-copy b { font-size: 13px; display: block; }
+  .qc-copy span { font-size: 11px; color: var(--dim); display: block; margin-top: 2px; line-height: 1.45; }
+  .qc-seg { flex-shrink: 0; }
+  .qc-seg .mode-btn.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }
+  .ov-warn { color: var(--warn); }
+  .home-capstrip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+  .cap-card { text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 13px; cursor: pointer; color: var(--text); transition: background-color .12s; }
+  .cap-card:hover { background: var(--accent); }
+  .cap-card b { font-size: 13px; display: block; }
+  .cap-card span { font-size: 11px; color: var(--dim); display: block; margin-top: 3px; line-height: 1.45; }
+  @media (max-width: 760px) {
+    .chain-steps { flex-direction: column; gap: 10px; }
+    .chain-arrow { display: none; }
+    .home-capstrip { grid-template-columns: 1fr; }
+    .hero-cta-row .cx-primary-btn { width: 100%; }
+  }
   /* mobile */
   @media (max-width: 900px) {
     body.settings-mode .settings-mobile-bar {
@@ -1292,20 +1330,19 @@
 <div class="shell">
   <aside class="cx-sidebar" id="cx-sidebar">
     <div class="normal-nav">
-      <div class="cx-brand"><img src="/design/devinpp-mark-white.png" alt="">Devin++<span class="ver" id="cx-version">++</span></div>
+      <div class="cx-brand"><svg class="brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-normal" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-normal)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>Devin++<span class="ver" id="cx-version">++</span></div>
       <button class="cx-palette-trigger" onclick="openPalette()"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>搜索或跳转…<kbd>⌘K</kbd></button>
       <div class="nav-group">
         <div class="nav-group-title">工作台</div>
         <button class="nav-row" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>首页</button>
         <button class="nav-row" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话<span class="nav-badge" id="nav-attention-badge" hidden></span></button>
-        <button class="nav-row" data-tab="search" onclick="switchTab('search')"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>搜索</button>
+        <button class="nav-row" data-tab="search" onclick="switchTab('search')"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>历史搜索</button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">能力</div>
-        <button class="nav-row" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>强化引擎</button>
-        <button class="nav-row" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>用量与成本</button>
-        <button class="nav-row" data-tab="plugins" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>扩展与插件</button>
-        <button class="nav-row" data-tab="proofs" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>可信状态</button>
+        <div class="nav-group-title">增强能力</div>
+        <button class="nav-row" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>智能护航</button>
+        <button class="nav-row" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>用量与省钱</button>
+        <button class="nav-row" data-tab="plugins" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>插件与规则</button>
         <div class="tabs"></div>
       </div>
       <div class="cx-sidebar-foot">
@@ -1318,7 +1355,7 @@
       </div>
     </div>
     <div class="settings-nav">
-      <div class="cx-brand"><img src="/design/devinpp-mark-white.png" alt="">设置<span class="ver">Devin++</span></div>
+      <div class="cx-brand"><svg class="brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-settings" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-settings)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>设置<span class="ver">Devin++</span></div>
       <button class="nav-row settings-back" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M10 3 5.5 8 10 13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>返回主界面</button>
       <div class="settings-search"><input placeholder="搜索设置…" oninput="filterSettingsNav(this.value)"></div>
       <div class="nav-group settings-nav-group">
@@ -1326,6 +1363,7 @@
         <button class="nav-row settings-nav-item" data-sub="doctor" data-keywords="doctor check 体检 诊断" onclick="openSettingsSub('doctor')">配置体检</button>
         <button class="nav-row settings-nav-item" data-sub="service" data-keywords="service launchd daemon 服务" onclick="openSettingsSub('service')">本地服务</button>
         <button class="nav-row settings-nav-item" data-sub="onboarding" data-keywords="onboarding setup 引导 上手" onclick="openSettingsSub('onboarding')">上手引导</button>
+        <button class="nav-row settings-nav-item" data-sub="proofs" data-keywords="proofs ledger 证据 可信" onclick="openSettingsSub('proofs')">运行证据</button>
       </div>
       <div class="nav-group settings-nav-group">
         <div class="nav-group-title">核心策略</div>
@@ -1350,7 +1388,7 @@
   </aside>
   <main class="cx-main">
     <div class="cx-mobile-top">
-      <div class="cx-brand"><img src="/design/devinpp-mark-white.png" alt="">Devin++</div>
+      <div class="cx-brand"><svg class="brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-mobile" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-mobile)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>Devin++</div>
       <button class="conn-pill" data-tone="muted" onclick="connPillAction()"><i class="conn-dot"></i><span>…</span></button>
       <button class="btn" style="min-height:28px;height:28px;padding:0 8px" onclick="openPalette()" aria-label="搜索">⌘K</button>
       <button class="btn theme-toggle" style="min-height:28px;height:28px;padding:0 8px" onclick="toggleTheme()" aria-label="主题"></button>
@@ -1364,6 +1402,7 @@
       <button class="settings-mobile-pill" data-sub="takeover" onclick="openSettingsSub('takeover')">自动接管</button>
       <button class="settings-mobile-pill" data-sub="remote" onclick="openSettingsSub('remote')">远程与移动端</button>
       <button class="settings-mobile-pill" data-sub="notify" onclick="openSettingsSub('notify')">通知与 Webhook</button>
+      <button class="settings-mobile-pill" data-sub="proofs" onclick="openSettingsSub('proofs')">运行证据</button>
       <button class="settings-mobile-pill" data-sub="about" onclick="openSettingsSub('about')">官方能力与更新</button>
     </div>
     <div id="conn-banner"></div>
@@ -1373,17 +1412,17 @@
     <nav class="cx-mobile-bar">
       <button class="mobile-bar-item" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>首页</button>
       <button class="mobile-bar-item" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话</button>
-      <button class="mobile-bar-item" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>强化</button>
-      <button class="mobile-bar-item" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>成本</button>
+      <button class="mobile-bar-item" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>护航</button>
+      <button class="mobile-bar-item" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>省钱</button>
       <button class="mobile-bar-item" data-tab="settings" onclick="switchTab('settings')"><svg viewBox="0 0 16 16"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>设置</button>
     </nav>
   </main>
 </div>
 <div class="boot-loader" id="boot-loader" aria-label="Devin++ 加载中">
         <div class="boot-logo-stage" aria-hidden="true">
-          <img class="boot-piece one" src="/design/devinpp-mark-white.png" alt="">
-          <img class="boot-piece two" src="/design/devinpp-mark-white.png" alt="">
-          <img class="boot-piece three" src="/design/devinpp-mark-white.png" alt="">
+          <svg class="boot-piece one brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-boot-one" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-boot-one)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>
+          <svg class="boot-piece two brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-boot-two" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-boot-two)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>
+          <svg class="boot-piece three brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-boot-three" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-boot-three)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>
         </div>
         <span class="boot-word">Devin++</span>
       </div>
@@ -1575,56 +1614,127 @@ function renderHome() {
   const daemon = rt?.daemon || null;
   const at = state?.autoTakeover || latestHealth?.autoTakeover || null;
   const cta = desktopCtaFor(devinApp);
-  const appBadge = devinApp ? { running_attached: ['已挂载 HUD', 'ok'], running_unattached: ['运行中 · 未挂载', 'warn'], stopped: ['未运行', 'muted'], not_installed: ['未安装', 'err'] }[devinApp.status] : ['检查中…', 'muted'];
   const items = boardItems();
   const attention = items.filter((item) => laneOf(item) === 'attention').length + (state?.pendingInteractions || []).length;
   const running = items.filter((item) => laneOf(item) === 'active').length;
-  const activeTurns = (state?.activeTurns || []).length;
+  const activeTurns = Number(rt?.activeTurnsCount ?? (state?.activeTurns || []).length);
+  const runningTotal = Math.max(running, activeTurns);
   const weekly = state?.officialCloud?.quota?.weekly_percentage;
   const policyMode = state?.policy?.mode || 'off';
   const attentionItems = items.filter((item) => ['attention', 'rescue'].includes(laneOf(item))).slice(0, 4);
   const runningItems = items.filter((item) => laneOf(item) === 'active').slice(0, 4);
   const statusLabel = (item) => sidebarStatus(item)[1];
+
+  // --- 3-step truth chain ---
+  const daemonOk = Boolean(latestHealth?.ok ?? daemon);
+  const stepDaemon = daemonOk
+    ? { tone: 'ok', label: '正常运行', desc: '开机自启 · 后台守护中' }
+    : { tone: 'err', label: '未运行', desc: '点击下方重启后台服务' };
+  const stepDesktop = !devinApp
+    ? { tone: 'muted', label: '检查中…', desc: '' }
+    : devinApp.status === 'running_attached'
+      ? { tone: 'ok', label: '已挂载增强', desc: '桌面端已注入全部增强' }
+      : devinApp.status === 'running_unattached'
+        ? { tone: 'warn', label: '运行中 · 尚未注入增强', desc: '重启一次桌面端即可激活' }
+        : devinApp.status === 'stopped'
+          ? { tone: 'muted', label: '未启动', desc: '点击下方按钮启动' }
+          : { tone: 'err', label: '未安装', desc: '未检测到 Devin 桌面端' };
+  const hudAttached = rt?.debugger?.status === 'attached';
+  const stepHud = hudAttached
+    ? { tone: 'ok', label: '实时注入中', desc: '悬浮条正在桌面端内运行' }
+    : devinApp?.status === 'running_unattached'
+      ? { tone: 'warn', label: '等待桌面端重启挂载', desc: '挂载后自动开始注入' }
+      : devinApp?.status === 'running_attached'
+        ? { tone: 'warn', label: '等待注入', desc: '即将自动连接' }
+        : { tone: 'muted', label: '待机', desc: '桌面端启动后自动激活' };
+  const stepDot = (tone) => `<i class="chain-dot ${tone}"></i>`;
+  const activeTurnCount = devinApp?.activeTurnsCount || 0;
+  const ctaReassure = {
+    activate: '只是把 Devin 窗口带到最前面，不影响任何进行中的任务。',
+    mount: activeTurnCount > 0
+      ? `注意：Devin 正在处理 ${activeTurnCount} 个活跃回合，重启会打断它们。`
+      : '平滑退出 Devin 并用调试模式重启，几秒后增强自动生效；你的会话记录不受影响。',
+    launch: '用调试模式启动 Devin 桌面端，增强悬浮条会自动注入。',
+    none: '',
+  }[cta.action] || '';
+  const ctaLabel = { activate: '切到 Devin 桌面端', mount: '重启 Devin 并激活增强', launch: '启动 Devin（带增强）', none: '等待状态检查…' }[cta.action] || cta.label;
+
+  const modeMeta3 = {
+    off: ['仅提醒', '费用保护未启用干预：只在接近配额时提醒你'],
+    warn: ['仅提醒', '超出配额或使用付费模型时提醒你，不自动拦截'],
+    enforce: ['严格免费', '自动把 devinpp 驱动的任务切到免费模型列表'],
+  };
+  const segMode = policyMode === 'enforce' ? (state?.policy?.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
+  const segDesc = {
+    observe: '仅提醒：超额时通知你，不自动干预模型选择',
+    gentle: '温和省钱：自动把任务纠正回免费模型列表',
+    strict: '严格免费：纠正模型并强制 standard speed，防止 token 放大',
+  }[segMode];
+
   $('#content').innerHTML = `<div class="home-wrap">
+    <section class="launch-card home-hero">
+      <div class="chain-steps">
+        <div class="chain-step"><div class="chain-lbl">${stepDot(stepDaemon.tone)}<b>① 后台服务</b></div><div class="chain-desc">${stepDaemon.label}${stepDaemon.desc ? ' · ' + stepDaemon.desc : ''}</div></div>
+        <div class="chain-arrow">→</div>
+        <div class="chain-step"><div class="chain-lbl">${stepDot(stepDesktop.tone)}<b>② Devin 桌面端</b></div><div class="chain-desc">${stepDesktop.label}${stepDesktop.desc ? ' · ' + stepDesktop.desc : ''}</div></div>
+        <div class="chain-arrow">→</div>
+        <div class="chain-step"><div class="chain-lbl">${stepDot(stepHud.tone)}<b>③ 桌面悬浮条</b></div><div class="chain-desc">${stepHud.label}${stepHud.desc ? ' · ' + stepHud.desc : ''}</div></div>
+      </div>
+      <div class="hero-cta-row">
+        <button class="cx-primary-btn" ${cta.disabled || cta.action === 'none' ? 'disabled' : ''} onclick="${cta.action === 'activate' ? 'desktopActivate()' : cta.action === 'mount' || cta.action === 'launch' ? 'desktopLaunchFlow(false)' : ''}">${ctaLabel}</button>
+        <p class="hero-reassure">${esc(ctaReassure)}</p>
+      </div>
+      <details class="hero-tech"><summary>查看技术参数</summary>
+        <div class="launch-facts">
+          <span>${devinApp?.pid ? `Devin PID ${devinApp.pid}` : '未检测到 Devin 主进程'}</span>
+          <span>CDP :${devinApp?.cdpPort ?? 9222} ${devinApp?.cdpReachable ? '可达' : '不可达'}</span>
+          <span>Daemon PID ${daemon?.pid ?? latestHealth?.pid ?? '–'} · :${daemon?.port ?? latestHealth?.port ?? 3426}</span>
+          <span>LaunchAgent ${daemon ? (daemon.launchdRunning ? '运行中' : daemon.launchdInstalled ? '已安装' : '未安装') : '未知'}</span>
+          <span>事件循环滞后 ${daemon?.eventLoopLagMs ?? latestHealth?.eventLoopLagMs ?? '–'} ms</span>
+          <span>${esc(rt?.debugger?.message || 'HUD 状态未知')}</span>
+        </div>
+      </details>
+    </section>
     <div class="home-grid">
       <section class="launch-card">
-        <header class="launch-card-head"><div><h2>Devin Desktop 启动台</h2><p>桌面端挂载状态与一键增强</p></div><span class="status-badge ${appBadge[1]}">${appBadge[0]}</span></header>
-        <div class="launch-facts">
-          <span>${devinApp?.pid ? `PID ${devinApp.pid}` : '未检测到主进程'}</span>
-          <span>CDP :${devinApp?.cdpPort ?? 9222} ${devinApp?.cdpReachable ? '可达' : '不可达'}</span>
-          ${devinApp?.activeTurnsCount ? `<span>${devinApp.activeTurnsCount} 个活跃回合</span>` : ''}
+        <header class="launch-card-head"><div><h2>快捷控制</h2><p>最常用的三个开关，不用进设置</p></div></header>
+        <div class="qc-row">
+          <div class="qc-copy"><b>自动接管 Devin 桌面端</b><span>开启后，以后直接从 Dock 打开 Devin 也会自动注入增强</span></div>
+          <button class="switch ${at?.enabled ? 'on' : ''}" role="switch" aria-checked="${at?.enabled ? 'true' : 'false'}" aria-label="自动接管 Devin Desktop" onclick="toggleAutoTakeover(${at?.enabled ? 'false' : 'true'})"><i></i></button>
         </div>
-        <button class="cx-primary-btn" ${cta.disabled ? 'disabled' : ''} onclick="${cta.action === 'activate' ? 'desktopActivate()' : cta.action === 'mount' ? "desktopLaunchFlow(false)" : cta.action === 'launch' ? "desktopLaunchFlow(false)" : ''}">${cta.label}</button>
-        <div class="launch-foot">
-          <div class="launch-takeover"><span>自动接管 Devin Desktop</span><button class="switch ${at?.enabled ? 'on' : ''}" role="switch" aria-checked="${at?.enabled ? 'true' : 'false'}" aria-label="自动接管 Devin Desktop" onclick="toggleAutoTakeover(${at?.enabled ? 'false' : 'true'})"><i></i></button></div>
-          <p class="launch-note">${esc(at?.detail || '开启后，检测到 Desktop 未挂载时会自动平滑重启并挂载。')}</p>
+        <div class="qc-row">
+          <div class="qc-copy"><b>费用保护模式</b><span id="qc-policy-desc">${esc(segDesc)}</span></div>
+          <div class="choice-group qc-seg">${[['observe', '仅提醒'], ['gentle', '温和省钱'], ['strict', '严格免费']].map(([m, label]) => `<button class="mode-btn ${segMode === m ? 'on' : ''}" onclick="setHomePolicy('${m}')">${label}</button>`).join('')}</div>
+        </div>
+        <div class="qc-row">
+          <div class="qc-copy"><b>顶部菜单栏图标</b><span>随时点击屏幕右上角 Devin++ 图标，在弹出面板里掌控全局</span></div>
+          <span class="status-badge ok">已安装</span>
         </div>
       </section>
       <section class="launch-card">
-        <header class="launch-card-head"><div><h2>Devin++ Daemon 与控制面</h2><p>本地守护进程与救援引擎</p></div><span class="status-badge ${connMeta().tone}">${esc(connMeta().label)}</span></header>
-        <div class="launch-facts">
-          <span>PID ${daemon?.pid ?? latestHealth?.pid ?? '–'}</span>
-          <span>:${daemon?.port ?? latestHealth?.port ?? 3426}</span>
-          <span>LaunchAgent ${daemon ? (daemon.launchdRunning ? '运行中' : daemon.launchdInstalled ? '已安装' : '未安装') : '未知'}</span>
-          <span>滞后 ${daemon?.eventLoopLagMs ?? latestHealth?.eventLoopLagMs ?? '–'} ms</span>
-          <span>${esc(rt?.debugger?.message || '未知')}</span>
-        </div>
-        <div class="launch-actions">
+        <header class="launch-card-head"><div><h2>后台服务控制台</h2><p>本地守护进程与救援引擎</p></div><span class="status-badge ${connMeta().tone}">${esc(connMeta().label)}</span></header>
+        <div class="launch-actions" style="margin-top:10px">
           <button class="btn" onclick="switchTab('settings','doctor')">配置体检</button>
-          <button class="btn" onclick="restartDaemonAction()">重启 Daemon</button>
+          <button class="btn" onclick="restartDaemonAction()">重启后台服务</button>
           <button class="btn" onclick="openCreateModal()">新建会话</button>
         </div>
+        <p class="launch-note" style="margin-top:10px">后台服务负责监控全部会话、防止死循环、自动恢复被限流的任务，即使关闭这个页面也会持续运行。</p>
       </section>
     </div>
     <div class="overview-strip">
-      <button class="ov-cell" onclick="switchTab('sessions')"><b>${attention}</b><span>需处理</span></button>
-      <button class="ov-cell" onclick="switchTab('sessions')"><b>${running}${activeTurns ? '+' + activeTurns : ''}</b><span>运行中</span></button>
-      <button class="ov-cell" onclick="switchTab('usage')"><b>${weekly != null ? Math.round(weekly) + '%' : policyMode}</b><span>本周配额 / 策略</span></button>
-      <button class="ov-cell" onclick="switchTab('settings','doctor')" id="ov-doctor"><b>–</b><span>配置体检</span></button>
+      <button class="ov-cell" onclick="switchTab('sessions')"><b class="${attention ? 'ov-warn' : ''}">${attention}</b><span>等你处理</span></button>
+      <button class="ov-cell" onclick="switchTab('sessions')"><b>${runningTotal}</b><span>正在运行</span></button>
+      <button class="ov-cell" onclick="switchTab('usage')" id="ov-quota"><b>${weekly != null ? Math.round(weekly) + '%' : '—'}</b><span>本周额度 · 费用保护：${esc(modeMeta3[policyMode]?.[0] || '仅提醒')}</span></button>
+      <button class="ov-cell" onclick="switchTab('settings','doctor')" id="ov-doctor"><b>–</b><span>系统体检</span></button>
     </div>
     <section class="home-attention">
       <h3>${attentionItems.length || runningItems.length ? '待处理与进行中' : '一切安静'}</h3>
       ${attentionItems.length || runningItems.length ? `<div class="home-jump-list">${[...attentionItems, ...runningItems].slice(0, 6).map((item) => `<button class="home-jump" onclick="select(${esc(JSON.stringify(item.id))})"><i class="dot ${laneOf(item) === 'active' ? 'run' : 'cool'}"></i><span class="home-jump-title">${esc(item.title || item.id)}</span><span class="home-jump-status">${esc(statusLabel(item))}</span></button>`).join('')}</div>` : `<div class="home-quiet"><p>当前没有需要处理的会话。Devin++ 会持续在后台观察。</p><div class="launch-actions"><button class="btn" onclick="switchTab('sessions')">查看会话</button><button class="btn" onclick="openCreateModal()">新建会话</button><button class="btn" onclick="switchTab('settings','onboarding')">上手引导</button></div></div>`}
+    </section>
+    <section class="home-capstrip">
+      <button class="cap-card" onclick="switchTab('boost')"><b>智能护航</b><span>防死循环与自动压缩，卡住自动救</span></button>
+      <button class="cap-card" onclick="switchTab('sessions')"><b>会话中心</b><span>按项目管全部会话，随时接管续跑</span></button>
+      <button class="cap-card" onclick="switchTab('usage')"><b>用量与省钱</b><span>模型归因、缓存命中与周额度</span></button>
     </section>
   </div>`;
   fetch('/api/doctor').then((r) => r.ok ? r.json() : null).then((d) => {
@@ -1632,11 +1742,50 @@ function renderHome() {
     if (!cell || !d) return;
     const counts = { pass: 0, warn: 0, fail: 0 };
     for (const check of d.checks || []) counts[check.status] = (counts[check.status] || 0) + 1;
-    cell.innerHTML = `<span style="color:var(--ok)">${counts.pass}✓</span>${counts.warn ? `<span style="color:var(--warn)">${counts.warn}!</span>` : ''}${counts.fail ? `<span style="color:var(--err)">${counts.fail}✗</span>` : ''}`;
+    const bad = counts.warn + counts.fail;
+    cell.innerHTML = bad === 0
+      ? `<span style="color:var(--ok)">全部健康</span>`
+      : `<span style="color:var(--ok)">${counts.pass}✓</span>${counts.warn ? `<span style="color:var(--warn)">${counts.warn}!</span>` : ''}${counts.fail ? `<span style="color:var(--err)">${counts.fail}✗</span>` : ''}`;
     cell.style.display = 'inline-flex';
     cell.style.gap = '8px';
+    cell.style.fontSize = bad === 0 ? '14px' : '';
+    const sub = $('#ov-doctor > span');
+    if (sub && bad > 0) sub.textContent = `系统体检 · ${bad} 项需修复`;
+  }).catch(() => {});
+  fetchCloudCached().then((cloud) => {
+    const pct = cloud?.quota?.weekly_percentage;
+    const cell = $('#ov-quota b');
+    if (!cell || typeof pct !== 'number' || !document.body.contains(cell)) return;
+    cell.textContent = Math.round(pct) + '%';
   }).catch(() => {});
 }
+let cloudCache = { at: 0, data: null, inflight: null };
+function fetchCloudCached() {
+  if (cloudCache.data && Date.now() - cloudCache.at < 30000) return Promise.resolve(cloudCache.data);
+  if (cloudCache.inflight) return cloudCache.inflight;
+  cloudCache.inflight = fetch('/api/cloud').then((r) => r.ok ? r.json() : null).then((d) => {
+    if (d) { cloudCache.data = d; cloudCache.at = Date.now(); }
+    cloudCache.inflight = null;
+    return d;
+  }).catch(() => { cloudCache.inflight = null; return null; });
+  return cloudCache.inflight;
+}
+window.setHomePolicy = async (mode) => {
+  const patch = mode === 'observe'
+    ? { mode: 'warn', masterSwitch: true, requireStandardSpeed: false }
+    : mode === 'gentle'
+      ? { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }
+      : { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true };
+  try {
+    const r = await fetch('/api/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+    showToast('费用保护模式已更新');
+    await load(true);
+    if (currentTab === 'home') renderHome();
+  } catch (e) {
+    alert('保存失败：' + (e.message || e));
+  }
+};
 
 /* ---- settings mode ---- */
 function settingsNavHtml() {
@@ -1649,6 +1798,7 @@ function renderSettingsMode() {
   if (sub === 'service') return renderServicePage();
   if (sub === 'onboarding') return renderOnboardingPage();
   if (sub === 'takeover') return renderTakeoverPage();
+  if (sub === 'proofs') return renderProofs();
   renderSettings();
 }
 window.openSettingsSub = (sub) => {
@@ -1667,6 +1817,21 @@ window.filterSettingsNav = (query) => {
   });
 };
 
+function doctorImpact(check) {
+  if (check.status === 'pass') return '';
+  const impacts = {
+    node: '影响：后台服务可能无法启动。修复会安装或指向 Node 24。',
+    daemon: '影响：开机自启与后台守护不可用。修复会安装并启动 LaunchAgent。',
+    desktop: '影响：悬浮条增强、自动接管与桌面诊断不可用。修复会平滑重启 Devin 并注入增强。',
+    hud: '影响：桌面悬浮条不会显示实时状态。挂载桌面端后自动恢复。',
+    devin_cli: '影响：模型目录、会话数据库不可用，大部分功能降级。',
+    hooks: '影响：实时钩子与上下文保护不生效。修复会安装官方插件钩子。',
+    processes: '影响：Devin 进程占用过高，可能拖慢系统。',
+    skills: '影响：坏软链会让技能加载失败。修复会真实删除失效软链（先预演）。',
+  };
+  const text = impacts[check.id];
+  return text ? `<div class="card-row-impact">${esc(text)}</div>` : '';
+}
 async function renderDoctorPage() {
   $('#content').innerHTML = '<div class="settings-page"><div class="skeleton-wrap"><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>';
   const d = await fetch('/api/doctor').then((r) => r.ok ? r.json() : null).catch(() => null);
@@ -1678,7 +1843,7 @@ async function renderDoctorPage() {
     <div class="doctor-actions"><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div>
     <div class="card-rows">
       ${(d.checks || []).map((check) => `<div class="card-row" data-check="${esc(check.id)}">
-        <div class="card-row-main"><div class="card-row-title"><span class="status-badge ${statusMeta[check.status]?.[1] || 'muted'}">${statusMeta[check.status]?.[0] || check.status}</span><b>${esc(check.title)}</b></div><div class="card-row-sub">${esc(check.detail)}</div></div>
+        <div class="card-row-main"><div class="card-row-title"><span class="status-badge ${statusMeta[check.status]?.[1] || 'muted'}">${statusMeta[check.status]?.[0] || check.status}</span><b>${esc(check.title)}</b></div><div class="card-row-sub">${esc(check.detail)}${doctorImpact(check)}</div></div>
         <div class="card-row-control">${check.fixAction ? `<button class="btn ${check.fixAction.destructive ? 'danger' : 'primary'}" onclick="runDoctorFix('${esc(check.fixAction.id)}', ${check.fixAction.destructive ? 'true' : 'false'}, this)">${esc(check.fixAction.label)}</button>` : ''}</div>
       </div>`).join('')}
     </div>
@@ -1778,7 +1943,7 @@ function paletteActions() {
     { kind: 'view', label: '强化引擎', keywords: 'boost diagnostics fleet review', run: () => switchTab('boost') },
     { kind: 'view', label: '用量与成本', keywords: 'usage cost analytics', run: () => switchTab('usage') },
     { kind: 'view', label: '扩展与插件', keywords: 'plugins middleware', run: () => switchTab('plugins') },
-    { kind: 'view', label: '可信状态', keywords: 'proofs ledger', run: () => switchTab('proofs') },
+    { kind: 'view', label: '运行证据', keywords: 'proofs ledger 可信状态', run: () => switchTab('proofs') },
     ...SETTINGS_SUBS.map((sub) => ({ kind: 'view', label: `设置 · ${({ doctor: '配置体检', service: '本地服务', onboarding: '上手引导', policy: '成本与限速', features: '增强开关', takeover: '自动接管', remote: '远程与移动端', notify: '通知与 Webhook', about: '官方能力与更新' })[sub]}`, keywords: `settings ${sub}`, run: () => switchTab('settings', sub) })),
     { kind: 'action', label: '启动 / 挂载 Devin Desktop', keywords: 'launch mount desktop', run: () => desktopLaunchFlow(false) },
     { kind: 'action', label: `${(state?.autoTakeover?.enabled) ? '关闭' : '开启'}自动接管`, keywords: 'auto takeover toggle', run: () => toggleAutoTakeover(!(state?.autoTakeover?.enabled)) },
@@ -2615,24 +2780,24 @@ function renderBoard() {
     <div class="board-wrap">
       <header class="board-hero">
         <div class="board-title-block">
-          <h1>本地成本/救援控制面</h1>
-          <p>${items.length} / ${allItems.length} 个本地 session · 状态来自 sessions.db + devinpp ledger</p>
+          <h1>会话中心</h1>
+          <p>按项目或状态查看全部 Devin 会话，支持随时接管、排队续跑与重命名 · ${items.length} / ${allItems.length} 个会话</p>
         </div>
         <div class="board-toolbar">
           <div class="choice-group board-group-toggle"><button class="mode-btn ${boardGroupMode === 'status' ? 'on' : ''}" onclick="setBoardGroupMode('status')">按状态</button><button class="mode-btn ${boardGroupMode === 'project' ? 'on' : ''}" onclick="setBoardGroupMode('project')">按项目</button></div>
           <button class="btn primary" onclick="openCreateModal()">+ 新建会话</button>
           <label class="board-search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><input id="board-search" type="search" aria-label="搜索 session" placeholder="搜索 session、模型或状态" value="${esc(sessionQuery)}" oninput="setSessionQuery(this.value)"></label>
-          <button class="btn" onclick="runProbe()" title="发送一次最小免费模型 prompt，验证限流是否解除">探测限流</button>
+          <button class="btn" onclick="runProbe()" title="发送一次最小免费模型 prompt，验证限流是否解除">检测限流状态</button>
         </div>
       </header>
       ${filterStrip}
       <div class="board-kpis">
-        ${kpi('等你处理', laneCount('attention') + (state.pendingInteractions || []).length, '问题/权限待处理', laneCount('attention') ? 'warn' : '')}
-        ${kpi('要救', laneCount('rescue'), '需要立即处理', laneCount('rescue') ? 'danger' : '')}
-        ${kpi('运行中', laneCount('active'), 'working + possibly_active')}
-        ${kpi('风险', laneCount('risk'), 'cache/成本/上下文风险', laneCount('risk') ? 'warn' : '')}
-        ${kpi('观察中', watchingCount, 'devin++ watcher 已接管')}
-        ${kpi('平均 TPS', avgTps ? fmt(avgTps) : '–', '完成回合吞吐')}
+        ${kpi('等你回复', laneCount('attention') + (state.pendingInteractions || []).length, '等待回答或授权', laneCount('attention') ? 'warn' : '')}
+        ${kpi('卡住待救', laneCount('rescue'), '限流或中断可续跑', laneCount('rescue') ? 'danger' : '')}
+        ${kpi('正在运行', laneCount('active'), '活跃对话回合')}
+        ${kpi('成本预警', laneCount('risk'), '缓存下降或上下文偏高', laneCount('risk') ? 'warn' : '')}
+        ${kpi('已托管', watchingCount, '后台自动观察中')}
+        ${kpi('生成速度', avgTps ? fmt(avgTps) : '–', '平均每秒 token')}
       </div>
       ${renderPendingInteractions((state.pendingInteractions || []))}
       <div class="probe-strip ${probeClass}">
@@ -3468,8 +3633,8 @@ function boostModelOptions(multi = false) {
   return rows.map((m) => `<option value="${esc(m.uid)}">${esc(m.label || m.uid)} · ${m.free ? 'Free' : 'Paid'}</option>`).join('');
 }
 function boostShell(sectionHtml) {
-  const views = [['ped', 'PED 护航'], ['fleet', 'Fleet / Arena'], ['reviews', '独立 Review'], ['hygiene', '存储与记忆'], ['diagnostics', '桌面诊断']];
-  return `<div class="boost-wrap"><div class="boost-head"><div><h2>强化</h2><p>PED 护航、隔离 worktree 舰队、独立 review/codemap、存储体检与 Devin memory vault。破坏性写操作仍只在本地通道开放。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${sectionHtml}</div>`;
+  const views = [['ped', '防死循环与护航'], ['fleet', '多分支并行车队'], ['reviews', '独立代码审阅'], ['hygiene', '计划与记忆库'], ['diagnostics', '进程与环境诊断']];
+  return `<div class="boost-wrap"><div class="boost-head"><div><h2>智能护航</h2><p>自动防死循环、到期救援、多分支并行实验与独立审阅，让长时间任务不跑偏、不烧钱。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${sectionHtml}</div>`;
 }
 window.setBoostView = (view) => { boostView = view; renderBoost(); };
 async function renderBoost() {

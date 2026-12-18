@@ -5,8 +5,13 @@ APP_DIR="${DEVINPP_MENUBAR_APP:-/Applications/Devin++ Menu.app}"
 APP_NAME="Devin++ Menu"
 BINARY="$APP_DIR/Contents/MacOS/$APP_NAME"
 VERSION=$(sed -n 's/.*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/package.json" | head -1)
+osascript -e 'tell application id "ai.devinpp.menubar" to quit' >/dev/null 2>&1 || true
+for _pid in $(pgrep -f "/Contents/MacOS/Devin\+\+ Menu$" 2>/dev/null || true); do
+  kill "$_pid" 2>/dev/null || true
+done
+sleep 0.3
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-swiftc -O "$ROOT/scripts/devinpp-menubar.swift" -o "$BINARY"
+swiftc -O -framework AppKit -framework WebKit "$ROOT/scripts/devinpp-menubar.swift" -o "$BINARY"
 if [ -f "$ROOT/design/Devinpp.icns" ]; then
   cp "$ROOT/design/Devinpp.icns" "$APP_DIR/Contents/Resources/Devinpp.icns"
 elif [ -f "$ROOT/design/devinpp-app-icon.icns" ]; then

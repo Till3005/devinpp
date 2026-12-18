@@ -6232,6 +6232,7 @@ test('doctor and desktop routes enforce remote fail-closed scope', () => {
   assert.equal(requiredRemoteScope('POST', '/api/desktop/launch'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/desktop/activate'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/desktop/auto-takeover'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/tray'), 'deny');
   assert.equal(requiredRemoteScope('GET', '/api/health'), 'read');
 });
 
@@ -6314,6 +6315,16 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
 
     const unknownFix = await postJson('/api/doctor/fix', { action: 'nonsense' });
     assert.equal(unknownFix.status, 400);
+
+    const trayRes = await local('/tray');
+    assert.equal(trayRes.status, 200);
+    assert.match(await trayRes.text(), /__devinppTrayRefresh/);
+    const logoRes = await local('/design/devinpp-logo.svg');
+    assert.equal(logoRes.status, 200);
+    assert.equal(logoRes.headers.get('content-type'), 'image/svg+xml');
+    const faviconRes = await local('/design/devinpp-favicon.svg');
+    assert.equal(faviconRes.status, 200);
+    assert.match(await faviconRes.text(), /rx="28" fill="#171717"/);
   } finally {
     child.kill();
     rmSync(dir, { recursive: true, force: true });

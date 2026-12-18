@@ -60,6 +60,7 @@ const packageVersion = (() => {
 })();
 const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? (process.env.DEVINPP_DATA_DIR ? join(devinppDataDir(), 'ledger') : join(repoRoot, '.devinpp'));
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
+const trayHtml = readFileSync(join(srcDir, 'ui', 'tray.html'), 'utf8');
 
 const watchers = new Map<string, ChildProcess>();
 const dispatches = new Map<string, ChildProcess>();
@@ -1421,6 +1422,15 @@ export function serve(opts: StartServerOpts = {}) {
       if (url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(uiHtml);
+      }
+      if (url.pathname === '/tray') {
+        if (remoteDevice) return jsonFor(req, res, { error: 'forbidden' }, 403);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+        return res.end(trayHtml);
+      }
+      if (url.pathname === '/design/devinpp-logo.svg' || url.pathname === '/design/devinpp-favicon.svg') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-cache' });
+        return res.end(readFileSync(join(repoRoot, 'design', url.pathname.endsWith('favicon.svg') ? 'devinpp-favicon.svg' : 'devinpp-logo.svg')));
       }
       if (url.pathname === '/design/devinpp-mark-white.png' || url.pathname === '/design/devinpp-app-icon.png') {
         res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' });

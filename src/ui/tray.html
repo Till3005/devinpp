@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Devin++</title>
+<link rel="icon" type="image/svg+xml" href="/design/devinpp-favicon.svg">
+<style>
+  :root {
+    --bg: hsl(240 2% 8.4%); --card: hsl(240 3% 11.2%); --raised: hsl(240 3% 12.5%);
+    --border: hsl(240 3% 15.5%); --border-strong: hsl(240 3% 22%);
+    --fg: hsl(0 0% 90%); --muted: hsl(240 2% 54%);
+    --primary: hsl(0 0% 94%); --primary-fg: hsl(240 3% 9%); --accent: hsl(220 3% 17%);
+    --switch-on: hsl(144 44% 44%); --ok: hsl(144 44% 50%); --warn: hsl(38 80% 58%); --err: hsl(0 72% 64%);
+  }
+  html.light, html.light body {
+    --bg: hsl(0 0% 100%); --card: hsl(0 0% 97.3%); --raised: hsl(0 0% 100%);
+    --border: hsl(0 0% 90%); --border-strong: hsl(0 0% 82%);
+    --fg: hsl(0 0% 10%); --muted: hsl(0 0% 42%);
+    --primary: hsl(0 0% 9%); --primary-fg: hsl(0 0% 100%); --accent: hsl(0 0% 92.5%);
+    --switch-on: hsl(144 50% 40%); --ok: hsl(144 50% 36%); --warn: hsl(32 86% 44%); --err: hsl(0 66% 50%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 12px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased; overflow-x: hidden; user-select: none;
+  }
+  .topbar {
+    display: flex; align-items: center; gap: 7px; padding: 10px 12px 8px;
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: 5;
+  }
+  .topbar svg.brand { width: 17px; height: 17px; flex-shrink: 0; }
+  .topbar b { font-size: 13px; font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-left: 2px; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); } .dot.muted { background: var(--muted); }
+  .topbar .spacer { flex: 1; }
+  .icon-btn {
+    width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border); background: var(--card);
+    color: var(--fg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--accent); }
+  .tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+  .tab {
+    flex: 1; height: 26px; border-radius: 999px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); font-size: 12px; cursor: pointer; text-align: center;
+  }
+  .tab.on { background: var(--accent); color: var(--fg); border-color: var(--border); }
+  main { padding: 10px 12px 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; margin-bottom: 9px;
+  }
+  .card h3 { font-size: 12px; font-weight: 600; margin-bottom: 7px; }
+  .card h3 .sub { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 5px; }
+  /* 3-step chain */
+  .chain { display: flex; align-items: flex-start; gap: 0; }
+  .chain .step { flex: 1; min-width: 0; }
+  .chain .step .lbl { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .chain .step .desc { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .chain .arrow { color: var(--muted); padding: 0 5px; font-size: 11px; flex-shrink: 0; opacity: .7; }
+  /* CTA */
+  .cta {
+    width: 100%; height: 32px; border-radius: 8px; border: none; cursor: pointer;
+    background: var(--primary); color: var(--primary-fg); font-size: 12.5px; font-weight: 600; margin-top: 10px;
+  }
+  .cta:hover { opacity: .88; }
+  .cta-note { font-size: 10.5px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .confirm-strip {
+    display: none; margin-top: 8px; padding: 8px 9px; border-radius: 8px;
+    background: hsl(38 80% 58% / .1); border: 1px solid hsl(38 80% 58% / .3);
+  }
+  html.light .confirm-strip { background: hsl(32 86% 44% / .08); border-color: hsl(32 86% 44% / .3); }
+  .confirm-strip.open { display: block; }
+  .confirm-strip p { font-size: 11px; line-height: 1.4; margin-bottom: 7px; }
+  .confirm-strip .row { display: flex; gap: 6px; }
+  .btn {
+    height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--raised); color: var(--fg); font-size: 11.5px; cursor: pointer;
+  }
+  .btn:hover { background: var(--accent); }
+  .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+  .btn.danger { color: var(--err); border-color: hsl(0 72% 64% / .35); background: hsl(0 72% 64% / .08); }
+  /* control rows */
+  .ctl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+  .ctl-row + .ctl-row { border-top: 1px solid var(--border); }
+  .ctl-row .copy { min-width: 0; flex: 1; }
+  .ctl-row .copy b { font-size: 12px; display: block; }
+  .ctl-row .copy span { font-size: 10.5px; color: var(--muted); line-height: 1.35; display: block; margin-top: 1px; }
+  .switch { position: relative; width: 40px; min-width: 40px; height: 22px; flex-shrink: 0; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--accent); cursor: pointer; transition: background-color .16s; }
+  .switch i { position: absolute; top: 1px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: hsl(0 0% 70%); transition: transform .16s; }
+  .switch.on { background: var(--switch-on); border-color: var(--switch-on); }
+  .switch.on i { transform: translateX(17px); background: #fff; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+  .seg button { height: 24px; padding: 0 8px; font-size: 10.5px; border: none; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .seg button.on { background: var(--primary); color: var(--primary-fg); }
+  /* tiles */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; cursor: pointer; }
+  .tile:hover { background: var(--raised); }
+  .tile b { font-size: 16px; font-variant-numeric: tabular-nums; display: block; }
+  .tile span { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; }
+  .tile b.ok { color: var(--ok); } .tile b.warn { color: var(--warn); } .tile b.err { color: var(--err); }
+  /* sessions */
+  .sess { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  .sess:hover { background: var(--raised); border-color: var(--border); }
+  .sess .t { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .m { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .st { font-size: 10.5px; display: flex; align-items: center; gap: 5px; margin-top: 1px; }
+  .sess-group { font-size: 10.5px; color: var(--muted); font-weight: 600; margin: 9px 0 4px; text-transform: none; }
+  .sess-group:first-child { margin-top: 0; }
+  /* usage */
+  .quota-bar { height: 7px; border-radius: 999px; background: var(--accent); overflow: hidden; margin: 7px 0 4px; }
+  .quota-bar i { display: block; height: 100%; background: var(--ok); border-radius: 999px; }
+  .quota-bar i.warn { background: var(--warn); } .quota-bar i.err { background: var(--err); }
+  .kv { display: flex; justify-content: space-between; font-size: 11px; padding: 5px 0; border-top: 1px solid var(--border); }
+  .kv:first-of-type { border-top: none; }
+  .kv span { color: var(--muted); } .kv b { font-variant-numeric: tabular-nums; font-weight: 500; }
+  .model-row { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-top: 1px solid var(--border); font-size: 11px; }
+  .model-row:first-of-type { border-top: none; }
+  .model-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .tag { font-size: 9.5px; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); flex-shrink: 0; }
+  .tag.free { color: var(--ok); border-color: hsl(144 44% 50% / .4); }
+  /* doctor */
+  .check { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .check:first-of-type { border-top: none; }
+  .check .body { flex: 1; min-width: 0; }
+  .check .body b { font-size: 11.5px; display: flex; align-items: center; gap: 6px; }
+  .check .body .detail { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; overflow-wrap: anywhere; }
+  .check .btn { flex-shrink: 0; height: 24px; font-size: 10.5px; margin-top: 2px; }
+  .badge { font-size: 9.5px; padding: 1px 6px; border-radius: 999px; flex-shrink: 0; white-space: nowrap; }
+  .badge.pass { color: var(--ok); background: hsl(144 44% 50% / .12); }
+  .badge.warn { color: var(--warn); background: hsl(38 80% 58% / .12); }
+  .badge.fail { color: var(--err); background: hsl(0 72% 64% / .12); }
+  .empty { text-align: center; color: var(--muted); font-size: 11px; padding: 22px 10px; line-height: 1.6; }
+  .foot-note { font-size: 10px; color: var(--muted); text-align: center; padding: 4px 0 2px; }
+  .wide-btn { width: 100%; margin-top: 8px; }
+  .refreshing { opacity: .5; pointer-events: none; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <svg class="brand" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="tray-m" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#tray-m)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>
+  <b>Devin++</b>
+  <span class="dot muted" id="topdot"></span>
+  <span class="spacer"></span>
+  <button class="icon-btn" onclick="refreshAll(true)" title="刷新" aria-label="刷新"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg></button>
+  <button class="icon-btn" onclick="openConsole('/')" title="打开主控制台" aria-label="打开主控制台"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13 3 8 8"/></svg></button>
+</header>
+<nav class="tabs">
+  <button class="tab on" data-tab="overview" onclick="switchTab('overview')">概览</button>
+  <button class="tab" data-tab="sessions" onclick="switchTab('sessions')">会话</button>
+  <button class="tab" data-tab="usage" onclick="switchTab('usage')">用量</button>
+  <button class="tab" data-tab="doctor" onclick="switchTab('doctor')">体检</button>
+</nav>
+<main id="main"></main>
+<script>
+(() => {
+  try {
+    const t = localStorage.getItem('devinpp:theme');
+    const light = t ? t === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches;
+    document.documentElement.classList.toggle('light', light);
+  } catch {}
+})();
+</script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let currentTab = 'overview';
+let state = null, health = null, doctor = null, cloud = null, usage = null;
+const native = (msg) => {
+  if (window.webkit?.messageHandlers?.devinpp) { window.webkit.messageHandlers.devinpp.postMessage(msg); return true; }
+  return false;
+};
+function openConsole(path) {
+  if (!native({ action: 'openConsole', path: path || '/' })) window.open(path || '/', '_blank');
+}
+async function api(path, init) {
+  const r = await fetch(path, init);
+  if (!r.ok) throw new Error(`${path} -> ${r.status}`);
+  return r.json();
+}
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
+  render();
+  if (tab === 'doctor' && !doctor) void loadDoctor();
+  if (tab === 'usage' && !usage) void loadUsage();
+}
+function connDot() {
+  const el = $('#topdot');
+  const overall = health?.runtimeHealth?.overall;
+  el.className = 'dot ' + (!health ? 'err' : overall === 'ready' ? 'ok' : overall === 'needs_mount' || overall === 'degraded' ? 'warn' : overall === 'desktop_stopped' ? 'muted' : 'ok');
+}
+function attentionCount() {
+  const locals = state?.locals || [];
+  return locals.filter((l) => ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(l?.assessment?.status)).length + (state?.pendingInteractions || []).length;
+}
+function runningCount() {
+  const locals = state?.locals || [];
+  return locals.filter((l) => ['working', 'possibly_active'].includes(l?.assessment?.status)).length;
+}
+function quotaPct() {
+  const q = cloud?.quota || cloud;
+  const pct = q?.weekly_percentage ?? q?.weeklyPercent ?? q?.percent ?? q?.weekly_quota_percent;
+  return typeof pct === 'number' ? Math.round(pct) : null;
+}
+function render() {
+  if (currentTab === 'overview') renderOverview();
+  else if (currentTab === 'sessions') renderSessions();
+  else if (currentTab === 'usage') renderUsage();
+  else if (currentTab === 'doctor') renderDoctor();
+}
+function renderOverview() {
+  const rt = health?.runtimeHealth;
+  const desktop = rt?.devinApp;
+  const overall = rt?.overall;
+  const daemonOk = Boolean(health?.ok);
+  const dStatus = desktop?.status || 'unknown';
+  const desktopStep = !desktop?.installed ? { dot: 'err', desc: '未安装' }
+    : dStatus === 'running_attached' ? { dot: 'ok', desc: '已挂载增强' }
+    : dStatus === 'running_unattached' ? { dot: 'warn', desc: '运行中 · 尚未注入增强' }
+    : dStatus === 'stopped' ? { dot: 'muted', desc: '未启动' }
+    : { dot: 'muted', desc: '检查中…' };
+  const hudAttached = rt?.debugger?.status === 'attached';
+  const hudStep = hudAttached ? { dot: 'ok', desc: '实时注入中' } : dStatus === 'running_unattached' ? { dot: 'warn', desc: '等待重启挂载' } : dStatus === 'running_attached' ? { dot: 'warn', desc: '等待注入' } : { dot: 'muted', desc: '待机' };
+  const activeTurns = desktop?.activeTurnsCount || 0;
+  const cta = dStatus === 'running_attached'
+    ? { label: '切到 Devin 窗口', action: 'activate', note: '把 Devin 桌面端窗口带到最前面。' }
+    : dStatus === 'running_unattached'
+      ? { label: '重启并挂载增强', action: 'launch', note: '平滑退出 Devin 并以调试模式重启，注入增强悬浮条。', confirm: activeTurns > 0 }
+      : { label: '启动 Devin（带增强）', action: 'launch', note: '以调试模式启动 Devin 桌面端，自动注入增强悬浮条。' };
+  const at = state?.autoTakeover;
+  const att = attentionCount();
+  const run = runningCount();
+  const pct = quotaPct();
+  $('#main').innerHTML = `
+    <section class="card">
+      <div class="chain">
+        <div class="step"><div class="lbl"><span class="dot ${daemonOk ? 'ok' : 'err'}"></span>后台服务</div><div class="desc">${daemonOk ? '正常运行 · 开机自启' : '未运行'}</div></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="lbl"><span class="dot ${desktopStep.dot}"></span>Devin 桌面端</div><div class="desc">${desktopStep.desc}</div></div>
+        <div class="arrow">→</div>
+        <div class="step"><div class="lbl"><span class="dot ${hudStep.dot}"></span>桌面悬浮条</div><div class="desc">${hudStep.desc}</div></div>
+      </div>
+      <button class="cta" onclick="ctaAction('${cta.action}', this)">${cta.label}</button>
+      <div class="confirm-strip" id="cta-confirm">
+        <p>Devin 正在处理 ${activeTurns} 个活跃回合，重启会打断它们。确认继续？</p>
+        <div class="row"><button class="btn primary" onclick="ctaConfirm(this)">确认重启并挂载</button><button class="btn" onclick="$('#cta-confirm').classList.remove('open')">取消</button></div>
+      </div>
+      <div class="cta-note">${cta.note}${cta.confirm ? ` <span style="color:var(--warn)">注意：有 ${activeTurns} 个活跃回合。</span>` : ''}</div>
+    </section>
+    <section class="card">
+      <div class="ctl-row">
+        <div class="copy"><b>自动接管 Devin</b><span>${at?.enabled ? '已开启：从 Dock 打开 Devin 也会自动注入增强' : '开启后，从 Dock 打开 Devin 也会自动注入增强'}</span></div>
+        <button class="switch ${at?.enabled ? 'on' : ''}" role="switch" onclick="toggleTakeover(this)"><i></i></button>
+      </div>
+      <div class="ctl-row">
+        <div class="copy"><b>费用保护</b><span>${policyDesc()}</span></div>
+        <div class="seg" id="policy-seg">
+          <button data-mode="observe" onclick="setPolicy('observe', this)">仅提醒</button><button data-mode="gentle" onclick="setPolicy('gentle', this)">温和省钱</button><button data-mode="strict" onclick="setPolicy('strict', this)">严格免费</button>
+        </div>
+      </div>
+    </section>
+    <div class="tiles">
+      <div class="tile" onclick="switchTab('sessions')"><b class="${att > 0 ? 'warn' : ''}">${att}</b><span>等你处理</span></div>
+      <div class="tile" onclick="switchTab('sessions')"><b>${run}</b><span>正在运行</span></div>
+      <div class="tile" onclick="switchTab('usage')"><b class="${pct != null && pct > 85 ? 'err' : pct != null && pct > 65 ? 'warn' : ''}">${pct != null ? pct + '%' : '—'}</b><span>本周额度</span></div>
+    </div>
+    <div class="foot-note">点击右上角 ↗ 打开完整控制台</div>`;
+  syncPolicySeg();
+}
+function policySeg() {
+  const mode = state?.policy?.mode || 'off';
+  if (mode === 'enforce') return state?.policy?.requireStandardSpeed ? 'strict' : 'gentle';
+  return 'observe';
+}
+function policyDesc() {
+  return { observe: '仅提醒：超额时通知你，不自动干预', gentle: '温和省钱：自动把任务纠正回免费模型', strict: '严格免费：纠正模型并强制 standard speed' }[policySeg()];
+}
+function syncPolicySeg() {
+  const seg = policySeg();
+  document.querySelectorAll('#policy-seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === seg));
+}
+async function ctaAction(action, btn) {
+  if (action === 'activate') {
+    btn.disabled = true;
+    await fetch('/api/desktop/activate', { method: 'POST' }).catch(() => {});
+    btn.disabled = false;
+    return;
+  }
+  const rt = health?.runtimeHealth;
+  const activeTurns = rt?.devinApp?.activeTurnsCount || 0;
+  if (rt?.devinApp?.status === 'running_unattached' && activeTurns > 0) {
+    $('#cta-confirm').classList.add('open');
+    return;
+  }
+  await doLaunch(false, btn);
+}
+async function ctaConfirm(btn) {
+  $('#cta-confirm').classList.remove('open');
+  await doLaunch(true, btn);
+}
+async function doLaunch(force, btn) {
+  btn.disabled = true; btn.textContent = '处理中…';
+  try {
+    await fetch('/api/desktop/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ restartIfUnattached: true, force }) });
+  } catch {}
+  setTimeout(() => refreshAll(true), 1500);
+}
+async function toggleTakeover(btn) {
+  const on = !btn.classList.contains('on');
+  btn.classList.toggle('on', on);
+  try {
+    await fetch('/api/desktop/auto-takeover', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: on }) });
+  } catch { btn.classList.toggle('on', !on); }
+}
+async function setPolicy(seg, btn) {
+  document.querySelectorAll('#policy-seg button').forEach((b) => b.classList.toggle('on', b === btn));
+  const patch = seg === 'observe'
+    ? { mode: 'warn', masterSwitch: true, requireStandardSpeed: false }
+    : seg === 'gentle'
+      ? { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }
+      : { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true };
+  try {
+    const r = await fetch('/api/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
+    if (!r.ok) throw new Error(String(r.status));
+    state = await api('/api/state').catch(() => state);
+    syncPolicySeg();
+    renderOverview();
+  } catch {}
+}
+function renderSessions() {
+  const locals = [...(state?.locals || [])];
+  const st = (l) => l?.assessment?.status || 'unknown';
+  const basename = (p) => (p || '').split('/').filter(Boolean).pop() || '';
+  const groups = [
+    { label: '等你回答或授权', dot: 'warn', items: locals.filter((l) => ['waiting_question', 'waiting_permission'].includes(st(l))) },
+    { label: '卡住待救', dot: 'err', items: locals.filter((l) => st(l) === 'needs_rescue') },
+    { label: '进行中', dot: 'ok', items: locals.filter((l) => ['working', 'possibly_active'].includes(st(l))) },
+    { label: '最近会话', dot: 'muted', items: locals.filter((l) => !['waiting_question', 'waiting_permission', 'needs_rescue', 'working', 'possibly_active'].includes(st(l))).slice(0, 8) },
+  ];
+  let html = '';
+  let any = false;
+  for (const g of groups) {
+    if (!g.items.length) continue;
+    any = true;
+    html += `<div class="sess-group">${g.label} · ${g.items.length}</div>`;
+    for (const l of g.items.slice(0, 10)) {
+      const title = l.title || l.id || '未命名会话';
+      const repo = basename(l.working_directory);
+      const branch = l.gitBranch ? `@${l.gitBranch}` : '';
+      const meta = `${repo}${branch}`.trim() || '本地会话';
+      const statusText = l.assessment?.label || st(l);
+      html += `<div class="sess" onclick="openConsole('/#session-${esc(l.id)}')">
+        <div class="t">${esc(title)}</div>
+        <div class="m">${esc(meta)}</div>
+        <div class="st"><span class="dot ${g.dot}"></span><span style="color:var(--muted)">${esc(statusText)}</span></div>
+      </div>`;
+    }
+  }
+  $('#main').innerHTML = any ? html : '<div class="empty">暂无本地会话<br>在 Devin 里开始新任务后会出现在这里</div>';
+}
+function quotaSectionHtml() {
+  const pct = quotaPct();
+  return `<section class="card">
+      <h3>组织周额度<span class="sub">${pct != null ? '已用 ' + pct + '%' : '暂时不可用'}</span></h3>
+      ${pct != null ? `<div class="quota-bar"><i class="${pct > 85 ? 'err' : pct > 65 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : '<div class="cta-note">云端额度接口暂不可用</div>'}
+    </section>`;
+}
+async function renderUsage() {
+  if (!usage) { $('#main').innerHTML = quotaSectionHtml() + '<div class="empty">正在统计 24 小时明细…<br>首次扫描大会话库需要十几秒</div>'; return; }
+  const pct = quotaPct();
+  const u = usage;
+  const models = (u.modelUsage24h || []).slice(0, 5);
+  const tokens24 = models.reduce((sum, m) => sum + (m.input || 0) + (m.output || 0) + (m.cache || 0), 0) || null;
+  const cacheBase = models.reduce((sum, m) => sum + (m.input || 0) + (m.cache || 0), 0);
+  const cacheHit = cacheBase > 0 ? Math.round((models.reduce((sum, m) => sum + (m.cache || 0), 0) / cacheBase) * 100) : null;
+  $('#main').innerHTML = `
+    ${quotaSectionHtml()}
+    <section class="card">
+      <h3>最近 24 小时</h3>
+      <div class="kv"><span>Token 总量</span><b>${tokens24 != null ? fmtNum(tokens24) : '—'}</b></div>
+      <div class="kv"><span>缓存命中率</span><b>${cacheHit != null ? cacheHit + '%' : '—'}</b></div>
+    </section>
+    ${models.length ? `<section class="card"><h3>活跃模型 Top ${models.length}</h3>${models.map((m) => `
+      <div class="model-row"><span class="name">${esc(m.label || m.model)}</span>${m.free ? '<span class="tag free">免费</span>' : '<span class="tag">付费</span>'}<b style="font-variant-numeric:tabular-nums">${fmtNum((m.input || 0) + (m.output || 0) + (m.cache || 0))}</b></div>`).join('')}</section>` : ''}
+    <button class="btn wide-btn" onclick="openConsole('/?tab=usage')">在主控制台查看完整用量 ↗</button>`;
+}
+function fmtNum(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(Math.round(n));
+}
+function renderDoctor() {
+  if (!doctor) { $('#main').innerHTML = '<div class="empty">正在体检…</div>'; return; }
+  const checks = doctor.checks || [];
+  const bad = checks.filter((c) => c.status !== 'pass').length;
+  $('#main').innerHTML = `
+    <section class="card">
+      <h3>配置体检<span class="sub">${bad === 0 ? '全部健康' : bad + ' 项需关注'}</span></h3>
+      ${checks.map((c) => `
+        <div class="check">
+          <div class="body">
+            <b><span class="badge ${c.status}">${c.status === 'pass' ? '通过' : c.status === 'warn' ? '注意' : '失败'}</span>${esc(c.title || c.label || c.id)}</b>
+            <div class="detail">${esc(c.detail || '')}${c.impact ? `<br>${esc(c.impact)}` : ''}</div>
+          </div>
+          ${c.status !== 'pass' && c.fixAction ? `<button class="btn" onclick="doctorFix('${esc(c.fixAction.id)}', this)">${esc(c.fixAction.label || '修复')}</button>` : ''}
+        </div>`).join('')}
+    </section>
+    <button class="btn wide-btn" onclick="restartDaemon(this)">重启后台服务</button>
+    <button class="btn wide-btn" onclick="openConsole('/?tab=settings&sub=doctor')">在主控制台查看完整体检 ↗</button>`;
+}
+async function doctorFix(id, btn) {
+  btn.disabled = true; btn.textContent = '修复中…';
+  try {
+    await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: id }) });
+  } catch {}
+  doctor = null;
+  setTimeout(() => loadDoctor(), 1200);
+}
+async function restartDaemon(btn) {
+  btn.disabled = true; btn.textContent = '重启中…';
+  if (!native({ action: 'restartDaemon' })) {
+    try { await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'restart_daemon' }) }); } catch {}
+  }
+  btn.textContent = '已请求重启 · 稍后自动刷新';
+  setTimeout(() => refreshAll(true), 4000);
+}
+async function loadDoctor() {
+  try { doctor = await api('/api/doctor'); } catch { doctor = { checks: [] }; }
+  if (currentTab === 'doctor') renderDoctor();
+}
+async function loadUsage() {
+  try { usage = await api('/api/usage'); } catch { usage = {}; }
+  try { cloud = await api('/api/cloud'); } catch {}
+  if (currentTab === 'usage') renderUsage();
+  if (currentTab === 'overview') renderOverview();
+}
+async function refreshAll(manual) {
+  if (manual) document.body.classList.add('refreshing');
+  try { health = await api('/api/health'); } catch { health = null; }
+  connDot();
+  if (!health) {
+    $('#main').innerHTML = `<div class="empty">后台服务无响应<br><br><button class="btn primary" onclick="native({action:'startDaemon'})||location.reload()">一键启动后台服务</button></div>`;
+    document.body.classList.remove('refreshing');
+    return;
+  }
+  try { state = await api('/api/state'); } catch {}
+  try { cloud = await api('/api/cloud'); } catch {}
+  render();
+  if (currentTab === 'doctor') void loadDoctor();
+  if (!usage) void loadUsage();
+  document.body.classList.remove('refreshing');
+}
+window.__devinppTrayRefresh = () => refreshAll(false);
+refreshAll(false);
+setInterval(() => refreshAll(false), 15000);
+</script>
+</body>
+</html>
