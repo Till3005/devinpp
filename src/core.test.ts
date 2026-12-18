@@ -12,13 +12,13 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -45,6 +45,7 @@ import { encodeQr, renderQrSvg, renderQrTerminal } from './qr.ts';
 import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredRemoteScope } from './remote-bridge.ts';
 import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
 import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFinishGate, evaluateSafetyShield, listCapsules, processHookEvent, readCapsule, readShieldAudit, updateCapsuleMission, writeCapsule, type SessionCapsule, type ToolTraceEntry } from './ped-runtime.ts';
+import { buildFixPromptFromReview, buildReviewPrompt, listReviewReports, readReviewReport, ReviewEngine, summarizeReviewSeverity } from './review-engine.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -4207,4 +4208,237 @@ test('chain queue steps dispatch in strict FIFO order halt after failure and sta
   writeQueue(queuePath, items);
   assert.equal(nextDispatchableChainItem(readQueue(queuePath))?.id, second.id);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('ACP connect passes specialized agent type model and sanitized refusal fallback environment', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-acp-connect-'));
+  const script = join(dir, 'fake-acp-echo.mjs');
+  writeFileSync(script, `#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
+let buffer = '';
+function send(message) { process.stdout.write(JSON.stringify(message) + '\\n'); }
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('data', (chunk) => {
+  buffer += chunk.toString();
+  let index;
+  while ((index = buffer.indexOf('\\n')) >= 0) {
+    const line = buffer.slice(0, index).trim();
+    buffer = buffer.slice(index + 1);
+    if (!line) continue;
+    const message = JSON.parse(line);
+    if (message.method === 'initialize') {
+      const echo = { argv: process.argv.slice(2), refusalFallback: process.env.DEVIN_REFUSAL_FALLBACK ?? null };
+      if (process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE) writeFileSync(process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE, JSON.stringify(echo));
+      send({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1, echo } });
+    } else if (message.id !== undefined) {
+      send({ jsonrpc: '2.0', id: message.id, result: {} });
+    }
+  }
+});
+`);
+  chmodSync(script, 0o755);
+  const client = new AcpClient().connect(script, { agentType: 'review', model: ' swe-2-high ', refusalFallback: [' opus ', '', 'gpt', 'opus'] });
+  try {
+    const result = await client.initialize({ name: 'devinpp-test', version: '0' }) as any;
+    const argv = result.echo.argv as string[];
+    const acpIndex = argv.indexOf('acp');
+    assert.notEqual(acpIndex, -1, JSON.stringify(argv));
+    assert.deepEqual(argv.slice(acpIndex + 1), ['--agent-type', 'review', '--model', 'swe-2-high']);
+    assert.equal(result.echo.refusalFallback, 'opus,gpt');
+  } finally {
+    client.dispose();
+  }
+
+  const echoPath = join(dir, 'connect-echo.json');
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, JSON.stringify({ ped: { refusalFallback: [' claude ', 'opus', ''] } }));
+  const priorConfigPath = process.env.DEVINPP_CONFIG_PATH;
+  const priorEchoPath = process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE;
+  process.env.DEVINPP_CONFIG_PATH = configPath;
+  process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE = echoPath;
+  let authed: AcpClient | null = null;
+  try {
+    authed = await connectAuthed({ bin: script, agentType: 'codemap' });
+    const echo = JSON.parse(readFileSync(echoPath, 'utf8')) as any;
+    const argv = echo.argv as string[];
+    assert.deepEqual(argv.slice(argv.indexOf('acp') + 1), ['--agent-type', 'codemap']);
+    assert.equal(echo.refusalFallback, 'claude,opus');
+  } finally {
+    authed?.dispose();
+    if (priorConfigPath == null) delete process.env.DEVINPP_CONFIG_PATH;
+    else process.env.DEVINPP_CONFIG_PATH = priorConfigPath;
+    if (priorEchoPath == null) delete process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE;
+    else process.env.DEVINPP_FAKE_CONNECT_ECHO_FILE = priorEchoPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('review severity summary counts highest severity once per line and prompt builders are grounded', () => {
+  const summary = summarizeReviewSeverity([
+    '[CRITICAL] src/a.ts:1 catastrophic',
+    '**HIGH** src/b.ts:2 high risk',
+    '[MEDIUM] P2 src/c.ts:3 counts once as medium',
+    '[LOW] src/d.ts:4 minor',
+    'P0 src/e.ts:5 critical priority alias',
+    '[CRITICAL] P0 src/f.ts:6 deduped highest severity',
+    'ordinary prose with no finding',
+  ].join('\n'));
+  assert.deepEqual(summary, { critical: 3, high: 1, medium: 1, low: 1 });
+  assert.deepEqual(summarizeReviewSeverity(''), { critical: 0, high: 0, medium: 0, low: 0 });
+  const prompt = buildReviewPrompt({ cwd: '/tmp/repo', baseRef: 'main', focus: 'security', diffStat: 'src/a.ts | 2 +-', stagedOnly: false });
+  assert.match(prompt, /independent adversarial code-review agent/);
+  assert.match(prompt, /git diff main\.\.\.HEAD/);
+  assert.match(prompt, /\[CRITICAL\].*\[HIGH\].*\[MEDIUM\].*\[LOW\]/s);
+  assert.equal(readReviewReport('../escape'), null);
+});
+
+function writeFakeReviewAcp(dir: string) {
+  const script = join(dir, 'fake-acp-review.mjs');
+  writeFileSync(script, `#!/usr/bin/env node
+import { appendFileSync, writeFileSync } from 'node:fs';
+const config = { model: 'swe-2-max', speed: 'standard' };
+let buffer = '';
+function send(message) { process.stdout.write(JSON.stringify(message) + '\\n'); }
+function reply(message, result) { send({ jsonrpc: '2.0', id: message.id, result }); }
+function writeEnv(name, value) { const path = process.env[name]; if (path) writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value)); }
+function appendEnv(name, value) { const path = process.env[name]; if (path) appendFileSync(path, String(value) + '\\n'); }
+function configOptions() {
+  return [
+    { id: 'model', currentValue: config.model, options: [{ value: 'swe-2-high' }, { value: 'swe-2-max' }] },
+    { id: 'speed', currentValue: config.speed, options: [{ value: 'standard' }] },
+  ];
+}
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('data', (chunk) => {
+  buffer += chunk.toString();
+  let index;
+  while ((index = buffer.indexOf('\\n')) >= 0) {
+    const line = buffer.slice(0, index).trim();
+    buffer = buffer.slice(index + 1);
+    if (!line) continue;
+    const message = JSON.parse(line);
+    if (message.method === 'initialize') {
+      writeEnv('DEVINPP_FAKE_REVIEW_INIT_FILE', { argv: process.argv.slice(2), refusalFallback: process.env.DEVIN_REFUSAL_FALLBACK ?? null });
+      reply(message, { protocolVersion: 1 });
+    } else if (message.method === 'authenticate') {
+      reply(message, {});
+    } else if (message.method === 'session/new') {
+      reply(message, { sessionId: process.env.DEVINPP_FAKE_REVIEW_SESSION_ID ?? 'fake-review-session', configOptions: configOptions() });
+    } else if (message.method === 'session/set_config_option') {
+      config[message.params.configId] = message.params.value;
+      appendEnv('DEVINPP_FAKE_REVIEW_CONFIG_FILE', message.params.configId + '=' + message.params.value);
+      reply(message, { configOptions: configOptions() });
+    } else if (message.method === 'session/prompt') {
+      const text = (message.params.prompt ?? []).map((part) => part.text ?? '').join('\\n');
+      writeEnv('DEVINPP_FAKE_REVIEW_PROMPT_FILE', text);
+      const output = text.includes('adversarial code-review agent')
+        ? '# Independent review\\n[CRITICAL] src/a.ts:1 critical defect\\n[HIGH] src/a.ts:2 high defect\\n[MEDIUM] src/a.ts:3 medium defect\\n[LOW] src/a.ts:4 low defect\\n[CRITICAL] P0 src/a.ts:5 combined labels count once\\n'
+        : '# Codemap\\nEntry point: src/cli.ts:1\\nCore state boundary: src/serve.ts:1\\n';
+      for (const part of [output.slice(0, Math.ceil(output.length / 2)), output.slice(Math.ceil(output.length / 2))]) {
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: message.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: part } } } });
+      }
+      reply(message, { stopReason: 'end_turn', usage: { totalTokens: 10, inputTokens: 2, outputTokens: 8 } });
+    } else if (message.method === 'session/close') {
+      appendEnv('DEVINPP_FAKE_REVIEW_CLOSE_FILE', String(message.params?.sessionId ?? ''));
+      reply(message, {});
+    } else if (message.id !== undefined) {
+      reply(message, {});
+    }
+  }
+});
+`);
+  chmodSync(script, 0o755);
+  return script;
+}
+
+test('review engine runs review and codemap end to end persists evidence releases ownership and enforces cost guard', { timeout: 15_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-review-engine-'));
+  const repo = join(dir, 'repo');
+  const reviews = join(dir, 'reviews');
+  mkdirSync(repo, { recursive: true });
+  const script = writeFakeReviewAcp(dir);
+  const files = {
+    init: join(dir, 'init.json'),
+    prompt: join(dir, 'prompt.txt'),
+    close: join(dir, 'close.txt'),
+    config: join(dir, 'config.txt'),
+  };
+  const priorReviewsDir = process.env.DEVINPP_REVIEWS_DIR;
+  process.env.DEVINPP_REVIEWS_DIR = reviews;
+  for (const [key, value] of Object.entries({
+    DEVINPP_FAKE_REVIEW_INIT_FILE: files.init,
+    DEVINPP_FAKE_REVIEW_PROMPT_FILE: files.prompt,
+    DEVINPP_FAKE_REVIEW_CLOSE_FILE: files.close,
+    DEVINPP_FAKE_REVIEW_CONFIG_FILE: files.config,
+  })) process.env[key] = value;
+  try {
+    assert.equal(spawnSync('git', ['init'], { cwd: repo }).status, 0);
+    assert.equal(spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo }).status, 0);
+    assert.equal(spawnSync('git', ['config', 'user.name', 'Test'], { cwd: repo }).status, 0);
+    writeFileSync(join(repo, 'a.ts'), 'export const value = 1;\n');
+    assert.equal(spawnSync('git', ['add', 'a.ts'], { cwd: repo }).status, 0);
+    assert.equal(spawnSync('git', ['commit', '-m', 'initial'], { cwd: repo }).status, 0);
+    writeFileSync(join(repo, 'a.ts'), 'export const value = 2;\n');
+    assert.equal(spawnSync('git', ['add', 'a.ts'], { cwd: repo }).status, 0);
+
+    const events: string[] = [];
+    const engine = new ReviewEngine({
+      bin: script,
+      catalogProvider: phase4Catalog,
+      policyProvider: () => phase4Policy('warn'),
+      onChange: (report) => events.push(`${report.id}:${report.status}`),
+    });
+    const report = await engine.start({ cwd: repo, kind: 'review', focus: 'correctness', sourceSessionId: 'source-session', modelId: 'swe-2-high', stagedOnly: true, wait: true });
+    assert.equal(report.status, 'completed');
+    assert.match(report.id, /^rev_[a-f0-9]{20}$/);
+    assert.equal(report.sourceSessionId, 'source-session');
+    assert.equal(report.requestedModelId, 'swe-2-high');
+    assert.equal(report.appliedModelId, 'swe-2-high');
+    assert.equal(report.headSha, spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim());
+    assert.match(report.diffStat ?? '', /a\.ts/);
+    assert.deepEqual(report.severity, { critical: 2, high: 1, medium: 1, low: 1 });
+    assert.match(report.markdown, /critical defect/);
+    assert.equal(report.error, null);
+
+    const persisted = readReviewReport(report.id, reviews);
+    assert.deepEqual(persisted, report);
+    assert.equal(engine.get(report.id)?.status, 'completed');
+    assert.match(readFileSync(files.close, 'utf8'), /fake-review-session/);
+    assert.match(readFileSync(files.config, 'utf8'), /model=swe-2-high/);
+    const reviewPrompt = readFileSync(files.prompt, 'utf8');
+    assert.match(reviewPrompt, /independent adversarial code-review agent/);
+    assert.match(reviewPrompt, /staged working-tree diff/);
+    assert.match(reviewPrompt, /Requested focus: correctness/);
+    assert.match(reviewPrompt, /a\.ts \|/);
+    const init = JSON.parse(readFileSync(files.init, 'utf8')) as any;
+    assert.deepEqual(init.argv.slice(init.argv.indexOf('acp') + 1), ['--agent-type', 'review', '--model', 'swe-2-high']);
+    assert.equal(events.filter((item) => item === `${report.id}:running`).length, 1);
+    assert.equal(events.filter((item) => item === `${report.id}:completed`).length, 1);
+
+    const codemap = await engine.start({ cwd: repo, kind: 'codemap', focus: 'state ownership', wait: true });
+    assert.equal(codemap.status, 'completed');
+    assert.match(codemap.markdown, /Entry point: src\/cli\.ts/);
+    assert.deepEqual(codemap.severity, { critical: 0, high: 0, medium: 0, low: 0 });
+    const codemapInit = JSON.parse(readFileSync(files.init, 'utf8')) as any;
+    assert.deepEqual(codemapInit.argv.slice(codemapInit.argv.indexOf('acp') + 1), ['--agent-type', 'codemap']);
+    assert.match(readFileSync(files.prompt, 'utf8'), /codebase-cartography agent/);
+    assert.equal(engine.list(10).length, 2);
+    assert.equal(listReviewReports(reviews, 10).length, 2);
+
+    const fixPrompt = buildFixPromptFromReview(report);
+    assert.match(fixPrompt, new RegExp(report.id));
+    assert.match(fixPrompt, /\[CRITICAL\].*critical defect/s);
+    assert.match(fixPrompt, /Fix every confirmed finding at the root cause/);
+    assert.match(fixPrompt, /Re-run the relevant verification gates/);
+
+    const enforcing = new ReviewEngine({ bin: script, catalogProvider: phase4Catalog, policyProvider: () => phase4Policy('enforce') });
+    await assert.rejects(enforcing.start({ cwd: repo, modelId: 'swe-2-max' }), (error: any) => error?.statusCode === 403 && /cost-guard enforce rejected/.test(error.message));
+    await assert.rejects(enforcing.start({ cwd: repo, modelId: 'not-a-model' }), (error: any) => error?.statusCode === 400);
+    assert.equal(listReviewReports(reviews, 10).length, 2);
+  } finally {
+    for (const key of ['DEVINPP_FAKE_REVIEW_INIT_FILE', 'DEVINPP_FAKE_REVIEW_PROMPT_FILE', 'DEVINPP_FAKE_REVIEW_CLOSE_FILE', 'DEVINPP_FAKE_REVIEW_CONFIG_FILE']) delete process.env[key];
+    if (priorReviewsDir == null) delete process.env.DEVINPP_REVIEWS_DIR;
+    else process.env.DEVINPP_REVIEWS_DIR = priorReviewsDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

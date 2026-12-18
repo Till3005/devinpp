@@ -4,6 +4,13 @@ import { join } from 'node:path';
 import { loadFeatures } from './features.ts';
 
 export type Json = any;
+export type AcpAgentType = 'default' | 'review' | 'codemap' | 'summarizer';
+
+export interface AcpConnectOptions {
+  agentType?: AcpAgentType;
+  model?: string;
+  refusalFallback?: string[];
+}
 
 export interface ServerRequest {
   id: Json;
@@ -46,10 +53,19 @@ export class AcpClient {
     this.#opts = opts;
   }
 
-  connect(bin?: string): this {
+  connect(bin?: string, opts: AcpConnectOptions = {}): this {
     const resolved = this.#findBin(bin ? [bin] : BIN_CANDIDATES);
     const args = loadFeatures().officialDaemon ? ['--process-model=daemon', '--permission-mode=smart', 'acp'] : ['--permission-mode=smart', 'acp'];
-    this.#proc = spawn(resolved, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    if (opts.agentType && opts.agentType !== 'default') args.push('--agent-type', opts.agentType);
+    if (opts.model && opts.model.trim()) args.push('--model', opts.model.trim());
+    const refusalFallback = [...new Set((opts.refusalFallback ?? []).map((item) => String(item).trim()).filter(Boolean))].slice(0, 8);
+    this.#proc = spawn(resolved, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        ...(refusalFallback.length ? { DEVIN_REFUSAL_FALLBACK: refusalFallback.join(',') } : {}),
+      },
+    });
 
     this.#proc.stdout.on('data', (d) => this.#onData(d));
     let errBuf = '';

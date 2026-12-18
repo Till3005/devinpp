@@ -2,9 +2,10 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unl
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { AcpClient } from './acp-client.ts';
+import { AcpClient, type AcpAgentType } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
 import { sortRescueQueue } from './priority.ts';
+import { loadPedPolicy } from './ped-policy.ts';
 
 const CLIENT_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
@@ -276,6 +277,9 @@ export async function interruptActiveTurn(sessionId: string, opts: { bin?: strin
 export interface ConnectAuthedOptions {
   bin?: string;
   auth?: string;
+  agentType?: AcpAgentType;
+  model?: string;
+  refusalFallback?: string[];
   onEvent?: (method: string, params: any) => void;
   onMessage?: (message: any) => void;
   advertiseElicitation?: boolean;
@@ -301,7 +305,11 @@ export async function connectAuthed(opts: ConnectAuthedOptions = {}) {
       const { _devinppEvidence, ...result } = decision;
       return result;
     },
-  }).connect(opts.bin);
+  }).connect(opts.bin, {
+    agentType: opts.agentType,
+    model: opts.model,
+    refusalFallback: opts.refusalFallback ?? loadPedPolicy().refusalFallback,
+  });
   const apiKey = localApiKey();
   const capabilities = {
     fs: { readTextFile: false, writeTextFile: false },
