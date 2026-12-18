@@ -22,6 +22,8 @@ export interface QueueItem {
   dueAt?: string;
   priority?: number;
   reason?: string;
+  mode?: 'rescue' | 'chain';
+  stepIndex?: number;
   attempts?: number;
   proof?: {
     stopReason?: string;
@@ -144,12 +146,42 @@ export function addQueueItem(path: string, sessionId: string, text: string, dueA
   });
 }
 
+export function addChainStep(path: string, sessionId: string, text: string, opts: { priority?: number; reason?: string } = {}): QueueItem {
+  return withQueueLock(path, () => {
+    const items = readQueue(path);
+    const existing = items.find((q) => q.mode === 'chain' && q.sessionId === sessionId && q.text === text && q.state === 'pending');
+    if (existing) return existing;
+    const stepIndex = Math.max(0, ...items.filter((q) => q.mode === 'chain' && q.sessionId === sessionId).map((q) => q.stepIndex ?? 0)) + 1;
+    const item: QueueItem = {
+      id: `q-${Date.now()}-${items.length + 1}`,
+      sessionId,
+      text,
+      state: 'pending',
+      createdAt: new Date().toISOString(),
+      mode: 'chain',
+      stepIndex,
+      ...(opts.priority != null ? { priority: opts.priority } : {}),
+      ...(opts.reason ? { reason: opts.reason } : {}),
+    };
+    items.push(item);
+    writeQueueUnlocked(path, items);
+    return item;
+  });
+}
+
+export function nextDispatchableChainItem(items: QueueItem[], sessionId?: string, nowMs = Date.now()): QueueItem | undefined {
+  const relevant = items.filter((item) => item.mode === 'chain' && (!sessionId || item.sessionId === sessionId));
+  const candidates = relevant.filter((item) => item.state === 'pending' && queueItemDue(item, nowMs));
+  candidates.sort((a, b) => (a.stepIndex ?? 0) - (b.stepIndex ?? 0) || a.createdAt.localeCompare(b.createdAt));
+  return candidates.find((item) => !relevant.some((earlier) => earlier.sessionId === item.sessionId && (earlier.stepIndex ?? 0) < (item.stepIndex ?? 0) && (earlier.state === 'failed' || earlier.state === 'pending')));
+}
+
 export function queueItemDue(item: QueueItem, nowMs = Date.now()) {
   return !item.dueAt || Date.parse(item.dueAt) <= nowMs;
 }
 
 export function nextDispatchableQueueItem(items: QueueItem[], nowMs = Date.now()) {
-  return sortRescueQueue(items.filter((item) => item.state === 'pending' && queueItemDue(item, nowMs)))[0];
+  return sortRescueQueue(items.filter((item) => item.mode !== 'chain' && item.state === 'pending' && queueItemDue(item, nowMs)))[0];
 }
 
 export function recoveryPrompt(reason: string) {

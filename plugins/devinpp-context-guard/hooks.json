@@ -66,12 +66,24 @@
         {
           "type": "command",
           "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
-          "timeout": 3
+          "timeout": 180
         }
       ]
     }
   ],
-  "SessionEnd": [
+  "PreCompact": [
+    {
+      "matcher": "",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "PostCompaction": [
     {
       "matcher": "",
       "hooks": [
@@ -83,7 +95,7 @@
       ]
     }
   ],
-  "PostCompaction": [
+  "SessionEnd": [
     {
       "matcher": "",
       "hooks": [

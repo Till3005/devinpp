@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -43,6 +43,8 @@ import { TurnRunner } from './turn-runner.ts';
 import { DEFAULT_FEATURES } from './features.ts';
 import { encodeQr, renderQrSvg, renderQrTerminal } from './qr.ts';
 import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredRemoteScope } from './remote-bridge.ts';
+import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
+import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFinishGate, evaluateSafetyShield, listCapsules, processHookEvent, readCapsule, readShieldAudit, updateCapsuleMission, writeCapsule, type SessionCapsule, type ToolTraceEntry } from './ped-runtime.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -2914,6 +2916,8 @@ test('live hook mapper covers all official lifecycle events', () => {
   });
   assert.match(bearer?.toolSummary ?? '', /Bearer \[redacted\]/);
   assert.equal((bearer?.toolSummary ?? '').includes('abc.def'), false);
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'PreCompact', context_pct: 87 }), { state: 'working', event: 'PreCompact', toolName: 'compact', toolSummary: '87% context' });
+  assert.deepEqual(mapHookEventToState({ hook_event_name: 'PreCompact' }), { state: 'working', event: 'PreCompact', toolName: 'compact', toolSummary: 'compacting' });
   assert.deepEqual(mapHookEventToState({ hook_event_name: 'Stop' }), { state: 'waiting_input', event: 'Stop', toolName: null, toolSummary: null });
   assert.deepEqual(mapHookEventToState({ hook_event_name: 'PostCompaction' }), { state: 'working', event: 'PostCompaction', toolName: null, toolSummary: null });
   assert.deepEqual(mapHookEventToState({ hook_event_name: 'SessionEnd' }), { state: 'ended', event: 'SessionEnd', toolName: null, toolSummary: null });
@@ -2934,7 +2938,7 @@ test('live hook secret redaction matches the standalone hook runner', () => {
   const result = spawnSync(process.execPath, [join(process.cwd(), 'scripts', 'devinpp-hook.mjs')], {
     input: JSON.stringify(payload),
     encoding: 'utf8',
-    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir },
+    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir, DEVINPP_CAPSULES_DIR: join(dir, 'capsules'), DEVINPP_CONFIG_PATH: join(dir, 'config.json'), DEVINPP_SHIELD_AUDIT_PATH: join(dir, 'shield-audit.jsonl') },
   });
   assert.equal(result.status, 0, result.stderr);
   const runnerStatus = JSON.parse(readFileSync(join(dir, 'redaction-parity.json'), 'utf8'));
@@ -2996,7 +3000,7 @@ test('devinpp hook runner executes standalone and emits readable live status', (
       prompt_id: 'prompt-1',
     }),
     encoding: 'utf8',
-    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir, DEVIN_PROJECT_DIR: '/tmp/devin-project' },
+    env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir, DEVINPP_CAPSULES_DIR: join(dir, 'capsules'), DEVINPP_CONFIG_PATH: join(dir, 'config.json'), DEVINPP_SHIELD_AUDIT_PATH: join(dir, 'shield-audit.jsonl'), DEVIN_PROJECT_DIR: '/tmp/devin-project' },
   });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, '');
@@ -3872,4 +3876,335 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
     child.kill();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function pedCapsuleFixture(sessionId = 'ped-session', editedSinceVerify = true): SessionCapsule {
+  const at = new Date().toISOString();
+  return {
+    sessionId,
+    createdAt: at,
+    updatedAt: at,
+    projectDir: '/tmp/project',
+    mission: 'finish the feature safely',
+    pinnedMission: true,
+    decisions: ['keep the public API stable'],
+    doNotTouch: ['do not edit generated fixtures'],
+    touchedFiles: ['src/a.ts'],
+    recentTools: [],
+    recentChecks: [],
+    git: { capturedAt: at, branch: 'feature-x', head: 'abc123', dirtyFiles: ['src/a.ts'], dirtyCount: 1, diffStat: 'src/a.ts | 2 +-',
+    },
+    contextPct: null,
+    lastVerifiedAt: null,
+    lastVerifyOk: null,
+    lastVerifyCommand: null,
+    editedSinceVerify,
+    stopGate: { loops: 0, lastErrorHash: null, command: null, status: null, updatedAt: null },
+    doomLoop: null,
+    shieldBlocks: 0,
+    compactionCount: 0,
+  };
+}
+
+test('ped policy loads saves clamps and matches finish gates deterministically', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ped-policy-'));
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, JSON.stringify({
+    keepMe: { nested: true },
+    ped: {
+      doomLoopRepeatThreshold: 99,
+      doomLoopEditChurnThreshold: 1,
+      refusalFallback: Array.from({ length: 10 }, (_, index) => `fallback ${index}`),
+    },
+  }));
+  const loaded = loadPedPolicy(configPath);
+  assert.equal(loaded.doomLoopRepeatThreshold, 8);
+  assert.equal(loaded.doomLoopEditChurnThreshold, 3);
+  assert.equal(loaded.refusalFallback.length, 8);
+  const saved = savePedPolicy({ safetyShield: 'warn', doomLoop: 'warn' }, configPath);
+  assert.equal(saved.safetyShield, 'warn');
+  assert.equal((JSON.parse(readFileSync(configPath, 'utf8')) as any).keepMe.nested, true);
+
+  const root = join(dir, 'repo');
+  const deep = join(root, 'packages', 'app');
+  const cwdGate = upsertFinishGate({ scope: 'cwd', target: `${root}/`, command: 'npm test', maxLoops: 99, timeoutSec: 999 }, configPath);
+  assert.equal(cwdGate.target, root);
+  assert.equal(cwdGate.maxLoops, 10);
+  assert.equal(cwdGate.timeoutSec, 180);
+  const deepGate = upsertFinishGate({ scope: 'cwd', target: deep, command: 'npm run verify' }, configPath);
+  const sessionGate = upsertFinishGate({ scope: 'session', target: 'session-1', command: 'pytest' }, configPath);
+  const policy = loadPedPolicy(configPath);
+  assert.equal(findMatchingFinishGate(policy, 'session-1', join(deep, 'src'))?.id, sessionGate.id);
+  assert.equal(findMatchingFinishGate(policy, 'other', join(deep, 'src'))?.id, deepGate.id);
+  assert.equal(findMatchingFinishGate(policy, 'other', join(root, 'other'))?.id, cwdGate.id);
+  assert.equal(findMatchingFinishGate(policy, 'other', join(dir, 'elsewhere')), null);
+  assert.equal(removeFinishGate(deepGate.id, configPath), true);
+  assert.equal(removeFinishGate(deepGate.id, configPath), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('ped capsule persistence and runtime status patch remain bounded and inspectable', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ped-runtime-'));
+  const capsuleDir = join(dir, 'capsules');
+  const liveDir = join(dir, 'live');
+  const auditPath = join(dir, 'shield-audit.jsonl');
+  const capsule = updateCapsuleMission('capsule-session', {
+    mission: 'ship the safest version',
+    decisions: ['decision '.repeat(80)],
+    doNotTouch: ['generated files'],
+    projectDir: '/tmp/project',
+  }, capsuleDir);
+  assert.equal(capsule.pinnedMission, true);
+  assert.equal(capsule.decisions[0].length <= 240, true);
+  assert.equal(readCapsule('capsule-session', capsuleDir)?.mission, 'ship the safest version');
+  assert.equal(listCapsules(capsuleDir)[0]?.sessionId, 'capsule-session');
+  appendShieldAudit({ at: new Date().toISOString(), sessionId: 'capsule-session', toolName: 'exec', action: 'block', ruleId: 'catastrophic-rm', reason: 'blocked', target: 'rm -rf /', projectDir: '/tmp/project' }, auditPath);
+  assert.equal(readShieldAudit(10, auditPath)[0]?.ruleId, 'catastrophic-rm');
+  const result = processHookEvent({ hook_event_name: 'PreToolUse', session_id: 'capsule-session', tool_name: 'exec', tool_input: { command: 'npm test' }, cwd: '/tmp/project' }, {
+    policy: { ...DEFAULT_PED_POLICY },
+    capsuleDir,
+    liveStatusDir: liveDir,
+    shieldAuditPath: auditPath,
+  });
+  assert.equal(result.output, null);
+  assert.equal(result.status?.shieldBlocks, 0);
+  assert.equal(result.capsule?.mission, 'ship the safest version');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('safety shield blocks catastrophic operations while allowing ordinary development commands', () => {
+  const protect = { mode: 'protect' as const };
+  for (const command of [
+    'rm -rf /',
+    'rm -rf ~',
+    'rm -rf ./.git',
+    'git push --force origin main',
+    'git push -fp origin main',
+    'git -C /repo push --force origin main',
+    'git reset --hard',
+    'git clean -fd',
+    'DROP TABLE users',
+    'terraform destroy -auto-approve',
+    'kubectl delete namespace production',
+  ]) {
+    assert.equal(evaluateSafetyShield('exec', { command }, protect).action, 'block', command);
+  }
+  assert.equal(evaluateSafetyShield('write', { file_path: '~/.ssh/id_rsa' }, protect).action, 'block');
+  assert.equal(evaluateSafetyShield('edit', { file_path: '/repo/.npmrc' }, protect).action, 'block');
+  assert.equal(evaluateSafetyShield('exec', { command: 'rm -rf /' }, { mode: 'warn' }).action, 'warn');
+  assert.equal(evaluateSafetyShield('exec', { command: 'rm -rf /' }, { mode: 'off' }).action, 'allow');
+  for (const command of ['rm -rf dist', 'rm -rf build', 'rm -rf node_modules', 'rm -rf /tmp/test', 'rm -rf .next', 'git status', 'npm test']) {
+    assert.equal(evaluateSafetyShield('exec', { command }, protect).action, 'allow', command);
+  }
+});
+
+function pedTrace(toolName: string | null, target: string | null, ok: boolean, errorHash: string | null = null, filePath: string | null = null): ToolTraceEntry {
+  return { at: new Date().toISOString(), toolName, target, ok, errorHash, filePath };
+}
+
+test('doom loop detector catches repeated failures edit churn and failure streaks only when warranted', () => {
+  const policy = { doomLoop: 'intervene' as const, doomLoopRepeatThreshold: 3, doomLoopEditChurnThreshold: 5 };
+  const repeated = [1, 2, 3].map(() => pedTrace('exec', 'npm test', false));
+  assert.equal(detectDoomLoop(repeated, false, policy).kind, 'repeat_failure');
+  const varying = [pedTrace('exec', 'npm test', false), pedTrace('exec', 'npm run build', false), pedTrace('exec', 'pytest', false)];
+  assert.equal(detectDoomLoop(varying, false, policy).triggered, false);
+  const edits = [1, 2, 3, 4, 5].map(() => pedTrace('edit', 'src/a.ts', true, null, 'src/a.ts'));
+  assert.equal(detectDoomLoop(edits, true, policy).kind, 'edit_churn');
+  assert.equal(detectDoomLoop(edits, false, policy).triggered, false);
+  const streak = [pedTrace('read', 'a', false), pedTrace('exec', 'one', false, 'h1'), pedTrace('exec', 'two', false, 'h2'), pedTrace('write', 'b', false)];
+  assert.equal(detectDoomLoop(streak, false, policy).kind, 'failure_streak');
+  assert.equal(detectDoomLoop([pedTrace('exec', 'npm test', true)], false, policy).triggered, false);
+  assert.equal(detectDoomLoop(repeated, false, { ...policy, doomLoop: 'off' }).triggered, false);
+});
+
+test('finish gate skips unedited work blocks with redaction passes and circuit-breaks repeated failures', () => {
+  const rule = { id: 'cwd:/tmp/project', scope: 'cwd' as const, target: '/tmp/project', command: 'npm run verify', maxLoops: 3, timeoutSec: 5, enabled: true, updatedAt: new Date().toISOString() };
+  const unedited = pedCapsuleFixture('gate-session', false);
+  assert.equal(evaluateFinishGate(unedited, rule, { cwd: '/tmp/project' }).reason, 'no edits since last verification');
+
+  const failingRun = () => ({ status: 1, stdout: '', stderr: 'verify failed api_key=sec_123', timedOut: false });
+  const first = evaluateFinishGate(pedCapsuleFixture(), rule, { cwd: '/tmp/project', runCommand: failingRun });
+  assert.equal(first.decision, 'block');
+  assert.equal(first.status, 'blocked');
+  assert.match(first.reason, /api_key=\[redacted\]/);
+  assert.equal(first.reason.includes('sec_123'), false);
+
+  const capsule = pedCapsuleFixture();
+  capsule.stopGate.loops = first.nextLoops;
+  capsule.stopGate.lastErrorHash = first.errorHash;
+  const repeated = evaluateFinishGate(capsule, rule, { cwd: '/tmp/project', runCommand: failingRun });
+  assert.equal(repeated.status, 'circuit_broken');
+  assert.equal(repeated.decision, 'allow');
+
+  const passed = evaluateFinishGate(pedCapsuleFixture(), rule, { cwd: '/tmp/project', runCommand: () => ({ status: 0, stdout: 'ok', stderr: '', timedOut: false }) });
+  assert.equal(passed.decision, 'allow');
+  assert.equal(passed.status, 'passed');
+  assert.equal(passed.nextLoops, 0);
+
+  const exhausted = pedCapsuleFixture();
+  exhausted.stopGate.loops = 3;
+  let ran = false;
+  const budget = evaluateFinishGate(exhausted, rule, { cwd: '/tmp/project', runCommand: () => { ran = true; return { status: 1, stdout: '', stderr: '', timedOut: false }; } });
+  assert.equal(budget.status, 'circuit_broken');
+  assert.equal(ran, false);
+});
+
+test('processHookEvent finish gate success resets editedSinceVerify', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ped-process-'));
+  const capsuleDir = join(dir, 'capsules');
+  const liveDir = join(dir, 'live');
+  const auditPath = join(dir, 'audit.jsonl');
+  const cwd = join(dir, 'repo');
+  mkdirSync(cwd, { recursive: true });
+  writeCapsule(pedCapsuleFixture('process-session', true), capsuleDir);
+  const rule = { id: `cwd:${cwd}`, scope: 'cwd' as const, target: cwd, command: 'npm run verify', maxLoops: 3, timeoutSec: 5, enabled: true, updatedAt: new Date().toISOString() };
+  const result = processHookEvent({ hook_event_name: 'Stop', session_id: 'process-session', cwd }, {
+    policy: { ...DEFAULT_PED_POLICY, finishGates: [rule] },
+    capsuleDir,
+    liveStatusDir: liveDir,
+    shieldAuditPath: auditPath,
+    runCommand: () => ({ status: 0, stdout: 'ok', stderr: '', timedOut: false }),
+  });
+  assert.equal(result.finishGate?.status, 'passed');
+  assert.equal(result.capsule?.editedSinceVerify, false);
+  assert.equal(result.status?.gateStatus?.status, 'passed');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('fresh handoff prompt includes mission git evidence decisions files and verification command', () => {
+  const capsule = pedCapsuleFixture();
+  const prompt = buildFreshHandoffPrompt({
+    sessionId: capsule.sessionId,
+    cwd: '/tmp/project',
+    capsule,
+    verifyCommand: 'npm run verify',
+    recentMessages: [
+      { role: 'user', text: 'finish the feature' },
+      { role: 'assistant', text: 'implemented the core path' },
+    ],
+  });
+  assert.match(prompt, /finish the feature safely/);
+  assert.match(prompt, /branch: feature-x/);
+  assert.match(prompt, /src\/a\.ts/);
+  assert.match(prompt, /keep the public API stable/);
+  assert.match(prompt, /npm run verify/);
+  assert.match(prompt, /never permission to abandon acceptance criteria/);
+});
+
+function runPedHookSubprocess(payload: Record<string, unknown>, home: string) {
+  const script = join(process.cwd(), 'scripts', 'devinpp-hook.mjs');
+  return spawnSync(process.execPath, [script], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: home,
+      DEVINPP_CONFIG_PATH: join(home, 'config.json'),
+      DEVINPP_CAPSULES_DIR: join(home, 'capsules'),
+      DEVINPP_LIVE_STATUS_DIR: join(home, 'live-status'),
+      DEVINPP_SHIELD_AUDIT_PATH: join(home, 'shield-audit.jsonl'),
+    },
+  });
+}
+
+test('standalone hook subprocess blocks dangerous exec and audits it while safe exec stays silent', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-shield-'));
+  const dangerous = runPedHookSubprocess({ hook_event_name: 'PreToolUse', session_id: 'hook-shield', tool_name: 'exec', tool_input: { command: 'rm -rf /' }, cwd: '/tmp' }, home);
+  assert.equal(dangerous.status, 0, dangerous.stderr);
+  const decision = JSON.parse(dangerous.stdout.trim()) as any;
+  assert.equal(decision.decision, 'block');
+  assert.match(decision.reason, /Safety Shield/);
+  assert.match(readFileSync(join(home, 'shield-audit.jsonl'), 'utf8'), /catastrophic-rm/);
+  const safe = runPedHookSubprocess({ hook_event_name: 'PreToolUse', session_id: 'hook-shield', tool_name: 'exec', tool_input: { command: 'npm test' }, cwd: '/tmp' }, home);
+  assert.equal(safe.status, 0, safe.stderr);
+  assert.equal(safe.stdout, '');
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('standalone hook subprocess detects repeated failures and records live doom-loop state', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-doom-'));
+  let stdout = '';
+  for (let index = 0; index < 3; index += 1) {
+    const result = runPedHookSubprocess({ hook_event_name: 'PostToolUse', session_id: 'hook-doom', tool_name: 'exec', tool_input: { command: 'npm test' }, tool_response: { success: false, error: 'same failure' }, cwd: '/tmp' }, home);
+    assert.equal(result.status, 0, result.stderr);
+    stdout = result.stdout;
+  }
+  const output = JSON.parse(stdout.trim()) as any;
+  assert.equal(output.hookSpecificOutput.hookEventName, 'PostToolUse');
+  assert.match(output.hookSpecificOutput.additionalContext, /doom-loop detection/);
+  const live = JSON.parse(readFileSync(join(home, 'live-status', 'hook-doom.json'), 'utf8')) as any;
+  assert.equal(live.doomLoop.active, true);
+  assert.equal(live.doomLoop.kind, 'repeat_failure');
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('standalone hook subprocess captures precompact state and re-injects continuity after compaction', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-compact-'));
+  const repo = join(home, 'repo');
+  mkdirSync(repo, { recursive: true });
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: repo }).status, 0);
+  writeFileSync(join(repo, 'tracked.txt'), 'dirty\n');
+  const base = { session_id: 'hook-compact', cwd: repo };
+  assert.equal(runPedHookSubprocess({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'finish compaction continuity safely' }, home).status, 0);
+  assert.equal(runPedHookSubprocess({ ...base, hook_event_name: 'PostToolUse', tool_name: 'edit', tool_input: { file_path: 'tracked.txt' }, tool_response: { success: true } }, home).status, 0);
+  const pre = runPedHookSubprocess({ ...base, hook_event_name: 'PreCompact', context_pct: 87 }, home);
+  assert.equal(pre.status, 0, pre.stderr);
+  assert.equal(pre.stdout, '');
+  const post = runPedHookSubprocess({ ...base, hook_event_name: 'PostCompaction', summary: 'compacted summary' }, home);
+  assert.equal(post.status, 0, post.stderr);
+  const output = JSON.parse(post.stdout.trim()) as any;
+  const context = output.hookSpecificOutput.additionalContext as string;
+  assert.match(context, /finish compaction continuity safely/);
+  assert.match(context, /tracked\.txt/);
+  assert.match(context, /branch: (?:master|main)/);
+  assert.match(context, /Anti-truncation invariant/);
+  const capsule = JSON.parse(readFileSync(join(home, 'capsules', 'hook-compact.json'), 'utf8')) as any;
+  assert.equal(capsule.contextPct, 87);
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('standalone hook subprocess finish gate blocks fails closed once then circuit-breaks and can pass cleanly', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-gate-'));
+  const repo = join(home, 'repo');
+  mkdirSync(repo, { recursive: true });
+  const configPath = join(home, 'config.json');
+  const writeGate = (command: string) => writeFileSync(configPath, JSON.stringify({ ped: { finishGates: [{ scope: 'cwd', target: repo, command, maxLoops: 5, timeoutSec: 5, enabled: true }] } }));
+  writeGate('echo gate-failure >&2; exit 1');
+  assert.equal(runPedHookSubprocess({ hook_event_name: 'PostToolUse', session_id: 'hook-gate', tool_name: 'edit', tool_input: { file_path: 'src/a.ts' }, tool_response: { success: true }, cwd: repo }, home).status, 0);
+  const first = runPedHookSubprocess({ hook_event_name: 'Stop', session_id: 'hook-gate', cwd: repo }, home);
+  assert.equal(first.status, 0, first.stderr);
+  const blocked = JSON.parse(first.stdout.trim()) as any;
+  assert.equal(blocked.decision, 'block');
+  assert.match(blocked.reason, /Finish Gate failed/);
+  const second = runPedHookSubprocess({ hook_event_name: 'Stop', session_id: 'hook-gate', cwd: repo }, home);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stdout, '');
+  writeGate('exit 0');
+  const passing = runPedHookSubprocess({ hook_event_name: 'Stop', session_id: 'hook-gate', cwd: repo }, home);
+  assert.equal(passing.status, 0, passing.stderr);
+  assert.equal(passing.stdout, '');
+  const capsule = JSON.parse(readFileSync(join(home, 'capsules', 'hook-gate.json'), 'utf8')) as any;
+  assert.equal(capsule.editedSinceVerify, false);
+  assert.equal(capsule.stopGate.status, 'passed');
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('chain queue steps dispatch in strict FIFO order halt after failure and stay out of rescue dispatch', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-chain-queue-'));
+  const queuePath = join(dir, 'queue.json');
+  const first = addChainStep(queuePath, 'chain-session', 'step one');
+  const second = addChainStep(queuePath, 'chain-session', 'step two');
+  assert.equal(first.stepIndex, 1);
+  assert.equal(second.stepIndex, 2);
+  assert.equal(nextDispatchableChainItem(readQueue(queuePath))?.id, first.id);
+  assert.equal(nextDispatchableQueueItem(readQueue(queuePath)), undefined);
+  let items = readQueue(queuePath);
+  items.find((item) => item.id === first.id)!.state = 'failed';
+  writeQueue(queuePath, items);
+  assert.equal(nextDispatchableChainItem(readQueue(queuePath)), undefined);
+  items = readQueue(queuePath);
+  items.find((item) => item.id === first.id)!.state = 'sent';
+  writeQueue(queuePath, items);
+  assert.equal(nextDispatchableChainItem(readQueue(queuePath))?.id, second.id);
+  rmSync(dir, { recursive: true, force: true });
 });

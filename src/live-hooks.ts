@@ -25,6 +25,9 @@ export interface LiveHookStatus {
   updatedAt: string;
   stale: boolean;
   ageSec: number;
+  doomLoop?: { active: boolean; kind: string | null; detail: string | null } | null;
+  gateStatus?: { status: string; command: string | null; loops: number; updatedAt: string | null } | null;
+  shieldBlocks?: number;
 }
 
 const liveStates = new Set<LiveHookState>(['starting', 'working', 'waiting_question', 'waiting_permission', 'waiting_input', 'stale', 'ended']);
@@ -40,7 +43,7 @@ function cleanText(value: unknown, maxChars: number) {
   return clean ? clean.slice(0, maxChars) : null;
 }
 
-function redactSecrets(text: string) {
+export function redactHookSecrets(text: string) {
   return text
     .replace(/((?:x-api-key|authorization)\s*:\s*)(Bearer\s+)?\S+/gi, (_match: string, prefix: string, bearer: string | undefined) => `${prefix}${bearer ? 'Bearer ' : ''}[redacted]`)
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
@@ -60,7 +63,7 @@ function toolSummary(toolName: string | null, input: Record<string, unknown>, qu
     return path ? cleanText(basename(path), 100) : null;
   }
   if (toolName === 'exec') {
-    const command = typeof input.command === 'string' ? redactSecrets(input.command).slice(0, 100) : null;
+    const command = typeof input.command === 'string' ? redactHookSecrets(input.command).slice(0, 100) : null;
     return cleanText(command, 100);
   }
   if (toolName === 'grep' || toolName === 'glob') return cleanText(input.pattern, 100);
@@ -75,6 +78,16 @@ export function mapHookEventToState(payload: Record<string, unknown>): { state: 
   const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input as Record<string, unknown> : {};
   if (event === 'SessionStart') return { state: 'starting', event, toolName: null, toolSummary: null };
   if (event === 'UserPromptSubmit') return { state: 'working', event, toolName: null, toolSummary: null };
+  if (event === 'PreCompact') {
+    const rawPct = (payload as any).context_usage_percent ?? (payload as any).context_pct ?? (payload as any).contextPct ?? (payload as any).context_percent ?? (payload as any).contextPercent ?? (payload as any).context?.percent ?? (payload as any).context?.pct ?? (payload as any).context_usage?.pct ?? (payload as any).contextUsage?.pct;
+    let pct = Number(rawPct);
+    if (!Number.isFinite(pct)) {
+      const used = Number((payload as any).context_tokens ?? (payload as any).context_usage?.used ?? (payload as any).contextUsage?.used ?? (payload as any).context?.used);
+      const size = Number((payload as any).context_window_size ?? (payload as any).context_usage?.size ?? (payload as any).contextUsage?.size ?? (payload as any).context?.size);
+      if (Number.isFinite(used) && Number.isFinite(size) && size > 0) pct = used / size;
+    }
+    return { state: 'working', event, toolName: 'compact', toolSummary: Number.isFinite(pct) ? `${Math.round(pct <= 1 ? pct * 100 : pct)}% context` : 'compacting' };
+  }
   if (event === 'PreToolUse') {
     if (toolName === 'ask_user_question') return { state: 'waiting_question', event, toolName, toolSummary: toolSummary(toolName, input, true) };
     return { state: 'working', event, toolName, toolSummary: toolSummary(toolName, input) };
@@ -87,7 +100,7 @@ export function mapHookEventToState(payload: Record<string, unknown>): { state: 
   return null;
 }
 
-export function recordHookPayload(payload: Record<string, unknown>, opts: { dir?: string; nowMs?: number; pid?: number | null; projectDir?: string | null; compactionLogPath?: string } = {}): LiveHookStatus | null {
+export function recordHookPayload(payload: Record<string, unknown>, opts: { dir?: string; nowMs?: number; pid?: number | null; projectDir?: string | null; compactionLogPath?: string; statusPatch?: Partial<LiveHookStatus> } = {}): LiveHookStatus | null {
   const sessionId = typeof payload.session_id === 'string' ? payload.session_id : null;
   if (!sessionId || !sessionIdPattern.test(sessionId)) return null;
   if (payload.hook_event_name === 'PostCompaction') {
@@ -116,6 +129,7 @@ export function recordHookPayload(payload: Record<string, unknown>, opts: { dir?
     updatedAt: new Date(nowMs).toISOString(),
     stale: false,
     ageSec: 0,
+    ...(opts.statusPatch ?? {}),
   };
   const dir = opts.dir ?? liveStatusDir();
   const file = join(dir, `${sessionId}.json`);
@@ -155,6 +169,9 @@ function validStatus(raw: any): LiveHookStatus | null {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     stale: raw.stale === true,
     ageSec: 0,
+    doomLoop: raw.doomLoop && typeof raw.doomLoop === 'object' ? { active: raw.doomLoop.active === true, kind: typeof raw.doomLoop.kind === 'string' ? raw.doomLoop.kind : null, detail: typeof raw.doomLoop.detail === 'string' ? raw.doomLoop.detail : null } : null,
+    gateStatus: raw.gateStatus && typeof raw.gateStatus === 'object' ? { status: typeof raw.gateStatus.status === 'string' ? raw.gateStatus.status : 'unknown', command: typeof raw.gateStatus.command === 'string' ? raw.gateStatus.command : null, loops: Number(raw.gateStatus.loops) || 0, updatedAt: typeof raw.gateStatus.updatedAt === 'string' ? raw.gateStatus.updatedAt : null } : null,
+    shieldBlocks: Number.isFinite(Number(raw.shieldBlocks)) ? Number(raw.shieldBlocks) : undefined,
   };
 }
 
