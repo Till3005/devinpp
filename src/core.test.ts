@@ -46,6 +46,7 @@ import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredR
 import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
 import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFinishGate, evaluateSafetyShield, listCapsules, processHookEvent, readCapsule, readShieldAudit, updateCapsuleMission, writeCapsule, type SessionCapsule, type ToolTraceEntry } from './ped-runtime.ts';
 import { buildFixPromptFromReview, buildReviewPrompt, listReviewReports, readReviewReport, ReviewEngine, summarizeReviewSeverity } from './review-engine.ts';
+import { fleetDir, fleetWorktreesRoot, inspectWorktreeDiff, readWorktreePatch, resolveGitRepoRoot, runWorktreeVerify, WorktreeFleet, type FleetRun } from './worktree-fleet.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -4439,6 +4440,194 @@ test('review engine runs review and codemap end to end persists evidence release
     for (const key of ['DEVINPP_FAKE_REVIEW_INIT_FILE', 'DEVINPP_FAKE_REVIEW_PROMPT_FILE', 'DEVINPP_FAKE_REVIEW_CLOSE_FILE', 'DEVINPP_FAKE_REVIEW_CONFIG_FILE']) delete process.env[key];
     if (priorReviewsDir == null) delete process.env.DEVINPP_REVIEWS_DIR;
     else process.env.DEVINPP_REVIEWS_DIR = priorReviewsDir;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function initFleetTestRepo(prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const repo = join(dir, 'repo');
+  mkdirSync(repo, { recursive: true });
+  assert.equal(spawnSync('git', ['init'], { cwd: repo }).status, 0);
+  assert.equal(spawnSync('git', ['config', 'user.email', 'fleet@example.com'], { cwd: repo }).status, 0);
+  assert.equal(spawnSync('git', ['config', 'user.name', 'Fleet Test'], { cwd: repo }).status, 0);
+  writeFileSync(join(repo, 'existing.txt'), 'before\n');
+  assert.equal(spawnSync('git', ['add', 'existing.txt'], { cwd: repo }).status, 0);
+  assert.equal(spawnSync('git', ['commit', '-m', 'initial'], { cwd: repo }).status, 0);
+  return { dir, repo };
+}
+
+
+test('worktree fleet spawns isolated verified runs redacts secrets patches and force-removes safely', { timeout: 15_000 }, async () => {
+  const { dir, repo } = initFleetTestRepo('devinpp-fleet-run-');
+  const priorFleetDir = process.env.DEVINPP_FLEET_DIR;
+  const priorWorktrees = process.env.DEVINPP_WORKTREES_DIR;
+  process.env.DEVINPP_FLEET_DIR = join(dir, 'fleet-state');
+  process.env.DEVINPP_WORKTREES_DIR = join(dir, 'worktrees');
+  try {
+    assert.equal(fleetDir(), join(dir, 'fleet-state'));
+    assert.equal(fleetWorktreesRoot(), join(dir, 'worktrees'));
+    const resolved = resolveGitRepoRoot(repo, 'HEAD');
+    assert.equal(resolved.repoRoot, realpathSync(repo));
+    assert.match(resolved.baseSha, /^[a-f0-9]{40}$/);
+    assert.throws(() => resolveGitRepoRoot(dir), (error: any) => error?.statusCode === 400);
+
+    const events: string[] = [];
+    let executorCwd = '';
+    const fleet = new WorktreeFleet({
+      turnExecutor: async ({ cwd, prompt, modelId, runId }) => {
+        executorCwd = cwd;
+        assert.equal(prompt, 'implement the feature');
+        assert.equal(modelId, 'model-a');
+        assert.match(runId, /^flt_/);
+        writeFileSync(join(cwd, 'existing.txt'), 'after\n');
+        writeFileSync(join(cwd, 'new-file.ts'), 'export const fleet = true;\n');
+        return { turnId: 'turn-fleet', sessionId: 'session-fleet', status: 'completed', lastSnippet: 'implemented in isolation' };
+      },
+      onChange: (run) => events.push(`${run.id}:${run.status}`),
+    });
+    const run = await fleet.spawn({
+      repoPath: repo,
+      name: 'My Feature!',
+      baseRef: 'HEAD',
+      modelId: 'model-a',
+      prompt: 'implement the feature',
+      verifyCommand: 'test -f new-file.ts && grep -q after existing.txt',
+      wait: true,
+    });
+    assert.equal(run.status, 'completed');
+    assert.match(run.id, /^flt_[a-f0-9]{20}$/);
+    assert.match(run.branch, /^devinpp\/my-feature-[a-f0-9]{6}$/);
+    assert.equal(executorCwd, run.worktreePath);
+    assert.notEqual(run.worktreePath, repo);
+    assert.equal(existsSync(run.worktreePath), true);
+    assert.equal(readFileSync(join(repo, 'existing.txt'), 'utf8'), 'before\n');
+    assert.equal(existsSync(join(repo, 'new-file.ts')), false);
+    assert.equal(readFileSync(join(run.worktreePath, 'existing.txt'), 'utf8'), 'after\n');
+    assert.equal(run.turnId, 'turn-fleet');
+    assert.equal(run.sessionId, 'session-fleet');
+    assert.equal(run.lastSnippet, 'implemented in isolation');
+    assert.equal(run.verify?.ok, true);
+    assert.equal(run.verify?.exitCode, 0);
+    assert.equal(run.error, null);
+    assert.equal(run.diff.filesChanged, 2);
+    assert.equal(run.diff.insertions, 1);
+    assert.equal(run.diff.deletions, 1);
+    assert.equal(run.diff.dirtyFiles.includes('existing.txt'), true);
+    assert.equal(run.diff.dirtyFiles.includes('new-file.ts'), true);
+    assert.match(run.diff.diffStat ?? '', /existing\.txt/);
+    assert.equal(events.filter((item) => item === `${run.id}:running`).length >= 1, true);
+    assert.equal(events.includes(`${run.id}:verifying`), true);
+    assert.equal(events.at(-1), `${run.id}:completed`);
+
+    const inspected = inspectWorktreeDiff(run.worktreePath, run.baseSha);
+    assert.deepEqual(inspected, run.diff);
+    const patch = fleet.patch(run.id);
+    assert.match(patch, /diff --git a\/existing\.txt b\/existing\.txt/);
+    assert.match(patch, /\+after/);
+    assert.match(patch, /--- Untracked files ---\nnew-file\.ts/);
+    assert.equal(patch, readWorktreePatch(run.worktreePath, run.baseSha));
+    assert.deepEqual(fleet.refresh(run.id)?.diff, run.diff);
+
+    const directFailure = runWorktreeVerify(run.worktreePath, 'printf "%s\n" "api_key=sk_live_123" "--token ghp_abc"; exit 2');
+    assert.equal(directFailure.ok, false);
+    assert.equal(directFailure.exitCode, 2);
+    assert.equal(directFailure.outputTail?.includes('sk_live_123'), false);
+    assert.equal(directFailure.outputTail?.includes('ghp_abc'), false);
+    assert.match(directFailure.outputTail ?? '', /\[redacted\]/);
+    const reverified = fleet.verify(run.id, 'printf "%s\n" "api_key=sk_live_123" "--token ghp_abc"; exit 2');
+    assert.equal(reverified.status, 'completed');
+    assert.equal(reverified.verify?.ok, false);
+    assert.equal(reverified.verify?.exitCode, 2);
+    assert.equal(reverified.verify?.outputTail?.includes('sk_live_123'), false);
+    assert.equal(reverified.verify?.outputTail?.includes('ghp_abc'), false);
+
+    const recovered = new WorktreeFleet();
+    assert.equal(recovered.get(run.id)?.id, run.id);
+    assert.equal(fleet.get('../bad') as FleetRun | null, null);
+    assert.throws(() => fleet.remove(run.id), (error: any) => error?.statusCode === 409 && /pass force=true/.test(error.message));
+    assert.equal(spawnSync('git', ['add', 'existing.txt', 'new-file.ts'], { cwd: run.worktreePath }).status, 0);
+    assert.equal(spawnSync('git', ['commit', '-m', 'fleet change'], { cwd: run.worktreePath }).status, 0);
+    assert.equal(spawnSync('git', ['status', '--porcelain=v1'], { cwd: run.worktreePath, encoding: 'utf8' }).stdout.trim(), '');
+    assert.throws(() => fleet.remove(run.id), (error: any) => error?.statusCode === 409 && /pass force=true/.test(error.message));
+    await assert.rejects(fleet.spawn({ repoPath: repo, prompt: '   ' }), (error: any) => error?.statusCode === 400);
+    const removed = fleet.remove(run.id, { force: true, deleteBranch: true });
+    assert.equal(removed.status, 'removed');
+    assert.equal(existsSync(run.worktreePath), false);
+    assert.equal(spawnSync('git', ['branch', '--list', run.branch], { cwd: repo, encoding: 'utf8' }).stdout.trim(), '');
+    assert.equal(fleet.list().some((item) => item.id === run.id), false);
+    assert.equal(fleet.list({ includeRemoved: true }).find((item) => item.id === run.id)?.status, 'removed');
+  } finally {
+    if (priorFleetDir == null) delete process.env.DEVINPP_FLEET_DIR;
+    else process.env.DEVINPP_FLEET_DIR = priorFleetDir;
+    if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;
+    else process.env.DEVINPP_WORKTREES_DIR = priorWorktrees;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('worktree arena spawns concurrent model contenders from identical base sha with independent verification', { timeout: 15_000 }, async () => {
+  const { dir, repo } = initFleetTestRepo('devinpp-fleet-arena-');
+  const priorFleetDir = process.env.DEVINPP_FLEET_DIR;
+  const priorWorktrees = process.env.DEVINPP_WORKTREES_DIR;
+  process.env.DEVINPP_FLEET_DIR = join(dir, 'fleet-state');
+  process.env.DEVINPP_WORKTREES_DIR = join(dir, 'worktrees');
+  try {
+    let active = 0;
+    let maxActive = 0;
+    const fleet = new WorktreeFleet({
+      turnExecutor: async ({ cwd, modelId }) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        writeFileSync(join(cwd, 'contender.txt'), `winner ${modelId}\n`);
+        writeFileSync(join(cwd, 'existing.txt'), `solution ${modelId}\n`);
+        active -= 1;
+        return { status: 'completed', turnId: `turn-${modelId}`, sessionId: `session-${modelId}`, lastSnippet: `${modelId} finished` };
+      },
+    });
+    const baseSha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+    const arena = await fleet.spawnArena({
+      repoPath: repo,
+      name: 'Bakeoff',
+      baseRef: 'HEAD',
+      models: ['model-a', 'model-b', 'model-a', ' '],
+      prompt: 'solve the same task',
+      verifyCommand: 'grep -q winner contender.txt',
+      wait: true,
+    });
+    assert.match(arena.groupId, /^arena_[a-f0-9]{12}$/);
+    assert.equal(arena.runs.length, 2);
+    assert.equal(maxActive, 2);
+    const [first, second] = arena.runs;
+    assert.equal(first.groupId, arena.groupId);
+    assert.equal(second.groupId, arena.groupId);
+    assert.equal(first.baseSha, baseSha);
+    assert.equal(second.baseSha, baseSha);
+    assert.notEqual(first.worktreePath, second.worktreePath);
+    assert.notEqual(first.branch, second.branch);
+    assert.deepEqual(arena.runs.map((run) => run.status), ['completed', 'completed']);
+    assert.deepEqual(arena.runs.map((run) => run.verify?.ok), [true, true]);
+    for (const run of arena.runs) {
+      assert.equal(readFileSync(join(run.worktreePath, 'contender.txt'), 'utf8'), `winner ${run.modelId}\n`);
+      assert.equal(existsSync(join(repo, 'contender.txt')), false);
+      assert.equal(run.diff.filesChanged, 2);
+      assert.match(run.name, /^Bakeoff-model-/);
+    }
+    const firstModel = first.modelId;
+    const other = second.modelId === firstModel ? first : second;
+    assert.notEqual(other.modelId, firstModel);
+    assert.equal(fleet.list({ groupId: arena.groupId }).length, 2);
+    assert.deepEqual(fleet.list({ groupId: arena.groupId }).map((run) => run.id).sort(), arena.runs.map((run) => run.id).sort());
+    assert.notEqual(fleet.patch(first.id), fleet.patch(second.id));
+
+    await assert.rejects(fleet.spawnArena({ repoPath: repo, models: ['only'], prompt: 'x' }), (error: any) => error?.statusCode === 400);
+    await assert.rejects(fleet.spawnArena({ repoPath: repo, models: ['a', 'b', 'c', 'd', 'e'], prompt: 'x' }), (error: any) => error?.statusCode === 400);
+  } finally {
+    if (priorFleetDir == null) delete process.env.DEVINPP_FLEET_DIR;
+    else process.env.DEVINPP_FLEET_DIR = priorFleetDir;
+    if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;
+    else process.env.DEVINPP_WORKTREES_DIR = priorWorktrees;
     rmSync(dir, { recursive: true, force: true });
   }
 });
