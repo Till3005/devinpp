@@ -105,8 +105,8 @@ export function resolveBindAddress(config: RemoteBridgeConfig, candidates = disc
 }
 
 const PUBLIC_STATIC = new Set(['/', '/manifest.webmanifest', '/sw.js', '/design/devinpp-mark-white.png', '/design/devinpp-app-icon.png']);
-const READ_ROUTES = new Set(['/api/remote/me', '/api/state', '/api/usage', '/api/cloud', '/api/cloud-usage', '/api/analytics', '/api/search', '/api/session/transcript', '/api/create-options', '/api/turns', '/api/interactions', '/api/live-hooks', '/api/events', '/api/events/stream', '/api/queue', '/api/bookmarks', '/api/proofs', '/api/ped/status', '/api/reviews', '/api/review', '/api/fleet', '/api/fleet/patch']);
-const STEER_ROUTES = new Set(['/api/steer', '/api/interrupt', '/api/queue', '/api/queue/cancel', '/api/priority', '/api/bookmarks', '/api/chain/add', '/api/ped/mission', '/api/review', '/api/review/apply-fixes']);
+const READ_ROUTES = new Set(['/api/remote/me', '/api/state', '/api/usage', '/api/cloud', '/api/cloud-usage', '/api/analytics', '/api/search', '/api/session/transcript', '/api/create-options', '/api/turns', '/api/interactions', '/api/live-hooks', '/api/events', '/api/events/stream', '/api/queue', '/api/bookmarks', '/api/proofs', '/api/ped/status', '/api/reviews', '/api/review', '/api/fleet']);
+const STEER_ROUTES = new Set(['/api/steer', '/api/interrupt', '/api/queue', '/api/queue/cancel', '/api/priority', '/api/bookmarks', '/api/chain/add', '/api/review', '/api/review/apply-fixes']);
 
 export function requiredRemoteScope(method: string, pathname: string): RemoteScope | 'public_pair' | 'deny' {
   const verb = method.toUpperCase();

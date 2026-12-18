@@ -1306,13 +1306,14 @@ export function serve() {
         return jsonFor(req, res, { runs: worktreeFleet?.list({ includeRemoved: url.searchParams.get('all') === '1', groupId: url.searchParams.get('groupId') ?? undefined }) ?? [] });
       }
       if (url.pathname === '/api/fleet/patch' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
         const id = String(url.searchParams.get('id') ?? '');
         if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
         return jsonFor(req, res, { id, patch: worktreeFleet.patch(id) });
       }
       if (url.pathname === '/api/hygiene' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
-        return jsonFor(req, res, auditDevinStorage({ logRetentionDays: Number(url.searchParams.get('days') ?? undefined) }));
+        return jsonFor(req, res, auditDevinStorage({ logRetentionDays: url.searchParams.get('days') ? Number(url.searchParams.get('days')) : undefined }));
       }
       if (url.pathname === '/api/memory' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
@@ -1752,6 +1753,7 @@ export function serve() {
         return jsonFor(req, res, { ok: true, gate, policy: loadPedPolicy() });
       }
       if (url.pathname === '/api/ped/mission' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
         const patch = await readJsonBody(req);
         const sessionId = validApiSessionId(patch.sessionId);
         if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);

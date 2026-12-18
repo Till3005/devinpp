@@ -6,7 +6,7 @@
         {
           "type": "command",
           "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
-          "timeout": 3
+          "timeout": 6
         }
       ]
     }
@@ -66,7 +66,7 @@
         {
           "type": "command",
           "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
-          "timeout": 180
+          "timeout": 210
         }
       ]
     }
@@ -78,7 +78,7 @@
         {
           "type": "command",
           "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
-          "timeout": 5
+          "timeout": 10
         }
       ]
     }
@@ -90,7 +90,7 @@
         {
           "type": "command",
           "command": "sh -c 'node \"$HOME/.config/devinpp/devinpp-hook.mjs\" 2>/dev/null || true'",
-          "timeout": 3
+          "timeout": 6
         }
       ]
     }

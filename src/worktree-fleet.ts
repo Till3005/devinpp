@@ -367,15 +367,14 @@ export class WorktreeFleet {
     this.#persist(run);
   }
 
-  async #spawnPrepared(opts: {
+  #prepareRun(opts: {
     resolved: { repoRoot: string; baseRef: string; baseSha: string };
     name?: string | null;
     modelId?: string | null;
     prompt: string;
     verifyCommand?: string | null;
     groupId?: string | null;
-    wait?: boolean;
-  }): Promise<FleetRun> {
+  }): FleetRun {
     const suffix = randomBytes(3).toString('hex');
     const slug = slugify(opts.name, 'run');
     const name = cleanName(opts.name, `run-${suffix}`);
@@ -387,7 +386,7 @@ export class WorktreeFleet {
     if (add.status !== 0) {
       throw statusError(`git worktree add failed: ${String(add.stderr ?? add.stdout ?? 'unknown error').trim().slice(0, 500)}`, 400);
     }
-    const run: FleetRun = {
+    return {
       id: `flt_${randomBytes(10).toString('hex')}`,
       groupId: cleanNullable(opts.groupId, 100),
       name,
@@ -410,6 +409,24 @@ export class WorktreeFleet {
       lastSnippet: null,
       error: null,
     };
+  }
+
+  #rollbackPreparedRun(run: FleetRun) {
+    git(run.repoRoot, ['worktree', 'remove', '--force', run.worktreePath], 15_000);
+    git(run.repoRoot, ['worktree', 'prune'], 10_000);
+    if (run.branch.startsWith('devinpp/')) git(run.repoRoot, ['branch', '-D', run.branch], 10_000);
+  }
+
+  async #spawnPrepared(opts: {
+    resolved: { repoRoot: string; baseRef: string; baseSha: string };
+    name?: string | null;
+    modelId?: string | null;
+    prompt: string;
+    verifyCommand?: string | null;
+    groupId?: string | null;
+    wait?: boolean;
+  }): Promise<FleetRun> {
+    const run = this.#prepareRun(opts);
     this.#persist(run);
     const completion = this.#execute(run, this.#turnExecutor);
     if (opts.wait === true) await completion;
@@ -450,16 +467,28 @@ export class WorktreeFleet {
     const resolved = resolveGitRepoRoot(opts.repoPath, opts.baseRef);
     const groupId = `arena_${randomBytes(6).toString('hex')}`;
     const baseName = cleanName(opts.name, 'arena');
-    const runs = await Promise.all(models.map((model) => this.#spawnPrepared({
-      resolved,
-      name: `${baseName}-${slugify(model, 'model', 18)}`,
-      modelId: model,
-      prompt,
-      verifyCommand: opts.verifyCommand,
-      groupId,
-      wait: opts.wait,
-    })));
-    return { groupId, runs };
+    const prepared: FleetRun[] = [];
+    try {
+      for (const model of models) {
+        prepared.push(this.#prepareRun({
+          resolved,
+          name: `${baseName}-${slugify(model, 'model', 18)}`,
+          modelId: model,
+          prompt,
+          verifyCommand: opts.verifyCommand,
+          groupId,
+        }));
+      }
+    } catch (error) {
+      for (const run of prepared) this.#rollbackPreparedRun(run);
+      throw error;
+    }
+    const completions = prepared.map((run) => {
+      this.#persist(run);
+      return this.#execute(run, this.#turnExecutor);
+    });
+    if (opts.wait === true) await Promise.all(completions);
+    return { groupId, runs: prepared.map(copyRun) };
   }
 
   list(opts: { includeRemoved?: boolean; groupId?: string; limit?: number } = {}): FleetRun[] {

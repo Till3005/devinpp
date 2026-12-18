@@ -167,42 +167,126 @@ function boundedList(value: unknown, maxEntries: number, maxChars: number): stri
   return out;
 }
 
+function boundedString(value: unknown, maxChars: number): string | null {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim();
+  return clean ? clean.slice(0, maxChars) : null;
+}
+
+function boundedNumber(value: unknown, min: number, max: number): number | null {
+  if (value == null) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, n));
+}
+
+function boundedCounter(value: unknown, max = 1_000_000): number {
+  return Math.max(0, Math.min(max, Math.floor(Number(value) || 0)));
+}
+
+function sanitizeToolTraceEntry(value: unknown): ToolTraceEntry | null {
+  if (!value || typeof value !== 'object') return null;
+  const entry = value as Record<string, unknown>;
+  return {
+    at: boundedString(entry.at, 80) ?? new Date(0).toISOString(),
+    toolName: boundedString(entry.toolName, 100),
+    target: boundedString(entry.target, 500),
+    ok: entry.ok !== false,
+    errorHash: boundedString(entry.errorHash, 128),
+    filePath: boundedString(entry.filePath, 500),
+  };
+}
+
+function sanitizeCheckResultEntry(value: unknown): CheckResultEntry | null {
+  if (!value || typeof value !== 'object') return null;
+  const entry = value as Record<string, unknown>;
+  return {
+    at: boundedString(entry.at, 80) ?? new Date(0).toISOString(),
+    command: boundedString(entry.command, 500) ?? '',
+    ok: entry.ok === true,
+    status: boundedCounter(entry.status, 1_000_000),
+    outputTail: boundedString(entry.outputTail, 1200),
+  };
+}
+
+function boundedEntries<T>(value: unknown, maxEntries: number, sanitize: (entry: unknown) => T | null): T[] {
+  if (!Array.isArray(value)) return [];
+  const out: T[] = [];
+  for (const entry of value.slice(-maxEntries)) {
+    const clean = sanitize(entry);
+    if (clean) out.push(clean);
+  }
+  return out.slice(-maxEntries);
+}
+
+function boundedJsonValue(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.slice(0, 500);
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.max(-1_000_000_000, Math.min(1_000_000_000, value)) : 0;
+  if (typeof value === 'boolean' || value == null) return value;
+  if (depth >= 2) return null;
+  if (Array.isArray(value)) return value.slice(0, 20).map((entry) => boundedJsonValue(entry, depth + 1));
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>).slice(0, 20)) out[key.slice(0, 80)] = boundedJsonValue(entry, depth + 1);
+    return out;
+  }
+  return null;
+}
+
+function boundedUnknownList(value: unknown, maxEntries: number): unknown[] {
+  return Array.isArray(value) ? value.slice(-maxEntries).map((entry) => boundedJsonValue(entry)) : [];
+}
+
+function sanitizeGitSnapshot(value: unknown): GitSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  return {
+    capturedAt: boundedString(raw.capturedAt, 80) ?? new Date(0).toISOString(),
+    branch: boundedString(raw.branch, 160),
+    head: boundedString(raw.head, 80),
+    dirtyFiles: boundedList(raw.dirtyFiles, 25, 400),
+    dirtyCount: boundedCounter(raw.dirtyCount, 100_000),
+    diffStat: boundedString(raw.diffStat, 400),
+  };
+}
+
 function sanitizeCapsule(raw: any): SessionCapsule | null {
   const sessionId = typeof raw?.sessionId === 'string' ? raw.sessionId : null;
   if (!sessionId || !validSessionId(sessionId)) return null;
   const base = emptyCapsule(sessionId);
   return {
     ...base,
-    ...raw,
     sessionId,
-    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : base.createdAt,
-    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt,
-    projectDir: typeof raw.projectDir === 'string' ? raw.projectDir : null,
-    mission: typeof raw.mission === 'string' ? raw.mission : null,
-    pinnedMission: raw.pinnedMission === true,
-    decisions: boundedList(raw.decisions, 15, 240),
-    doNotTouch: boundedList(raw.doNotTouch, 15, 240),
-    touchedFiles: boundedList(raw.touchedFiles, 40, 400),
-    recentTools: Array.isArray(raw.recentTools) ? raw.recentTools.slice(-30) : [],
-    recentChecks: Array.isArray(raw.recentChecks) ? raw.recentChecks.slice(-15) : [],
-    git: raw.git && typeof raw.git === 'object' ? raw.git : null,
-    contextPct: Number.isFinite(Number(raw.contextPct)) ? Number(raw.contextPct) : null,
-    lastVerifiedAt: typeof raw.lastVerifiedAt === 'string' ? raw.lastVerifiedAt : null,
-    lastVerifyOk: typeof raw.lastVerifyOk === 'boolean' ? raw.lastVerifyOk : null,
-    lastVerifyCommand: typeof raw.lastVerifyCommand === 'string' ? raw.lastVerifyCommand : null,
-    editedSinceVerify: raw.editedSinceVerify === true,
+    createdAt: boundedString(raw?.createdAt, 80) ?? base.createdAt,
+    updatedAt: boundedString(raw?.updatedAt, 80) ?? base.updatedAt,
+    projectDir: boundedString(raw?.projectDir, 500),
+    mission: boundedString(raw?.mission, 1200),
+    pinnedMission: raw?.pinnedMission === true,
+    decisions: boundedList(raw?.decisions, 20, 240),
+    doNotTouch: boundedList(raw?.doNotTouch, 20, 240),
+    touchedFiles: boundedList(raw?.touchedFiles, 40, 400),
+    recentTools: boundedEntries(raw?.recentTools, 15, sanitizeToolTraceEntry),
+    recentChecks: boundedEntries(raw?.recentChecks, 10, sanitizeCheckResultEntry),
+    git: sanitizeGitSnapshot(raw?.git),
+    contextPct: boundedNumber(raw?.contextPct, 0, 1000),
+    lastVerifiedAt: boundedString(raw?.lastVerifiedAt, 80),
+    lastVerifyOk: typeof raw?.lastVerifyOk === 'boolean' ? raw.lastVerifyOk : null,
+    lastVerifyCommand: boundedString(raw?.lastVerifyCommand, 500),
+    editedSinceVerify: raw?.editedSinceVerify === true,
     stopGate: {
-      loops: Math.max(0, Math.min(100, Number(raw.stopGate?.loops) || 0)),
-      lastErrorHash: typeof raw.stopGate?.lastErrorHash === 'string' ? raw.stopGate.lastErrorHash : null,
-      command: typeof raw.stopGate?.command === 'string' ? raw.stopGate.command : null,
-      status: typeof raw.stopGate?.status === 'string' ? raw.stopGate.status : null,
-      updatedAt: typeof raw.stopGate?.updatedAt === 'string' ? raw.stopGate.updatedAt : null,
+      loops: Math.max(0, Math.min(100, Number(raw?.stopGate?.loops) || 0)),
+      lastErrorHash: boundedString(raw?.stopGate?.lastErrorHash, 128),
+      command: boundedString(raw?.stopGate?.command, 500),
+      status: boundedString(raw?.stopGate?.status, 100),
+      updatedAt: boundedString(raw?.stopGate?.updatedAt, 80),
     },
-    doomLoop: raw.doomLoop && typeof raw.doomLoop === 'object'
-      ? { active: raw.doomLoop.active === true, kind: typeof raw.doomLoop.kind === 'string' ? raw.doomLoop.kind : null, detail: typeof raw.doomLoop.detail === 'string' ? raw.doomLoop.detail : null }
+    doomLoop: raw?.doomLoop && typeof raw.doomLoop === 'object'
+      ? { active: raw.doomLoop.active === true, kind: boundedString(raw.doomLoop.kind, 100), detail: boundedString(raw.doomLoop.detail, 500) }
       : null,
-    shieldBlocks: Math.max(0, Number(raw.shieldBlocks) || 0),
-    compactionCount: Math.max(0, Number(raw.compactionCount) || 0),
+    shieldBlocks: boundedCounter(raw?.shieldBlocks),
+    compactionCount: boundedCounter(raw?.compactionCount),
+    ...(Array.isArray(raw?.recentFailures) ? { recentFailures: boundedUnknownList(raw.recentFailures, 12) } : {}),
+    ...(Array.isArray(raw?.recentEdits) ? { recentEdits: boundedUnknownList(raw.recentEdits, 16) } : {}),
   };
 }
 
@@ -247,8 +331,8 @@ export function updateCapsuleMission(sessionId: string, patch: { mission?: strin
     capsule.mission = cleanBoundedString(patch.mission, 1200);
     capsule.pinnedMission = Boolean(capsule.mission);
   }
-  if (patch.decisions) capsule.decisions = boundedList(patch.decisions, 15, 240);
-  if (patch.doNotTouch) capsule.doNotTouch = boundedList(patch.doNotTouch, 15, 240);
+  if (patch.decisions) capsule.decisions = boundedList(patch.decisions, 20, 240);
+  if (patch.doNotTouch) capsule.doNotTouch = boundedList(patch.doNotTouch, 20, 240);
   if (Object.hasOwn(patch, 'projectDir')) capsule.projectDir = cleanBoundedString(patch.projectDir, 500);
   return writeCapsule(capsule, dir);
 }
@@ -327,7 +411,6 @@ function rmTargetDangerous(target: string): boolean {
 function dangerousRm(tokens: string[]): string | null {
   if (tokens[0] !== 'rm' && tokens[1] !== 'rm' && tokens[2] !== 'rm') return null;
   const rmIndex = tokens.indexOf('rm');
-  if (rmIndex < 0) return null;
   let recursive = false;
   let force = false;
   const targets: string[] = [];
@@ -382,7 +465,7 @@ function dangerousGit(tokens: string[]): string | null {
 function sensitiveShellTarget(command: string): boolean {
   const sensitive = /(?:~\/\.ssh\/|\$HOME\/\.ssh\/|\/\.ssh\/|~\/\.aws\/credentials|\.aws\/credentials|credentials\.toml|\/etc\/passwd|\/etc\/shadow)/i;
   if (!sensitive.test(command)) return false;
-  return /(?:^|\s)(?:cat|cp|scp|rsync|curl|wget|nc|ncat|tee)\b/.test(command) || /(?:^|\s)(?:>+|>>)/.test(command) || />\s*(?:~|\$HOME|[^\s]*(?:credentials\.toml|\.ssh\/|\.aws\/credentials|\/etc\/passwd|\/etc\/shadow))/.test(command);
+  return /(?:^|\s)(?:cat|cp|scp|rsync|curl|wget|nc|ncat|tee)\b/.test(command) || />\s*(?:~|\$HOME|[^\s]*(?:credentials\.toml|\.ssh\/|\.aws\/credentials|\/etc\/passwd|\/etc\/shadow))/.test(command);
 }
 
 function commandShieldHit(command: string): { ruleId: string; reason: string } | null {
@@ -570,7 +653,7 @@ function hashFailureTail(text: string): string {
   return createHash('sha256').update(normalized).digest('hex').slice(0, 24);
 }
 
-export function evaluateFinishGate(capsule: SessionCapsule, rule: FinishGateRule, opts: { cwd: string; stopHookActive?: boolean; runCommand?: (cmd: string, cwd: string, timeoutMs: number) => { status: number; stdout: string; stderr: string; timedOut?: boolean } }): FinishGateEvaluation {
+export function evaluateFinishGate(capsule: SessionCapsule, rule: FinishGateRule, opts: { cwd: string; runCommand?: (cmd: string, cwd: string, timeoutMs: number) => { status: number; stdout: string; stderr: string; timedOut?: boolean } }): FinishGateEvaluation {
   if (!rule.enabled) return { decision: 'allow', status: 'skipped', reason: 'gate disabled', nextLoops: capsule.stopGate.loops, errorHash: null };
   if (!capsule.editedSinceVerify) return { decision: 'allow', status: 'skipped', reason: 'no edits since last verification', nextLoops: 0, errorHash: null };
   if (capsule.stopGate.loops >= rule.maxLoops) return { decision: 'allow', status: 'circuit_broken', reason: `finish gate loop budget exhausted (${capsule.stopGate.loops}/${rule.maxLoops})`, nextLoops: capsule.stopGate.loops, errorHash: capsule.stopGate.lastErrorHash };
@@ -640,7 +723,7 @@ export function buildFreshHandoffPrompt(opts: { sessionId: string; cwd: string; 
     'Context pressure is a budgeting signal, never permission to abandon acceptance criteria or skip verification.',
   ];
   if (opts.extraNote) lines.push('', `Extra Note\n${opts.extraNote}`);
-  return clip(lines.filter((line) => line != null).join('\n'), 6000);
+  return clip(lines.join('\n'), 6000);
 }
 
 function toolTarget(toolName: string | null, input: Record<string, unknown>): string | null {
@@ -774,7 +857,7 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
 
   if (eventName === 'PostToolUse') {
     const trace = traceEntry(payload);
-    pushRecent(capsule.recentTools, trace, 30);
+    pushRecent(capsule.recentTools, trace, 15);
     if (trace.filePath) {
       if (trace.ok) pushUniqueBounded(capsule.touchedFiles, trace.filePath, 40);
       capsule.editedSinceVerify = true;
@@ -785,7 +868,7 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
       capsule.lastVerifyOk = trace.ok;
       capsule.lastVerifyCommand = trace.target;
       if (trace.ok) capsule.editedSinceVerify = false;
-      pushRecent(capsule.recentChecks, { at: trace.at, command: trace.target, ok: trace.ok, status: trace.ok ? 0 : 1, outputTail: null }, 15);
+      pushRecent(capsule.recentChecks, { at: trace.at, command: trace.target, ok: trace.ok, status: trace.ok ? 0 : 1, outputTail: null }, 10);
     }
     doomLoop = detectDoomLoop(capsule.recentTools, capsule.editedSinceVerify, policy);
     capsule.doomLoop = doomLoop.triggered ? { active: true, kind: doomLoop.kind, detail: doomLoop.detail } : { active: false, kind: null, detail: null };
@@ -812,7 +895,7 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
     const cwd = capsule.projectDir ?? opts.projectDir ?? (process.env.DEVIN_PROJECT_DIR || null);
     const rule = cwd ? findMatchingFinishGate(policy, sessionId, cwd) : null;
     if (rule && cwd) {
-      finishGate = evaluateFinishGate(capsule, rule, { cwd, stopHookActive: payload.stop_hook_active === true, runCommand: opts.runCommand });
+      finishGate = evaluateFinishGate(capsule, rule, { cwd, runCommand: opts.runCommand });
       const at = nowIso();
       capsule.stopGate = {
         loops: finishGate.nextLoops,
@@ -827,12 +910,12 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
         capsule.lastVerifyOk = true;
         capsule.lastVerifyCommand = rule.command;
         capsule.stopGate.lastErrorHash = null;
-        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: true, status: 0, outputTail: null }, 15);
+        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: true, status: 0, outputTail: null }, 10);
       } else if (finishGate.status === 'blocked' || finishGate.status === 'circuit_broken') {
         capsule.lastVerifiedAt = at;
         capsule.lastVerifyOk = false;
         capsule.lastVerifyCommand = rule.command;
-        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: false, status: 1, outputTail: finishGate.outputTail ?? null }, 15);
+        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: false, status: 1, outputTail: finishGate.outputTail ?? null }, 10);
       }
       if (finishGate.decision === 'block') output = { decision: 'block', reason: finishGate.reason };
     }

@@ -931,9 +931,9 @@ async function main() {
 
   if (cmd === 'chain') {
     const sessionId = args[1];
-    const text = args.slice(2).filter((arg) => !arg.startsWith('--queue=')).join(' ').trim();
+    const text = positionalsAfter(2, ['queue']).join(' ').trim();
     if (!sessionId || !text) throw new Error('usage: chain <sessionId> <prompt...>');
-    const queuePath = flag('queue') ?? '.devinpp/queue.json';
+    const queuePath = flagValue('queue') ?? '.devinpp/queue.json';
     const item = addChainStep(queuePath, sessionId, text, { priority: sessionPriority(sessionId), reason: 'cli-chain' });
     console.log(`chain step ${item.stepIndex} queued as ${item.id} for ${sessionId}`);
     return;

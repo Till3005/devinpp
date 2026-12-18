@@ -155,11 +155,141 @@ function emptyCapsule(sessionId) {
   };
 }
 
+function boundedString(value, maxChars) {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim();
+  return clean ? clean.slice(0, maxChars) : null;
+}
+
+function boundedNumber(value, min, max) {
+  if (value == null) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, n));
+}
+
+function boundedCounter(value, max = 1_000_000) {
+  return Math.max(0, Math.min(max, Math.floor(Number(value) || 0)));
+}
+
+function boundedList(value, maxEntries, maxChars) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const entry of value) {
+    const clean = cleanText(entry, maxChars);
+    if (clean && !out.includes(clean)) out.push(clean);
+    if (out.length >= maxEntries) break;
+  }
+  return out;
+}
+
+function sanitizeToolTraceEntry(value) {
+  if (!value || typeof value !== 'object') return null;
+  return {
+    at: boundedString(value.at, 80) ?? new Date(0).toISOString(),
+    toolName: boundedString(value.toolName, 100),
+    target: boundedString(value.target, 500),
+    ok: value.ok !== false,
+    errorHash: boundedString(value.errorHash, 128),
+    filePath: boundedString(value.filePath, 500),
+  };
+}
+
+function sanitizeCheckResultEntry(value) {
+  if (!value || typeof value !== 'object') return null;
+  return {
+    at: boundedString(value.at, 80) ?? new Date(0).toISOString(),
+    command: boundedString(value.command, 500) ?? '',
+    ok: value.ok === true,
+    status: boundedCounter(value.status),
+    outputTail: boundedString(value.outputTail, 1200),
+  };
+}
+
+function boundedEntries(value, maxEntries, sanitize) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const entry of value.slice(-maxEntries)) {
+    const clean = sanitize(entry);
+    if (clean) out.push(clean);
+  }
+  return out.slice(-maxEntries);
+}
+
+function boundedJsonValue(value, depth = 0) {
+  if (typeof value === 'string') return value.slice(0, 500);
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.max(-1_000_000_000, Math.min(1_000_000_000, value)) : 0;
+  if (typeof value === 'boolean' || value == null) return value;
+  if (depth >= 2) return null;
+  if (Array.isArray(value)) return value.slice(0, 20).map((entry) => boundedJsonValue(entry, depth + 1));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [key, entry] of Object.entries(value).slice(0, 20)) out[key.slice(0, 80)] = boundedJsonValue(entry, depth + 1);
+    return out;
+  }
+  return null;
+}
+
+function boundedUnknownList(value, maxEntries) {
+  return Array.isArray(value) ? value.slice(-maxEntries).map((entry) => boundedJsonValue(entry)) : [];
+}
+
+function sanitizeGitSnapshot(value) {
+  if (!value || typeof value !== 'object') return null;
+  return {
+    capturedAt: boundedString(value.capturedAt, 80) ?? new Date(0).toISOString(),
+    branch: boundedString(value.branch, 160),
+    head: boundedString(value.head, 80),
+    dirtyFiles: boundedList(value.dirtyFiles, 25, 400),
+    dirtyCount: boundedCounter(value.dirtyCount, 100_000),
+    diffStat: boundedString(value.diffStat, 400),
+  };
+}
+
+function sanitizeCapsule(raw) {
+  const sessionId = typeof raw?.sessionId === 'string' ? raw.sessionId : null;
+  if (!sessionId || !sessionIdPattern.test(sessionId)) return null;
+  const base = emptyCapsule(sessionId);
+  return {
+    ...base,
+    sessionId,
+    createdAt: boundedString(raw?.createdAt, 80) ?? base.createdAt,
+    updatedAt: boundedString(raw?.updatedAt, 80) ?? base.updatedAt,
+    projectDir: boundedString(raw?.projectDir, 500),
+    mission: boundedString(raw?.mission, 1200),
+    pinnedMission: raw?.pinnedMission === true,
+    decisions: boundedList(raw?.decisions, 20, 240),
+    doNotTouch: boundedList(raw?.doNotTouch, 20, 240),
+    touchedFiles: boundedList(raw?.touchedFiles, 40, 400),
+    recentTools: boundedEntries(raw?.recentTools, 15, sanitizeToolTraceEntry),
+    recentChecks: boundedEntries(raw?.recentChecks, 10, sanitizeCheckResultEntry),
+    git: sanitizeGitSnapshot(raw?.git),
+    contextPct: boundedNumber(raw?.contextPct, 0, 1000),
+    lastVerifiedAt: boundedString(raw?.lastVerifiedAt, 80),
+    lastVerifyOk: typeof raw?.lastVerifyOk === 'boolean' ? raw.lastVerifyOk : null,
+    lastVerifyCommand: boundedString(raw?.lastVerifyCommand, 500),
+    editedSinceVerify: raw?.editedSinceVerify === true,
+    stopGate: {
+      loops: Math.max(0, Math.min(100, Number(raw?.stopGate?.loops) || 0)),
+      lastErrorHash: boundedString(raw?.stopGate?.lastErrorHash, 128),
+      command: boundedString(raw?.stopGate?.command, 500),
+      status: boundedString(raw?.stopGate?.status, 100),
+      updatedAt: boundedString(raw?.stopGate?.updatedAt, 80),
+    },
+    doomLoop: raw?.doomLoop && typeof raw.doomLoop === 'object'
+      ? { active: raw.doomLoop.active === true, kind: boundedString(raw.doomLoop.kind, 100), detail: boundedString(raw.doomLoop.detail, 500) }
+      : null,
+    shieldBlocks: boundedCounter(raw?.shieldBlocks),
+    compactionCount: boundedCounter(raw?.compactionCount),
+    ...(Array.isArray(raw?.recentFailures) ? { recentFailures: boundedUnknownList(raw.recentFailures, 12) } : {}),
+    ...(Array.isArray(raw?.recentEdits) ? { recentEdits: boundedUnknownList(raw.recentEdits, 16) } : {}),
+  };
+}
+
 function readCapsule(sessionId) {
   if (!sessionIdPattern.test(sessionId)) return null;
   try {
-    const raw = JSON.parse(readFileSync(join(capsulesDir(), `${sessionId}.json`), 'utf8'));
-    return { ...emptyCapsule(sessionId), ...raw, sessionId };
+    return sanitizeCapsule(JSON.parse(readFileSync(join(capsulesDir(), `${sessionId}.json`), 'utf8')));
   } catch {
     return null;
   }
@@ -167,9 +297,10 @@ function readCapsule(sessionId) {
 
 function writeCapsule(capsule) {
   if (!sessionIdPattern.test(capsule.sessionId)) throw new Error('invalid session id');
-  capsule.updatedAt = nowIso();
-  atomicWriteJson(join(capsulesDir(), `${capsule.sessionId}.json`), capsule);
-  return capsule;
+  const clean = sanitizeCapsule({ ...capsule, updatedAt: nowIso() });
+  if (!clean) throw new Error('invalid capsule');
+  atomicWriteJson(join(capsulesDir(), `${capsule.sessionId}.json`), clean);
+  return clean;
 }
 
 function appendShieldAudit(entry) {
@@ -681,7 +812,7 @@ function processHookEvent(payload) {
 
   if (eventName === 'PostToolUse') {
     const trace = traceEntry(payload);
-    pushRecent(capsule.recentTools, trace, 30);
+    pushRecent(capsule.recentTools, trace, 15);
     if (trace.filePath) {
       if (trace.ok) pushUniqueBounded(capsule.touchedFiles, trace.filePath, 40);
       capsule.editedSinceVerify = true;
@@ -692,7 +823,7 @@ function processHookEvent(payload) {
       capsule.lastVerifyOk = trace.ok;
       capsule.lastVerifyCommand = trace.target;
       if (trace.ok) capsule.editedSinceVerify = false;
-      pushRecent(capsule.recentChecks, { at: trace.at, command: trace.target, ok: trace.ok, status: trace.ok ? 0 : 1, outputTail: null }, 15);
+      pushRecent(capsule.recentChecks, { at: trace.at, command: trace.target, ok: trace.ok, status: trace.ok ? 0 : 1, outputTail: null }, 10);
     }
     const doomLoop = detectDoomLoop(capsule.recentTools, capsule.editedSinceVerify, policy);
     capsule.doomLoop = doomLoop.triggered ? { active: true, kind: doomLoop.kind, detail: doomLoop.detail } : { active: false, kind: null, detail: null };
@@ -719,7 +850,7 @@ function processHookEvent(payload) {
     const cwd = capsule.projectDir ?? (process.env.DEVIN_PROJECT_DIR || null);
     const rule = cwd ? findMatchingFinishGate(policy, sessionId, cwd) : null;
     if (rule && cwd) {
-      const finishGate = evaluateFinishGate(capsule, rule, { cwd, stopHookActive: payload.stop_hook_active === true });
+      const finishGate = evaluateFinishGate(capsule, rule, { cwd });
       const at = nowIso();
       capsule.stopGate = {
         loops: finishGate.nextLoops,
@@ -734,12 +865,12 @@ function processHookEvent(payload) {
         capsule.lastVerifyOk = true;
         capsule.lastVerifyCommand = rule.command;
         capsule.stopGate.lastErrorHash = null;
-        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: true, status: 0, outputTail: null }, 15);
+        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: true, status: 0, outputTail: null }, 10);
       } else if (finishGate.status === 'blocked' || finishGate.status === 'circuit_broken') {
         capsule.lastVerifiedAt = at;
         capsule.lastVerifyOk = false;
         capsule.lastVerifyCommand = rule.command;
-        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: false, status: 1, outputTail: finishGate.outputTail ?? null }, 15);
+        pushRecent(capsule.recentChecks, { at, command: rule.command, ok: false, status: 1, outputTail: finishGate.outputTail ?? null }, 10);
       }
       if (finishGate.decision === 'block') output = { decision: 'block', reason: finishGate.reason };
     }

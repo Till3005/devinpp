@@ -82,27 +82,6 @@ function lstatSafe(path: string) {
   }
 }
 
-function walkFootprint(path: string): FileFootprint {
-  const stat = lstatSafe(path);
-  if (!stat || stat.isSymbolicLink()) return { bytes: 0, files: 0 };
-  if (stat.isFile()) return { bytes: stat.size, files: 1 };
-  if (!stat.isDirectory()) return { bytes: 0, files: 0 };
-  let bytes = 0;
-  let files = 0;
-  let children: string[] = [];
-  try {
-    children = readdirSync(path);
-  } catch {
-    return { bytes: 0, files: 0 };
-  }
-  for (const child of children) {
-    const footprint = walkFootprint(join(path, child));
-    bytes += footprint.bytes;
-    files += footprint.files;
-  }
-  return { bytes, files };
-}
-
 function walkRegularFiles(path: string): RegularFileEntry[] {
   const stat = lstatSafe(path);
   if (!stat || stat.isSymbolicLink()) return [];
@@ -115,6 +94,49 @@ function walkRegularFiles(path: string): RegularFileEntry[] {
     return [];
   }
   return children.flatMap((child) => walkRegularFiles(join(path, child)));
+}
+
+interface AuditTreeWalk {
+  total: FileFootprint;
+  footprints: Map<string, FileFootprint>;
+  logFiles: RegularFileEntry[];
+}
+
+function copyFootprint(footprint: FileFootprint): FileFootprint {
+  return { bytes: footprint.bytes, files: footprint.files };
+}
+
+function walkAuditTree(rootDir: string, targetPaths: Set<string>, logDir: string): AuditTreeWalk {
+  const footprints = new Map<string, FileFootprint>();
+  const logFiles: RegularFileEntry[] = [];
+  const walk = (path: string, insideLogs: boolean): FileFootprint => {
+    const stat = lstatSafe(path);
+    if (!stat || stat.isSymbolicLink()) return { bytes: 0, files: 0 };
+    let footprint: FileFootprint;
+    if (stat.isFile()) {
+      footprint = { bytes: stat.size, files: 1 };
+      if (insideLogs) logFiles.push({ path, bytes: stat.size, mtimeMs: stat.mtimeMs });
+    } else if (stat.isDirectory()) {
+      footprint = { bytes: 0, files: 0 };
+      let children: string[] = [];
+      try {
+        children = readdirSync(path);
+      } catch {
+        children = [];
+      }
+      const childInsideLogs = insideLogs || path === logDir;
+      for (const child of children) {
+        const childFootprint = walk(join(path, child), childInsideLogs);
+        footprint.bytes += childFootprint.bytes;
+        footprint.files += childFootprint.files;
+      }
+    } else {
+      footprint = { bytes: 0, files: 0 };
+    }
+    if (targetPaths.has(path)) footprints.set(path, copyFootprint(footprint));
+    return footprint;
+  };
+  return { total: walk(rootDir, false), footprints, logFiles };
 }
 
 function fileSize(path: string) {
@@ -160,16 +182,16 @@ function inspectLocks(lockDir: string, isPidAlive: (pid: number) => boolean): St
       sessionId: name.slice(0, -5),
       path,
       pid,
-      alive: pid == null ? false : isPidAlive(pid) === true,
+      alive: pid == null ? false : isPidAlive(pid),
       mtimeMs: stat.mtimeMs,
     });
   }
   return out;
 }
 
-function oldLogFiles(logDir: string, retentionDays: number, nowMs: number) {
+function classifyOldLogFiles(candidates: RegularFileEntry[], retentionDays: number, nowMs: number) {
   const cutoff = nowMs - retentionDays * 86_400_000;
-  const files = walkRegularFiles(logDir).filter((file) => file.mtimeMs < cutoff);
+  const files = candidates.filter((file) => file.mtimeMs < cutoff);
   return {
     files,
     count: files.length,
@@ -178,8 +200,11 @@ function oldLogFiles(logDir: string, retentionDays: number, nowMs: number) {
   };
 }
 
-function bucket(name: string, path: string, reclaimableBytes: number, note: string): StorageBucket {
-  const footprint = walkFootprint(path);
+function oldLogFiles(logDir: string, retentionDays: number, nowMs: number) {
+  return classifyOldLogFiles(walkRegularFiles(logDir), retentionDays, nowMs);
+}
+
+function bucket(name: string, path: string, reclaimableBytes: number, note: string, footprint: FileFootprint): StorageBucket {
   return { name, path, bytes: footprint.bytes, files: footprint.files, reclaimableBytes, note };
 }
 
@@ -269,8 +294,8 @@ function inspectSqlite(dbPath: string, lockedIds: Set<string>) {
   return result;
 }
 
-function inspectVersions(versionsDir: string) {
-  const out: Array<{ name: string; bytes: number }> = [];
+function versionEntryPaths(versionsDir: string) {
+  const out: Array<{ name: string; path: string }> = [];
   let names: string[] = [];
   try {
     names = readdirSync(versionsDir);
@@ -281,9 +306,13 @@ function inspectVersions(versionsDir: string) {
     const path = join(versionsDir, name);
     const stat = lstatSafe(path);
     if (!stat || stat.isSymbolicLink()) continue;
-    out.push({ name, bytes: walkFootprint(path).bytes });
+    out.push({ name, path });
   }
   return out;
+}
+
+function inspectVersions(versionsDir: string, footprints: Map<string, FileFootprint>) {
+  return versionEntryPaths(versionsDir).map((entry) => ({ name: entry.name, bytes: footprints.get(entry.path)?.bytes ?? 0 }));
 }
 
 export function auditDevinStorage(opts: {
@@ -306,23 +335,38 @@ export function auditDevinStorage(opts: {
   const isPidAlive = opts.isPidAlive ?? defaultPidAlive;
   const staleLocks = inspectLocks(lockDir, isPidAlive);
   const deadLockBytes = staleLocks.reduce((sum, lock) => sum + (lock.pid != null && !lock.alive ? fileSize(lock.path) : 0), 0);
-  const oldLogs = oldLogFiles(logDir, retentionDays, nowMs);
+  const versionEntries = versionEntryPaths(versionsDir);
+  const targetPaths = new Set([
+    dbPath,
+    `${dbPath}-wal`,
+    `${dbPath}-shm`,
+    logDir,
+    summaryDir,
+    versionsDir,
+    lockDir,
+    memoryDir,
+    parentSummaryDir,
+    ...versionEntries.map((entry) => entry.path),
+  ]);
+  const tree = walkAuditTree(rootDir, targetPaths, logDir);
+  const footprintFor = (path: string) => tree.footprints.get(path) ?? { bytes: 0, files: 0 };
+  const oldLogs = classifyOldLogFiles(tree.logFiles, retentionDays, nowMs);
   const sqlite = inspectSqlite(dbPath, new Set(staleLocks.map((lock) => lock.sessionId)));
   const reclaimableBytes = deadLockBytes + oldLogs.bytes;
   const buckets = [
-    bucket('sessions.db', dbPath, 0, 'primary local session database; freelist is reported separately and is never auto-deleted'),
-    bucket('sessions.db-wal', `${dbPath}-wal`, 0, 'SQLite write-ahead log; never manually delete while using Devin'),
-    bucket('sessions.db-shm', `${dbPath}-shm`, 0, 'SQLite shared-memory sidecar; never manually delete while using Devin'),
-    bucket('logs', logDir, oldLogs.bytes, `regular log files older than ${retentionDays} days are safe cleanup candidates`),
-    bucket('summaries', summaryDir, 0, 'session summaries are user history and never auto-deleted'),
-    bucket('_versions', versionsDir, 0, 'versioned payloads are read-only advisor data and never auto-deleted'),
-    bucket('session_locks', lockDir, deadLockBytes, 'only locks whose numeric PID is dead are safe cleanup candidates'),
-    bucket('memory', memoryDir, 0, 'Devin memory vault; inspect manually, never auto-deleted'),
-    bucket('parent_summaries', parentSummaryDir, 0, 'parent summary vault; inspect manually, never auto-deleted'),
+    bucket('sessions.db', dbPath, 0, 'primary local session database; freelist is reported separately and is never auto-deleted', footprintFor(dbPath)),
+    bucket('sessions.db-wal', `${dbPath}-wal`, 0, 'SQLite write-ahead log; never manually delete while using Devin', footprintFor(`${dbPath}-wal`)),
+    bucket('sessions.db-shm', `${dbPath}-shm`, 0, 'SQLite shared-memory sidecar; never manually delete while using Devin', footprintFor(`${dbPath}-shm`)),
+    bucket('logs', logDir, oldLogs.bytes, `regular log files older than ${retentionDays} days are safe cleanup candidates`, footprintFor(logDir)),
+    bucket('summaries', summaryDir, 0, 'session summaries are user history and never auto-deleted', footprintFor(summaryDir)),
+    bucket('_versions', versionsDir, 0, 'versioned payloads are read-only advisor data and never auto-deleted', footprintFor(versionsDir)),
+    bucket('session_locks', lockDir, deadLockBytes, 'only locks whose numeric PID is dead are safe cleanup candidates', footprintFor(lockDir)),
+    bucket('memory', memoryDir, 0, 'Devin memory vault; inspect manually, never auto-deleted', footprintFor(memoryDir)),
+    bucket('parent_summaries', parentSummaryDir, 0, 'parent summary vault; inspect manually, never auto-deleted', footprintFor(parentSummaryDir)),
   ];
   return {
     rootDir,
-    totalBytes: walkFootprint(rootDir).bytes,
+    totalBytes: tree.total.bytes,
     reclaimableBytes,
     sqlite: {
       dbBytes: sqlite.dbBytes,
@@ -337,7 +381,7 @@ export function auditDevinStorage(opts: {
     staleLocks,
     oldLogFiles: { count: oldLogs.count, bytes: oldLogs.bytes, olderThanDays: oldLogs.olderThanDays },
     topSessions: sqlite.topSessions,
-    versions: inspectVersions(versionsDir),
+    versions: inspectVersions(versionsDir, tree.footprints),
     generatedAt: new Date(nowMs).toISOString(),
   };
 }
@@ -378,7 +422,7 @@ export function cleanSafeArtifacts(opts: {
         result.skippedActiveLocks.push(`${lock.sessionId}.lock`);
         continue;
       }
-      if (lock.pid == null || lock.alive) continue;
+      if (lock.pid == null) continue;
       const bytes = removeIfRegularFile(lock.path, dryRun);
       if (bytes != null) {
         result.removedLocks.push(lock.path);

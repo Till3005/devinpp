@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -140,7 +141,7 @@ export function addQueueItem(path: string, sessionId: string, text: string, dueA
       if (changed) writeQueueUnlocked(path, items);
       return existing;
     }
-    const item: QueueItem = { id: `q-${Date.now()}-${items.length + 1}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString(), ...(dueAt ? { dueAt } : {}), ...(priority != null ? { priority } : {}), ...(reason ? { reason } : {}) };
+    const item: QueueItem = { id: `q-${Date.now()}-${randomBytes(3).toString('hex')}`, sessionId, text, state: 'pending', createdAt: new Date().toISOString(), ...(dueAt ? { dueAt } : {}), ...(priority != null ? { priority } : {}), ...(reason ? { reason } : {}) };
     items.push(item);
     writeQueueUnlocked(path, items);
     return item;
@@ -154,7 +155,7 @@ export function addChainStep(path: string, sessionId: string, text: string, opts
     if (existing) return existing;
     const stepIndex = Math.max(0, ...items.filter((q) => q.mode === 'chain' && q.sessionId === sessionId).map((q) => q.stepIndex ?? 0)) + 1;
     const item: QueueItem = {
-      id: `q-${Date.now()}-${items.length + 1}`,
+      id: `q-${Date.now()}-${randomBytes(3).toString('hex')}`,
       sessionId,
       text,
       state: 'pending',

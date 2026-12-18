@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3897,15 +3897,15 @@ test('remote private IP classification and fail-closed route scopes match securi
   assert.equal(requiredRemoteScope('GET', '/api/reviews'), 'read');
   assert.equal(requiredRemoteScope('GET', '/api/review'), 'read');
   assert.equal(requiredRemoteScope('GET', '/api/fleet'), 'read');
-  assert.equal(requiredRemoteScope('GET', '/api/fleet/patch'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/fleet/patch'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/chain/add'), 'steer');
-  assert.equal(requiredRemoteScope('POST', '/api/ped/mission'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/ped/mission'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/review'), 'steer');
   assert.equal(requiredRemoteScope('POST', '/api/review/apply-fixes'), 'steer');
   assert.equal(requiredRemoteScope('POST', '/api/interactions/respond'), 'approve');
   assert.equal(requiredRemoteScope('POST', '/api/remote/pair/redeem'), 'public_pair');
   assert.equal(requiredRemoteScope('GET', '/manifest.webmanifest'), 'public_pair');
-  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
+  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
   for (const denied of ['/api/hygiene', '/api/memory']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
 });
 
@@ -4031,10 +4031,10 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
 
     const fullPair = await pairDevice(['read', 'steer', 'create', 'approve'], 'Full Phone');
     const fullToken = fullPair.redeemed.token;
-    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean']) {
+    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) {
       assert.equal((await postJson(remote, path, {}, fullToken)).status, 403, path);
     }
-    for (const path of ['/api/hygiene', '/api/memory']) {
+    for (const path of ['/api/hygiene', '/api/memory', '/api/fleet/patch?id=flt_000000000000']) {
       assert.equal((await remote(path, { headers: { authorization: `Bearer ${fullToken}` } })).status, 403, path);
     }
     assert.equal((await remote('/api/reviews', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
@@ -4308,6 +4308,48 @@ test('standalone hook subprocess detects repeated failures and records live doom
   const live = JSON.parse(readFileSync(join(home, 'live-status', 'hook-doom.json'), 'utf8')) as any;
   assert.equal(live.doomLoop.active, true);
   assert.equal(live.doomLoop.kind, 'repeat_failure');
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('standalone hook subprocess bounds oversized corrupted capsule state on disk', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-bounds-'));
+  const sessionId = 'hook-bounds';
+  mkdirSync(join(home, 'capsules'), { recursive: true });
+  const long = 'x'.repeat(5000);
+  const corrupted = {
+    sessionId,
+    mission: long,
+    projectDir: '/tmp/project',
+    decisions: Array.from({ length: 50 }, (_, index) => `decision-${index}-${long}`),
+    doNotTouch: Array.from({ length: 50 }, (_, index) => `no-touch-${index}-${long}`),
+    touchedFiles: Array.from({ length: 80 }, (_, index) => `file-${index}-${long}`),
+    recentTools: Array.from({ length: 40 }, (_, index) => ({ at: new Date().toISOString(), toolName: 'exec', target: `cmd-${index}-${long}`, ok: false, errorHash: long, filePath: long })),
+    recentChecks: Array.from({ length: 30 }, (_, index) => ({ at: new Date().toISOString(), command: `check-${index}-${long}`, ok: false, status: 1, outputTail: long })),
+    recentFailures: Array.from({ length: 30 }, (_, index) => `failure-${index}-${long}`),
+    recentEdits: Array.from({ length: 30 }, (_, index) => `edit-${index}-${long}`),
+    stopGate: { loops: 1000, lastErrorHash: long, command: long, status: long, updatedAt: new Date().toISOString() },
+    shieldBlocks: 10_000_000,
+    compactionCount: 10_000_000,
+    unknownBlob: 'z'.repeat(100_000),
+  };
+  writeFileSync(join(home, 'capsules', `${sessionId}.json`), JSON.stringify(corrupted));
+  const result = runPedHookSubprocess({ hook_event_name: 'SessionStart', session_id: sessionId, cwd: '/tmp/project' }, home);
+  assert.equal(result.status, 0, result.stderr);
+  const capsuleText = readFileSync(join(home, 'capsules', `${sessionId}.json`), 'utf8');
+  const capsule = JSON.parse(capsuleText) as any;
+  assert.equal(capsule.decisions.length <= 20, true);
+  assert.equal(capsule.doNotTouch.length <= 20, true);
+  assert.equal(capsule.touchedFiles.length <= 40, true);
+  assert.equal(capsule.recentTools.length <= 15, true);
+  assert.equal(capsule.recentChecks.length <= 10, true);
+  assert.equal(capsule.recentFailures.length <= 12, true);
+  assert.equal(capsule.recentEdits.length <= 16, true);
+  assert.equal(capsule.mission.length <= 1200, true);
+  assert.equal(capsule.stopGate.loops <= 100, true);
+  assert.equal(capsule.shieldBlocks <= 1_000_000, true);
+  assert.equal(capsule.compactionCount <= 1_000_000, true);
+  assert.equal('unknownBlob' in capsule, false);
+  assert.equal(capsuleText.length < 100_000, true, `capsule stayed bounded at ${capsuleText.length} bytes`);
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -4795,6 +4837,58 @@ test('worktree arena spawns concurrent model contenders from identical base sha 
     await assert.rejects(fleet.spawnArena({ repoPath: repo, models: ['only'], prompt: 'x' }), (error: any) => error?.statusCode === 400);
     await assert.rejects(fleet.spawnArena({ repoPath: repo, models: ['a', 'b', 'c', 'd', 'e'], prompt: 'x' }), (error: any) => error?.statusCode === 400);
   } finally {
+    if (priorFleetDir == null) delete process.env.DEVINPP_FLEET_DIR;
+    else process.env.DEVINPP_FLEET_DIR = priorFleetDir;
+    if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;
+    else process.env.DEVINPP_WORKTREES_DIR = priorWorktrees;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('worktree arena rolls back prepared worktrees when batch creation fails', { timeout: 15_000 }, async () => {
+  const { dir, repo } = initFleetTestRepo('devinpp-fleet-arena-rollback-');
+  const priorFleetDir = process.env.DEVINPP_FLEET_DIR;
+  const priorWorktrees = process.env.DEVINPP_WORKTREES_DIR;
+  const priorPath = process.env.PATH;
+  process.env.DEVINPP_FLEET_DIR = join(dir, 'fleet-state');
+  process.env.DEVINPP_WORKTREES_DIR = join(dir, 'worktrees');
+  const shQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+  try {
+    const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+    assert.notEqual(realGit, '');
+    const bin = join(dir, 'bin');
+    const countPath = join(dir, 'worktree-add-count');
+    mkdirSync(bin, { recursive: true });
+    const wrapper = join(bin, 'git');
+    writeFileSync(wrapper, `#!/bin/sh
+if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then
+  count=0
+  if [ -f ${shQuote(countPath)} ]; then count=$(cat ${shQuote(countPath)}); fi
+  count=$((count + 1))
+  printf '%s' "$count" > ${shQuote(countPath)}
+  if [ "$count" -ge 2 ]; then
+    echo 'forced second worktree add failure' >&2
+    exit 23
+  fi
+fi
+exec ${shQuote(realGit)} "$@"
+`);
+    chmodSync(wrapper, 0o755);
+    process.env.PATH = `${bin}:${priorPath ?? ''}`;
+
+    const fleet = new WorktreeFleet({ turnExecutor: async () => ({ status: 'completed' }) });
+    await assert.rejects(
+      fleet.spawnArena({ repoPath: repo, models: ['model-a', 'model-b', 'model-c'], prompt: 'solve the same task', wait: true }),
+      (error: any) => error?.statusCode === 400 && /forced second worktree add failure/.test(error.message),
+    );
+    const worktreeList = spawnSync('git', ['worktree', 'list', '--porcelain'], { cwd: repo, encoding: 'utf8' }).stdout;
+    assert.equal((worktreeList.match(/^worktree /gm) ?? []).length, 1, worktreeList);
+    assert.equal(spawnSync('git', ['branch', '--list', 'devinpp/*'], { cwd: repo, encoding: 'utf8' }).stdout.trim(), '');
+    assert.deepEqual(readdirSync(join(dir, 'worktrees')), []);
+    assert.deepEqual(fleet.list(), []);
+  } finally {
+    if (priorPath == null) delete process.env.PATH;
+    else process.env.PATH = priorPath;
     if (priorFleetDir == null) delete process.env.DEVINPP_FLEET_DIR;
     else process.env.DEVINPP_FLEET_DIR = priorFleetDir;
     if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;

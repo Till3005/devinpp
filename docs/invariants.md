@@ -47,7 +47,7 @@ This catalog records the rules that keep Devin++ safe when sessions, quota, and 
 | Worktree fleet | Fleet runs never execute in the primary working tree. Cleanup rejects dirty or unmerged worktrees unless force is explicit, and verification output is bounded and secret-redacted. | regression + integration |
 | Storage hygiene | Storage audit is read-only and never follows symlinks. Cleanup defaults to dry run and may delete only dead numeric-PID lock files and aged regular non-symlink logs; databases, memory, versions, summaries, and credentials are outside the deletion set. | regression + integration |
 | Memory vault | Memory vault reads are constrained to validated `.md` filenames directly inside `memory/` or `parent_summaries/`; traversal and symlink reads fail closed. | regression + integration |
-| Boost remote boundary | Remote devices may read PED/review/fleet status within scope, but hygiene, memory, PED administration, worktree mutation, and verification-command routes fail closed. | regression + integration |
+| Boost remote boundary | Remote devices may read PED/review/fleet status within scope, but raw worktree patches, capsule mission writes, hygiene, memory, PED administration, worktree mutation, and verification-command routes fail closed. | regression + integration |
 | Dead locals | Unused TypeScript locals, parameters, imports, and private types are compile errors rather than review-only cleanup. | compiler gate |
 | Service ownership | `service install/restart` must not report success while an orphaned devinpp daemon owns the fixed daemon port; orphaned devinpp owners are stopped, foreign owners fail loudly, and the launchd-managed owner is left for `kickstart -k`. | integration regression |
 
