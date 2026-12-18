@@ -5,6 +5,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 NODE24=$(resolve_node24) || { echo 'error: Node.js >= 24 binary not found' >&2; exit 1; }
 write_wrapper() {
   target="$1/devinpp"
+  rm -f "$target"
   cat > "$target" <<WRAP
 #!/bin/sh
 exec "$NODE24" "$ROOT/src/cli.ts" "\$@"
