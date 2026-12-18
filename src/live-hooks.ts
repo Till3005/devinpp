@@ -55,7 +55,7 @@ export function redactHookSecrets(text: string) {
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
     .replace(/\bxox[baprs]-[A-Za-z0-9-]{8,}\b/g, '[redacted]')
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[redacted-private-key]')
-    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----/g, '[redacted-private-key]');
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g, '[redacted-private-key]');
 }
 
 function toolSummary(toolName: string | null, input: Record<string, unknown>, question = false) {

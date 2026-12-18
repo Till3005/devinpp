@@ -7,6 +7,7 @@ import { AcpClient, type AcpAgentType } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
 import { sortRescueQueue } from './priority.ts';
 import { loadPedPolicy } from './ped-policy.ts';
+import { clearSessionUnread } from './unread.ts';
 
 const CLIENT_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version as string;
 
@@ -342,5 +343,39 @@ export async function releaseSessionOwnership(client: AcpClient, sessionId: stri
     }
   } finally {
     client.dispose();
+  }
+}
+
+
+export async function renameLocalSession(
+  sessionId: string,
+  title: string,
+  opts: { client?: Pick<AcpClient, 'renameSession' | 'dispose'> } = {},
+): Promise<{ ok: true; sessionId: string; title: string }> {
+  const cleanTitle = String(title ?? '').trim();
+  if (!cleanTitle) throw new Error('title must not be empty');
+  if (cleanTitle.length > 160) throw new Error('title must be at most 160 characters');
+  const client = opts.client ?? await connectAuthed();
+  const ownsClient = !opts.client;
+  try {
+    await client.renameSession(sessionId, cleanTitle);
+    return { ok: true, sessionId, title: cleanTitle };
+  } finally {
+    if (ownsClient) client.dispose();
+  }
+}
+
+export async function deleteLocalSession(
+  sessionId: string,
+  opts: { client?: Pick<AcpClient, 'deleteSession' | 'dispose'>; unreadPath?: string } = {},
+): Promise<{ ok: true; sessionId: string }> {
+  const client = opts.client ?? await connectAuthed();
+  const ownsClient = !opts.client;
+  try {
+    await client.deleteSession(sessionId);
+    clearSessionUnread(sessionId, opts.unreadPath);
+    return { ok: true, sessionId };
+  } finally {
+    if (ownsClient) client.dispose();
   }
 }

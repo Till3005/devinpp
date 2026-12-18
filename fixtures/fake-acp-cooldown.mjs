@@ -33,6 +33,7 @@ process.stdin.on('data', (chunk) => {
     if (!line) continue;
     const message = JSON.parse(line);
     if (!message.method) continue;
+    if (process.env.DEVINPP_FAKE_RPC_LOG) appendFileSync(process.env.DEVINPP_FAKE_RPC_LOG, JSON.stringify({ method: message.method, params: message.params ?? {} }) + '\n');
     if (message.method === 'initialize') reply(message, { protocolVersion: 1 });
     else if (message.method === 'authenticate') reply(message, {});
     else if (message.method === 'session/new') {

@@ -35,7 +35,14 @@ function redactSecrets(text) {
     .replace(/((?:x-api-key|authorization)\s*:\s*)(Bearer\s+)?\S+/gi, (_match, prefix, bearer) => `${prefix}${bearer ? 'Bearer ' : ''}[redacted]`)
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
     .replace(/(--(?:token|api-key|apikey|secret|password|passwd|auth)\s+)\S+/gi, '$1[redacted]')
-    .replace(/([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|auth)[A-Za-z0-9_.-]*=)\S+/gi, '$1[redacted]');
+    .replace(/([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|auth)[A-Za-z0-9_.-]*=)\S+/gi, '$1[redacted]')
+    .replace(/\bghp_[A-Za-z0-9]{10,}\b/g, '[redacted]')
+    .replace(/\bgithub_pat_[A-Za-z0-9_]{8,}\b/g, '[redacted]')
+    .replace(/\bsk-(?:proj|ant)-[A-Za-z0-9_-]{8,}\b/g, '[redacted]')
+    .replace(/\bAKIA[0-9A-Z]{16}\b/g, '[redacted]')
+    .replace(/\bxox[baprs]-[A-Za-z0-9-]{8,}\b/g, '[redacted]')
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[redacted-private-key]')
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/g, '[redacted-private-key]');
 }
 
 function hashFailureTail(text) {

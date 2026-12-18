@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop } from './desktop.ts';
-import { addChainStep, addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, connectAuthed, deleteLocalSession, interruptActiveTurn, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, renameLocalSession, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -28,11 +28,12 @@ import { loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from
 import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, updateCapsuleMission } from './ped-runtime.ts';
 import { ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
-import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
-import { auditDesktopHealth } from './diagnostics.ts';
+import { auditDevinStorage, cleanSafeArtifacts, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
+import { auditDesktopHealth, auditDevinSkills, auditSessionSecrets, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { InteractionBroker } from './interaction.ts';
+import { readUnreadMap, setSessionUnread } from './unread.ts';
 
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EPIPE') process.exit(0);
@@ -140,6 +141,12 @@ usage:
   devinpp fleet [list|spawn|arena|patch|verify|rm]
   devinpp hygiene [--days <n>] [--clean] [--yes]
   devinpp diagnostics [--secrets] [--json]
+  devinpp skills-audit [--clean] [--yes] [--json]
+  devinpp secrets-audit [--json]
+  devinpp plans [list | show <name> | session <sessionId>] [--json]
+  devinpp unread <sessionId> [on|off]
+  devinpp rename <sessionId> <title...>
+  devinpp rm-session <sessionId> --yes
   devinpp memory [list|show <memory|parent_summary> <name>]
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
@@ -1076,6 +1083,111 @@ async function main() {
       console.log(`secrets: matched nodes ${report.secrets.totalMatchedNodes} · affected sessions ${report.secrets.affectedSessions}`);
       for (const match of report.secrets.matches) console.log(`${match.pattern}	nodes=${match.nodeCount}	sessions=${match.sessionCount}`);
     }
+    return;
+  }
+
+  if (cmd === 'skills-audit') {
+    const report = auditDevinSkills();
+    let cleanup = null;
+    if (args.includes('--clean')) cleanup = cleanBrokenSkillSymlinks({ dryRun: !args.includes('--yes') });
+    if (args.includes('--json')) {
+      console.log(JSON.stringify({ report, cleanup }, null, 2));
+      return;
+    }
+    console.log(`skills: valid ${report.totalValid} · broken symlinks ${report.totalBrokenSymlinks} · missing SKILL.md ${report.totalMissingSkillMd} · bad frontmatter ${report.totalBadFrontmatter} · duplicates ${report.duplicateNames.length}`);
+    for (const provider of report.providers) console.log(`${provider.provider}\t${provider.dir}\tvalid=${provider.validSkills}\tbroken=${provider.brokenSymlinks.length}\tmissing=${provider.missingSkillMd.length}`);
+    if (cleanup) {
+      console.log(`${cleanup.dryRun ? 'dry run' : 'cleanup'}: dangling symlinks removable=${cleanup.removed.length} skipped=${cleanup.skipped.length}`);
+      if (cleanup.dryRun) console.log('rerun with --clean --yes to delete only dangling symlinks');
+    }
+    return;
+  }
+
+  if (cmd === 'secrets-audit') {
+    const report = auditSessionSecrets();
+    const aggregate = {
+      dbPath: report.dbPath,
+      totalMatchedNodes: report.totalMatchedNodes,
+      affectedSessions: report.affectedSessions,
+      matches: report.matches.map(({ sessions, ...match }) => ({ ...match, affectedSessionIds: sessions.map((session) => session.sessionId) })),
+      generatedAt: report.generatedAt,
+    };
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(aggregate, null, 2));
+      return;
+    }
+    console.log(`secrets: matched nodes ${aggregate.totalMatchedNodes} · affected sessions ${aggregate.affectedSessions}`);
+    for (const match of aggregate.matches) console.log(`${match.pattern}\tnodes=${match.nodeCount}\tsessions=${match.sessionCount}\t${match.affectedSessionIds.join(',')}`);
+    return;
+  }
+
+  if (cmd === 'plans') {
+    const sub = args[1] ?? 'list';
+    if (sub === 'list') {
+      const plans = listPlanVault();
+      if (args.includes('--json')) console.log(JSON.stringify({ plans }, null, 2));
+      else {
+        if (!plans.length) console.log('no plan vault files');
+        for (const plan of plans) console.log(`${plan.name}\t${bytesText(plan.bytes)}\t${plan.modifiedAt}\t${plan.title ?? ''}\t${plan.preview}`);
+      }
+      return;
+    }
+    if (sub === 'show') {
+      const name = args[2];
+      if (!name) throw new Error('usage: plans show <name> [--json]');
+      const plan = readPlanVaultFile(name);
+      if (!plan) throw new Error('plan not found or invalid');
+      if (args.includes('--json')) console.log(JSON.stringify({ plan }, null, 2));
+      else process.stdout.write(plan.content + '\n');
+      return;
+    }
+    if (sub === 'session') {
+      const sessionId = args[2];
+      if (!sessionId) throw new Error('usage: plans session <sessionId> [--json]');
+      const plans = findSessionPlans(sessionId, { dbPath: localSessionsDbPath() });
+      if (args.includes('--json')) console.log(JSON.stringify({ sessionId, plans }, null, 2));
+      else {
+        if (!plans.length) console.log('no plans referenced by session');
+        for (const plan of plans) console.log(`${plan.name}\t${bytesText(plan.bytes)}\t${plan.modifiedAt}\t${plan.title ?? ''}\t${plan.preview}`);
+      }
+      return;
+    }
+    throw new Error('usage: plans list|show <name>|session <sessionId>');
+  }
+
+  if (cmd === 'unread') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: unread <sessionId> [on|off]');
+    const mode = args[2];
+    if (mode == null) {
+      console.log(readUnreadMap().sessions[sessionId]?.unread === true ? 'on' : 'off');
+      return;
+    }
+    if (mode !== 'on' && mode !== 'off') throw new Error('usage: unread <sessionId> [on|off]');
+    setSessionUnread(sessionId, mode === 'on');
+    console.log(`${sessionId}\tunread=${mode}`);
+    return;
+  }
+
+  if (cmd === 'rename') {
+    const sessionId = args[1];
+    const title = positionalsAfter(2).join(' ').trim();
+    if (!sessionId || !title) throw new Error('usage: rename <sessionId> <title...>');
+    const result = await renameLocalSession(sessionId, title);
+    console.log(`renamed ${result.sessionId}: ${result.title}`);
+    return;
+  }
+
+  if (cmd === 'rm-session') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: rm-session <sessionId> --yes');
+    if (!args.includes('--yes')) {
+      console.error(`refusing to delete ${sessionId}: rerun with --yes; deletion is permanent`);
+      process.exitCode = 1;
+      return;
+    }
+    const result = await deleteLocalSession(sessionId);
+    console.log(`deleted ${result.sessionId}`);
     return;
   }
 

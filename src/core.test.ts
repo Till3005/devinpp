@@ -9,7 +9,7 @@ import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
 import { aggregateUsageEvents, aggregateUsageEventsByModel, mergeDailyUsage } from './usage.ts';
 import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
-import { readLocalSessions } from './local-sessions.ts';
+import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, renameLocalSession, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -47,8 +47,9 @@ import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinish
 import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFinishGate, evaluateSafetyShield, listCapsules, processHookEvent, readCapsule, readShieldAudit, updateCapsuleMission, writeCapsule, type SessionCapsule, type ToolTraceEntry } from './ped-runtime.ts';
 import { buildFixPromptFromReview, buildReviewPrompt, listReviewReports, readReviewReport, ReviewEngine, summarizeReviewSeverity } from './review-engine.ts';
 import { fleetDir, fleetWorktreesRoot, inspectWorktreeDiff, readWorktreePatch, resolveGitRepoRoot, runWorktreeVerify, WorktreeFleet, type FleetRun } from './worktree-fleet.ts';
-import { auditDevinStorage, cleanSafeArtifacts, devinShareRoot, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
+import { auditDevinStorage, cleanSafeArtifacts, devinPlansRoot, devinShareRoot, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
 import { auditDesktopHealth, auditDevinLogs, auditDevinProcesses, auditDevinSkills, auditSessionSecrets, cleanBrokenSkillSymlinks } from './diagnostics.ts';
+import { clearSessionUnread, readUnreadMap, setSessionUnread, unreadStatePath } from './unread.ts';
 import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
@@ -2963,6 +2964,32 @@ test('live hook secret redaction matches the standalone hook runner', () => {
   assert.match(summary, /--token \[redacted\]/);
   assert.match(summary, /x-api-key: \[redacted\]/);
   for (const secret of ['sk_live_123', 'ghp_def', 'ghp_abc', 'sec_999']) assert.equal(summary.includes(secret), false, secret);
+
+  const credentialShapes = [
+    `ghp_${'a'.repeat(10)} sk-ant-${'b'.repeat(8)} -----BEGIN PRIVATE KEY-----\nabc`,
+    '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----',
+  ];
+  for (const [index, shapeCommand] of credentialShapes.entries()) {
+    const shapePayload = {
+      session_id: `redaction-shape-${index}`,
+      hook_event_name: 'PreToolUse',
+      tool_name: 'exec',
+      tool_input: { command: shapeCommand },
+    };
+    const shapeDirect = mapHookEventToState(shapePayload);
+    const shapeResult = spawnSync(process.execPath, [join(process.cwd(), 'scripts', 'devinpp-hook.mjs')], {
+      input: JSON.stringify(shapePayload),
+      encoding: 'utf8',
+      env: { ...process.env, DEVINPP_LIVE_STATUS_DIR: dir, DEVINPP_CAPSULES_DIR: join(dir, 'capsules'), DEVINPP_CONFIG_PATH: join(dir, 'config.json'), DEVINPP_SHIELD_AUDIT_PATH: join(dir, 'shield-audit.jsonl') },
+    });
+    assert.equal(shapeResult.status, 0, shapeResult.stderr);
+    const shapeRunnerStatus = JSON.parse(readFileSync(join(dir, `redaction-shape-${index}.json`), 'utf8'));
+    assert.equal(shapeRunnerStatus.toolSummary, shapeDirect?.toolSummary);
+    assert.equal((shapeRunnerStatus.toolSummary ?? '').includes('ghp_'), false);
+    assert.equal((shapeRunnerStatus.toolSummary ?? '').includes('sk-ant-'), false);
+    assert.equal((shapeRunnerStatus.toolSummary ?? '').includes('PRIVATE KEY'), false);
+    assert.match(shapeRunnerStatus.toolSummary ?? '', /redacted-private-key/);
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -3905,6 +3932,8 @@ test('remote private IP classification and fail-closed route scopes match securi
   assert.equal(requiredRemoteScope('GET', '/api/state'), 'read');
   assert.equal(requiredRemoteScope('GET', '/api/events/stream'), 'read');
   assert.equal(requiredRemoteScope('POST', '/api/steer'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/session/rename'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/session/unread'), 'steer');
   assert.equal(requiredRemoteScope('DELETE', '/api/bookmarks'), 'steer');
   assert.equal(requiredRemoteScope('POST', '/api/session/create'), 'create');
   assert.equal(requiredRemoteScope('POST', '/api/session/handoff'), 'create');
@@ -3920,8 +3949,8 @@ test('remote private IP classification and fail-closed route scopes match securi
   assert.equal(requiredRemoteScope('POST', '/api/interactions/respond'), 'approve');
   assert.equal(requiredRemoteScope('POST', '/api/remote/pair/redeem'), 'public_pair');
   assert.equal(requiredRemoteScope('GET', '/manifest.webmanifest'), 'public_pair');
-  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
-  for (const denied of ['/api/hygiene', '/api/memory', '/api/diagnostics']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
+  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission', '/api/diagnostics/clean-broken-skills']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
+  for (const denied of ['/api/hygiene', '/api/memory', '/api/diagnostics', '/api/plans']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
 });
 
 test('remote bridge store pairs once stores only token hashes revokes and rate limits', () => {
@@ -4042,14 +4071,18 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
       ['/api/steer', { sessionId: 'fake', text: 'x' }],
       ['/api/session/create', { cwd: unapproved, prompt: 'x' }],
       ['/api/interactions/respond', { id: 'inter_000000000000000000000000', action: 'cancel' }],
+      ['/api/session/rename', { sessionId: 'fake', title: 'x' }],
+      ['/api/session/unread', { sessionId: 'fake', unread: true }],
     ] as const) assert.equal((await postJson(remote, path, body, readToken)).status, 403, path);
 
     const fullPair = await pairDevice(['read', 'steer', 'create', 'approve'], 'Full Phone');
     const fullToken = fullPair.redeemed.token;
-    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) {
+    assert.equal((await postJson(remote, '/api/session/unread', { sessionId: 'fake', unread: true }, fullToken)).status, 200);
+    assert.equal((await postJson(remote, '/api/session/rename', { sessionId: 'fake', title: 'Remote rename' }, fullToken)).status, 200);
+    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission', '/api/diagnostics/clean-broken-skills']) {
       assert.equal((await postJson(remote, path, {}, fullToken)).status, 403, path);
     }
-    for (const path of ['/api/hygiene', '/api/memory', '/api/diagnostics', '/api/fleet/patch?id=flt_000000000000']) {
+    for (const path of ['/api/hygiene', '/api/memory', '/api/diagnostics', '/api/plans', '/api/fleet/patch?id=flt_000000000000']) {
       assert.equal((await remote(path, { headers: { authorization: `Bearer ${fullToken}` } })).status, 403, path);
     }
     assert.equal((await remote('/api/reviews', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
@@ -5177,6 +5210,42 @@ test('sessions db secret audit aggregates credential shapes without exposing raw
   }
 });
 
+test('secrets-audit CLI surfaces affected session ids without titles or raw secrets', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-secrets-cli-'));
+  const share = join(dir, 'share');
+  const cliDir = join(share, 'cli');
+  mkdirSync(cliDir, { recursive: true });
+  const dbPath = join(cliDir, 'sessions.db');
+  const secret = `ghp_${'a'.repeat(10)}`;
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT); CREATE TABLE message_nodes (row_id INTEGER PRIMARY KEY, session_id TEXT, node_id INTEGER, chat_message TEXT);');
+    db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('secret-session', 'Sensitive Session Title');
+    db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message) VALUES (?, ?, ?)').run('secret-session', 1, `use ${secret}`);
+    db.close();
+
+    const env = { ...process.env, DEVINPP_DEVIN_SHARE_DIR: share };
+    const jsonRun = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'secrets-audit', '--json'], { encoding: 'utf8', env });
+    assert.equal(jsonRun.status, 0, jsonRun.stderr);
+    const parsed = JSON.parse(jsonRun.stdout) as any;
+    const github = parsed.matches.find((match: any) => match.pattern === 'github_pat');
+    assert.deepEqual(github?.affectedSessionIds, ['secret-session']);
+    assert.equal('sessions' in github, false);
+    assert.equal(jsonRun.stdout.includes(secret), false);
+    assert.equal(jsonRun.stdout.includes('Sensitive Session Title'), false);
+
+    const humanRun = spawnSync(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'secrets-audit'], { encoding: 'utf8', env });
+    assert.equal(humanRun.status, 0, humanRun.stderr);
+    assert.match(humanRun.stdout, /github_pat\tnodes=1\tsessions=1\tsecret-session/);
+    assert.equal(humanRun.stdout.includes(secret), false);
+    assert.equal(humanRun.stdout.includes('Sensitive Session Title'), false);
+  } finally {
+    try { db.close(); } catch {
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function createHygieneFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-hygiene-'));
   const share = join(dir, 'share');
@@ -5404,5 +5473,311 @@ test('devin share root honors test isolation override', () => {
   } finally {
     if (prior == null) delete process.env.DEVINPP_DEVIN_SHARE_DIR;
     else process.env.DEVINPP_DEVIN_SHARE_DIR = prior;
+  }
+});
+
+test('repo identity resolves git repositories worktrees detached heads and non-git dirs without subprocesses', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-repo-identity-'));
+  try {
+    const repo = join(dir, 'repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    assert.deepEqual(resolveRepoIdentity(repo, { nowMs: 1_000 }), { repoName: 'repo', gitBranch: 'main', repoRoot: repo });
+
+    writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/feature/cache-test\n');
+    assert.equal(resolveRepoIdentity(repo, { nowMs: 5_000 }).gitBranch, 'main');
+    assert.equal(resolveRepoIdentity(repo, { nowMs: 16_001 }).gitBranch, 'feature/cache-test');
+
+    const worktree = join(dir, 'wt');
+    const gitdir = join(dir, 'gitdirs', 'wt');
+    mkdirSync(worktree, { recursive: true });
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(worktree, '.git'), 'gitdir: ../gitdirs/wt\n');
+    writeFileSync(join(gitdir, 'HEAD'), 'ref: refs/heads/worktree-branch\n');
+    assert.deepEqual(resolveRepoIdentity(worktree, { nowMs: 20_000 }), { repoName: 'wt', gitBranch: 'worktree-branch', repoRoot: worktree });
+
+    const detached = join(dir, 'detached');
+    mkdirSync(join(detached, '.git'), { recursive: true });
+    writeFileSync(join(detached, '.git', 'HEAD'), '0123456789abcdef0123456789abcdef01234567\n');
+    assert.equal(resolveRepoIdentity(detached, { nowMs: 30_000 }).gitBranch, '0123456');
+
+    const plain = join(dir, 'plain', 'nested');
+    mkdirSync(plain, { recursive: true });
+    assert.deepEqual(resolveRepoIdentity(plain, { nowMs: 40_000 }), { repoName: 'nested', gitBranch: null, repoRoot: null });
+    assert.deepEqual(resolveRepoIdentity(null, { nowMs: 40_000 }), { repoName: null, gitBranch: null, repoRoot: null });
+    assert.equal(resolveRepoIdentity('/', { nowMs: 40_000 }).repoName, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unread state persists as bounded atomic 0600 json and clears entries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-unread-store-'));
+  const path = join(dir, 'nested', 'unread.json');
+  try {
+    setSessionUnread('session-a', true, path);
+    assert.equal(readUnreadMap(path).sessions['session-a']?.unread, true);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    setSessionUnread('session-a', false, path);
+    assert.equal(readUnreadMap(path).sessions['session-a']?.unread, false);
+    clearSessionUnread('session-a', path);
+    assert.equal(readUnreadMap(path).sessions['session-a'], undefined);
+
+    for (let index = 0; index < 520; index += 1) setSessionUnread(`s${String(index).padStart(3, '0')}`, true, path);
+    const bounded = readUnreadMap(path);
+    assert.equal(Object.keys(bounded.sessions).length, 500);
+    assert.equal(Boolean(bounded.sessions.s519), true);
+    assert.equal(bounded.sessions.s000, undefined);
+    writeFileSync(path, '{"sessions":{"bad id!":{"unread":true},"good":{"unread":true,"updatedAt":"2024-01-01T00:00:00.000Z"}}}');
+    const normalized = readUnreadMap(path);
+    assert.deepEqual(Object.keys(normalized.sessions), ['good']);
+    const priorUnreadEnv = process.env.DEVINPP_UNREAD_PATH;
+    process.env.DEVINPP_UNREAD_PATH = path;
+    try {
+      assert.equal(unreadStatePath(), path);
+    } finally {
+      if (priorUnreadEnv == null) delete process.env.DEVINPP_UNREAD_PATH;
+      else process.env.DEVINPP_UNREAD_PATH = priorUnreadEnv;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('local session rename and delete actions use injected clients without disposing them and delete clears unread', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-session-actions-'));
+  const unreadPath = join(dir, 'unread.json');
+  try {
+    const renameCalls: Array<[string, string]> = [];
+    let disposeCount = 0;
+    const renameClient = {
+      renameSession: async (sessionId: string, title: string) => {
+        renameCalls.push([sessionId, title]);
+        return {};
+      },
+      dispose: () => { disposeCount += 1; },
+    };
+    const renamed = await renameLocalSession('session-a', '  A better title  ', { client: renameClient });
+    assert.deepEqual(renamed, { ok: true, sessionId: 'session-a', title: 'A better title' });
+    assert.deepEqual(renameCalls, [['session-a', 'A better title']]);
+    assert.equal(disposeCount, 0);
+    await assert.rejects(renameLocalSession('session-a', '   ', { client: renameClient }), /title must not be empty/);
+    await assert.rejects(renameLocalSession('session-a', 'x'.repeat(161), { client: renameClient }), /at most 160/);
+
+    setSessionUnread('session-a', true, unreadPath);
+    const deleteCalls: string[] = [];
+    const deleteClient = {
+      deleteSession: async (sessionId: string) => {
+        deleteCalls.push(sessionId);
+        return {};
+      },
+      dispose: () => { disposeCount += 1; },
+    };
+    const deleted = await deleteLocalSession('session-a', { client: deleteClient, unreadPath });
+    assert.deepEqual(deleted, { ok: true, sessionId: 'session-a' });
+    assert.deepEqual(deleteCalls, ['session-a']);
+    assert.equal(readUnreadMap(unreadPath).sessions['session-a'], undefined);
+    assert.equal(disposeCount, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('plan vault lists redacted previews reads bounded files rejects traversal symlinks and intersects session references', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-plan-vault-'));
+  const plansDir = join(dir, 'plans');
+  const outside = join(dir, 'outside.md');
+  mkdirSync(plansDir, { recursive: true });
+  try {
+    const github = `ghp_${'a'.repeat(36)}`;
+    writeFileSync(join(plansDir, 'plan-new.md'), `# Plan with ${github}\n\nStep one\nStep two\n`);
+    writeFileSync(join(plansDir, 'plan-old.md'), '# Old plan\nold body\n-----BEGIN PRIVATE KEY-----\nabc123secret');
+    writeFileSync(join(plansDir, 'notes.txt'), 'not markdown');
+    writeFileSync(outside, '# Outside\nsecret outside');
+    symlinkSync(outside, join(plansDir, 'plan-linked.md'));
+    utimesSync(join(plansDir, 'plan-new.md'), new Date(3000), new Date(3000));
+    utimesSync(join(plansDir, 'plan-old.md'), new Date(2000), new Date(2000));
+
+    assert.equal(devinPlansRoot(join(dir, 'home')), join(join(dir, 'home'), '.devin', 'plans'));
+    const entries = listPlanVault({ plansDir });
+    assert.deepEqual(entries.map((entry) => entry.name), ['plan-new.md', 'plan-old.md']);
+    assert.equal(entries[0].title, 'Plan with [redacted]');
+    assert.equal(entries[0].preview.includes(github), false);
+    assert.equal(entries[0].preview, `# Plan with [redacted]\n\nStep one\nStep two\n`);
+    assert.equal(entries[0].preview.length <= 240, true);
+    assert.equal(entries[1].preview.includes('abc123secret'), false);
+    assert.equal(entries[1].preview.includes('[redacted-private-key]'), true);
+
+    const file = readPlanVaultFile('plan-new.md', { plansDir, maxChars: 12 });
+    assert.equal(file?.content, '# Plan with ');
+    assert.equal(file?.truncated, true);
+    assert.equal(readPlanVaultFile('plan-new.md', { plansDir })?.truncated, false);
+    for (const bad of ['../outside.md', 'nested/plan.md', 'plan-linked.md', 'notes.txt', '..md', '']) {
+      assert.equal(readPlanVaultFile(bad, { plansDir }), null, bad);
+    }
+
+    const dbPath = join(dir, 'sessions.db');
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE message_nodes (node_id INTEGER PRIMARY KEY, session_id TEXT, chat_message TEXT);');
+    db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message) VALUES (?, ?, ?)').run('session-a', 1, 'see /Users/example/.devin/plans/plan-new.md and ~/.devin/plans/plan-missing.md');
+    db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message) VALUES (?, ?, ?)').run('session-b', 2, 'see /Users/example/.devin/plans/plan-old.md');
+    db.close();
+    assert.deepEqual(findSessionPlans('session-a', { dbPath, plansDir }).map((entry) => entry.name), ['plan-new.md']);
+    assert.deepEqual(findSessionPlans('session-b', { dbPath, plansDir }).map((entry) => entry.name), ['plan-old.md']);
+    assert.deepEqual(findSessionPlans('missing', { dbPath: join(dir, 'missing.db'), plansDir }), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('local session controls plans and broken-skills cleanup HTTP routes enforce validation and use official ACP methods', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-phase14-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  const repo = join(dir, 'repo');
+  const plansDir = join(dir, '.devin', 'plans');
+  const skillDir = join(dir, '.config', 'devin', 'skills');
+  const unreadPath = join(dir, 'unread.json');
+  const rpcLog = join(dir, 'rpc.jsonl');
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(cliDir, { recursive: true });
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  mkdirSync(plansDir, { recursive: true });
+  mkdirSync(join(skillDir, 'valid-skill'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'HEAD'), 'ref: refs/heads/api-test\n');
+  writeFileSync(join(skillDir, 'valid-skill', 'SKILL.md'), '---\nname: valid-skill\n---\n');
+  symlinkSync(join(dir, 'missing-target'), join(skillDir, 'broken-skill'));
+  writeFileSync(join(plansDir, 'plan-api.md'), '# API plan\n\nUse this plan.\n');
+  writeFileSync(join(plansDir, 'plan-other.md'), '# Other plan\nother body\n');
+
+  const dbPath = join(cliDir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT, title TEXT, model TEXT, agent_mode TEXT, created_at INTEGER, last_activity_at INTEGER, hidden INTEGER DEFAULT 0);
+           CREATE TABLE message_nodes (node_id INTEGER PRIMARY KEY, session_id TEXT, chat_message TEXT, metadata TEXT, created_at INTEGER);`);
+  db.prepare('INSERT INTO sessions (id, working_directory, title, model, agent_mode, created_at, last_activity_at, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('session-a', repo, 'Session A', 'swe-2-high', 'default', 1000, 2000);
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message, metadata, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run('session-a', 1, JSON.stringify({ role: 'assistant', content: 'wrote /Users/example/.devin/plans/plan-api.md' }), '{}', 2000);
+  db.close();
+
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_UNREAD_PATH: unreadPath,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19996',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+      DEVINPP_FAKE_RPC_LOG: rpcLog,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const local = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init);
+  const postJson = (path: string, body: any) => local(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    let ready = false;
+    for (let index = 0; index < 160 && !ready; index++) {
+      try { ready = (await local('/api/identity', { signal: AbortSignal.timeout(300) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(ready, true, output);
+
+    const invalidUnread = await postJson('/api/session/unread', { sessionId: 'bad id!', unread: true });
+    assert.equal(invalidUnread.status, 400);
+    const missingUnreadFlag = await postJson('/api/session/unread', { sessionId: 'session-a' });
+    assert.equal(missingUnreadFlag.status, 400);
+    const unreadResponse = await postJson('/api/session/unread', { sessionId: 'session-a', unread: true });
+    assert.equal(unreadResponse.status, 200, await unreadResponse.clone().text());
+    assert.deepEqual(await unreadResponse.json(), { ok: true, sessionId: 'session-a', unread: true });
+    assert.equal(readUnreadMap(unreadPath).sessions['session-a']?.unread, true);
+
+    const stateResponse = await local('/api/state');
+    assert.equal(stateResponse.status, 200);
+    const state = await stateResponse.json() as any;
+    const localSession = state.locals.find((entry: any) => entry.id === 'session-a');
+    assert.equal(localSession?.unread, true, JSON.stringify(localSession));
+    assert.equal(localSession?.repoName, 'repo');
+    assert.equal(localSession?.gitBranch, 'api-test');
+    assert.equal(localSession?.repoRoot, repo);
+
+    assert.equal((await postJson('/api/session/rename', { sessionId: 'session-a', title: '   ' })).status, 400);
+    assert.equal((await postJson('/api/session/rename', { sessionId: 'session-a', title: 'x'.repeat(161) })).status, 400);
+    const renameResponse = await postJson('/api/session/rename', { sessionId: 'session-a', title: ' Renamed session ' });
+    assert.equal(renameResponse.status, 200, await renameResponse.clone().text());
+    assert.deepEqual(await renameResponse.json(), { ok: true, sessionId: 'session-a', title: 'Renamed session' });
+
+    assert.equal((await postJson('/api/session/delete', { sessionId: 'session-a' })).status, 400);
+    assert.equal((await postJson('/api/session/delete', { sessionId: 'session-a', confirm: false })).status, 400);
+    assert.equal((await postJson('/api/session/delete', { sessionId: 'session-a', confirmId: 'wrong-id' })).status, 400);
+
+    const watcher = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000) // cli.ts watch session-a'], { stdio: 'ignore' });
+    writeFileSync(join(ledgerDir, 'session-a.watch.pid'), String(watcher.pid));
+    const watchedDelete = await postJson('/api/session/delete', { sessionId: 'session-a', confirm: true });
+    assert.equal(watchedDelete.status, 409);
+    assert.deepEqual(await watchedDelete.json(), { error: 'session is still watched or locked; stop watchers/close Desktop first' });
+    watcher.kill();
+    rmSync(join(ledgerDir, 'session-a.watch.pid'), { force: true });
+
+    const syntheticDelete = await postJson('/api/session/delete', { sessionId: 'session-synthetic', confirmId: 'session-synthetic' });
+    assert.equal(syntheticDelete.status, 200, await syntheticDelete.clone().text());
+    assert.deepEqual(await syntheticDelete.json(), { ok: true, sessionId: 'session-synthetic', exportPath: null });
+
+    const deleteResponse = await postJson('/api/session/delete', { sessionId: 'session-a', confirm: true });
+    assert.equal(deleteResponse.status, 200, await deleteResponse.clone().text());
+    const deleteBody = await deleteResponse.json() as any;
+    assert.equal(deleteBody.ok, true);
+    assert.equal(deleteBody.sessionId, 'session-a');
+    assert.equal(typeof deleteBody.exportPath, 'string');
+    assert.equal(existsSync(deleteBody.exportPath), true);
+    const backup = JSON.parse(readFileSync(deleteBody.exportPath, 'utf8')) as any;
+    assert.equal(backup.sessionId, 'session-a');
+    assert.equal(backup.session?.id, 'session-a');
+    assert.equal(readUnreadMap(unreadPath).sessions['session-a'], undefined);
+
+    const rpcs = readFileSync(rpcLog, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    assert.deepEqual(rpcs.find((entry) => entry.method === '_cognition.ai/session/rename')?.params, { sessionId: 'session-a', title: 'Renamed session' });
+    assert.deepEqual(rpcs.filter((entry) => entry.method === 'session/delete').map((entry) => entry.params), [{ sessionId: 'session-synthetic' }, { sessionId: 'session-a' }]);
+
+    const plansResponse = await local('/api/plans');
+    assert.equal(plansResponse.status, 200);
+    const plansBody = await plansResponse.json() as any;
+    assert.deepEqual(plansBody.plans.map((entry: any) => entry.name).sort(), ['plan-api.md', 'plan-other.md']);
+    const planResponse = await local('/api/plans?name=plan-api.md');
+    assert.equal(planResponse.status, 200);
+    assert.equal((await planResponse.json() as any).plan.content.includes('Use this plan.'), true);
+    assert.equal((await local('/api/plans?name=..%2Foutside.md')).status, 404);
+    const sessionPlansResponse = await local('/api/plans?sessionId=session-a');
+    assert.equal(sessionPlansResponse.status, 200);
+    assert.deepEqual((await sessionPlansResponse.json() as any).plans.map((entry: any) => entry.name), ['plan-api.md']);
+    assert.equal((await local('/api/plans?sessionId=bad%20id')).status, 400);
+
+    const brokenPath = join(skillDir, 'broken-skill');
+    const dryCleanup = await postJson('/api/diagnostics/clean-broken-skills', {});
+    assert.equal(dryCleanup.status, 200);
+    const dryBody = await dryCleanup.json() as any;
+    assert.equal(dryBody.result.dryRun, true);
+    assert.deepEqual(dryBody.result.removed, [brokenPath]);
+    assert.equal(lstatSync(brokenPath).isSymbolicLink(), true);
+    const realCleanup = await postJson('/api/diagnostics/clean-broken-skills', { dryRun: false });
+    assert.equal(realCleanup.status, 200);
+    const realBody = await realCleanup.json() as any;
+    assert.equal(realBody.result.dryRun, false);
+    assert.deepEqual(realBody.result.removed, [brokenPath]);
+    assert.equal(existsSync(brokenPath), false);
+    assert.equal(existsSync(join(skillDir, 'valid-skill', 'SKILL.md')), true);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

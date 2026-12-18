@@ -211,6 +211,14 @@ export class AcpClient {
     });
   }
 
+  deleteSession(sessionId: string) {
+    return this.request('session/delete', { sessionId });
+  }
+
+  renameSession(sessionId: string, title: string) {
+    return this.request('_cognition.ai/session/rename', { sessionId, title });
+  }
+
   prompt(sessionId: string, text: string) {
     return this.request('session/prompt', {
       sessionId,

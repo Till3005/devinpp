@@ -1,11 +1,88 @@
 import { DatabaseSync } from 'node:sqlite';
-import { statSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 
 let cache: { key: string; rows: any[] } | null = null;
 const sessionStatsCache = new Map<string, { sig: string; stats: any }>();
 
 function fileStamp(path: string) {
   try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
+}
+
+
+export interface RepoIdentity {
+  repoName: string | null;
+  gitBranch: string | null;
+  repoRoot: string | null;
+}
+
+const REPO_IDENTITY_TTL_MS = 15_000;
+const REPO_IDENTITY_CACHE_MAX = 256;
+const repoIdentityCache = new Map<string, { atMs: number; identity: RepoIdentity }>();
+
+function basenameOrNull(path: string | null | undefined) {
+  const clean = String(path ?? '').replace(/[\/]+$/, '');
+  if (!clean) return null;
+  const name = basename(clean);
+  return name && name !== '/' ? name : null;
+}
+
+function parseGitHead(headText: string | null, gitRoot: string | null, workingDirectory: string): RepoIdentity {
+  const head = String(headText ?? '').trim();
+  let gitBranch: string | null = null;
+  const ref = head.match(/^ref:\s*refs\/heads\/(.+)$/);
+  if (ref) gitBranch = ref[1].trim() || null;
+  else if (/^[0-9a-f]{40}$/i.test(head)) gitBranch = head.slice(0, 7);
+  return { repoName: basenameOrNull(gitRoot ?? workingDirectory), gitBranch, repoRoot: gitRoot };
+}
+
+function readGitIdentity(workingDirectory: string): RepoIdentity {
+  let current = resolve(workingDirectory);
+  for (let depth = 0; depth <= 6; depth += 1) {
+    const gitPath = join(current, '.git');
+    try {
+      const stat = lstatSync(gitPath);
+      if (stat.isDirectory()) {
+        let head: string | null = null;
+        try { head = readFileSync(join(gitPath, 'HEAD'), 'utf8'); } catch {}
+        return parseGitHead(head, current, workingDirectory);
+      }
+      if (stat.isFile()) {
+        const text = readFileSync(gitPath, 'utf8');
+        const match = text.match(/^gitdir:\s*(.+)$/m);
+        if (match) {
+          const rawTarget = match[1].trim();
+          const gitDir = rawTarget.startsWith('/') ? rawTarget : resolve(dirname(gitPath), rawTarget);
+          let head: string | null = null;
+          try { head = readFileSync(join(gitDir, 'HEAD'), 'utf8'); } catch {}
+          return parseGitHead(head, current, workingDirectory);
+        }
+        return parseGitHead(null, current, workingDirectory);
+      }
+    } catch {
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return { repoName: basenameOrNull(workingDirectory), gitBranch: null, repoRoot: null };
+}
+
+export function resolveRepoIdentity(workingDirectory: string | null | undefined, opts: { nowMs?: number } = {}): RepoIdentity {
+  const input = String(workingDirectory ?? '').trim();
+  if (!input) return { repoName: null, gitBranch: null, repoRoot: null };
+  const nowMs = opts.nowMs ?? Date.now();
+  const cached = repoIdentityCache.get(input);
+  const cacheAgeMs = cached ? nowMs - cached.atMs : null;
+  if (cached && cacheAgeMs != null && cacheAgeMs >= 0 && cacheAgeMs < REPO_IDENTITY_TTL_MS) return { ...cached.identity };
+  const identity = readGitIdentity(input);
+  repoIdentityCache.set(input, { atMs: nowMs, identity });
+  while (repoIdentityCache.size > REPO_IDENTITY_CACHE_MAX) {
+    const oldest = repoIdentityCache.keys().next().value;
+    if (oldest === undefined) break;
+    repoIdentityCache.delete(oldest);
+  }
+  return { ...identity };
 }
 
 function copyRows(rows: any[]) {

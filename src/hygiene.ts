@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { redactHookSecrets } from './live-hooks.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 export interface StorageBucket {
@@ -507,4 +508,132 @@ export function readMemoryVaultFile(
   } catch {
     return null;
   }
+}
+
+
+export interface PlanVaultEntry {
+  name: string;
+  bytes: number;
+  modifiedAt: string;
+  title: string | null;
+  preview: string;
+}
+
+export function devinPlansRoot(homeDir = homedir()): string {
+  return join(homeDir, '.devin', 'plans');
+}
+
+function plansDirFromOpts(opts: { plansDir?: string } = {}) {
+  return opts.plansDir ?? devinPlansRoot();
+}
+
+function safePlanText(text: string) {
+  return redactHookSecrets(text);
+}
+
+type PlanVaultEntryWithStat = PlanVaultEntry & { mtimeMs: number };
+
+function planVaultEntry(plansDir: string, name: string): PlanVaultEntryWithStat | null {
+  const path = join(plansDir, name);
+  const stat = lstatSafe(path);
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
+  let text = '';
+  try {
+    text = readFileSync(path, 'utf8').slice(0, 12_000);
+  } catch {
+  }
+  const heading = text.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? '';
+  const safe = safePlanText(text);
+  return {
+    name,
+    bytes: stat.size,
+    modifiedAt: new Date(stat.mtimeMs).toISOString(),
+    mtimeMs: stat.mtimeMs,
+    title: heading ? safePlanText(heading).slice(0, 160) : null,
+    preview: safe.slice(0, 240),
+  };
+}
+
+export function listPlanVault(opts: { plansDir?: string } = {}): PlanVaultEntry[] {
+  const plansDir = plansDirFromOpts(opts);
+  let names: string[] = [];
+  try {
+    names = readdirSync(plansDir);
+  } catch {
+    return [];
+  }
+  const entries: PlanVaultEntryWithStat[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.md')) continue;
+    const entry = planVaultEntry(plansDir, name);
+    if (entry) entries.push(entry);
+  }
+  return entries
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .map(({ mtimeMs: _mtimeMs, ...entry }) => entry);
+}
+
+const PLAN_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.md$/;
+
+function validPlanName(name: unknown): name is string {
+  const value = String(name ?? '');
+  return PLAN_NAME_PATTERN.test(value) && !value.includes('..') && !value.includes('/') && !value.includes('\\');
+}
+
+export function readPlanVaultFile(
+  name: string,
+  opts: { plansDir?: string; maxChars?: number } = {},
+): { name: string; bytes: number; modifiedAt: string; content: string; truncated: boolean } | null {
+  if (!validPlanName(name)) return null;
+  const plansDir = plansDirFromOpts(opts);
+  const path = join(plansDir, name);
+  const stat = lstatSafe(path);
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
+  try {
+    const limit = Number.isFinite(opts.maxChars) ? Math.max(1, Math.min(500_000, Math.floor(Number(opts.maxChars)))) : 100_000;
+    const raw = readFileSync(path, 'utf8');
+    return {
+      name,
+      bytes: stat.size,
+      modifiedAt: new Date(stat.mtimeMs).toISOString(),
+      content: raw.slice(0, limit),
+      truncated: raw.length > limit,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function findSessionPlans(sessionId: string, opts: { dbPath?: string; plansDir?: string } = {}): PlanVaultEntry[] {
+  const plansDir = plansDirFromOpts(opts);
+  const entries = listPlanVault({ plansDir });
+  if (!entries.length) return [];
+  let rows: Array<{ chat_message?: unknown }> = [];
+  try {
+    const db = new DatabaseSync(opts.dbPath ?? join(devinShareRoot(), 'cli', 'sessions.db'), { readOnly: true });
+    try {
+      rows = db.prepare(
+        `SELECT chat_message
+         FROM message_nodes
+         WHERE session_id = ?
+           AND instr(chat_message, '.devin/plans/') > 0
+         ORDER BY node_id DESC
+         LIMIT 20`,
+      ).all(sessionId) as Array<{ chat_message?: unknown }>;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return [];
+  }
+  const referenced = new Set<string>();
+  const referencePattern = /\.devin\/plans\/([A-Za-z0-9._-]+\.md)/g;
+  for (const row of rows) {
+    const text = String(row.chat_message ?? '');
+    for (const match of text.matchAll(referencePattern)) {
+      const name = match[1];
+      if (validPlanName(name)) referenced.add(name);
+    }
+  }
+  return entries.filter((entry) => referenced.has(entry.name));
 }

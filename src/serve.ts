@@ -4,7 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addChainStep, addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableChainItem, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, nextDispatchableChainItem, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, renameLocalSession, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -26,7 +26,7 @@ import { serviceStatus } from './service.ts';
 import { buildProofs } from './proofs.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
-import { readLocalSessions } from './local-sessions.ts';
+import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, CACHE_KEEPALIVE_TTL_SEC, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
@@ -44,8 +44,9 @@ import { loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from
 import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, updateCapsuleMission } from './ped-runtime.ts';
 import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
-import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
-import { auditDesktopHealth } from './diagnostics.ts';
+import { auditDevinStorage, cleanSafeArtifacts, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
+import { auditDesktopHealth, cleanBrokenSkillSymlinks } from './diagnostics.ts';
+import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -504,6 +505,7 @@ async function state() {
   const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
   const modelCatalog = readModelCatalog();
   const liveHooks = readLiveHookStatuses();
+  const unreadState = readUnreadMap();
   const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
     const liveHook = liveHooks.get(l.id) ?? null;
@@ -539,7 +541,8 @@ async function state() {
     const activeSession = assessment.status === 'working' || assessment.status === 'possibly_active' || lockOwner === 'external' || watching;
     const burn = assessBurnPressure(burnWindow, activeSession);
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
-    return { ...l, liveHook, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
+    const repoIdentity = resolveRepoIdentity(l.working_directory);
+    return { ...l, repoName: repoIdentity.repoName, gitBranch: repoIdentity.gitBranch, repoRoot: repoIdentity.repoRoot, unread: unreadState.sessions[l.id]?.unread === true, liveHook, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
   });
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => l.modelFree === true && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
@@ -717,6 +720,31 @@ function exportSession(id: string) {
   const ledgerPath = join(ledgerDir, `${id}.jsonl`);
   if (existsSync(ledgerPath)) out.ledger = readEvents(ledgerPath);
   return out;
+}
+
+
+function localSessionExistsInDb(sessionId: string) {
+  const dbPath = localSessionsDbPath();
+  if (!existsSync(dbPath)) return false;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    return Boolean(db.prepare('SELECT 1 FROM sessions WHERE id = ? LIMIT 1').get(sessionId));
+  } catch {
+    return false;
+  } finally {
+    try { db?.close(); } catch {
+    }
+  }
+}
+
+function bestEffortSessionExport(sessionId: string) {
+  if (!localSessionExistsInDb(sessionId)) return null;
+  try {
+    return writeExport(sessionId);
+  } catch {
+    return null;
+  }
 }
 
 function writeExport(id: string) {
@@ -1119,7 +1147,12 @@ self.addEventListener('fetch', (event) => {
 });
 `;
 
-export function serve() {
+export interface StartServerOpts {
+  renameSession?: (sessionId: string, title: string) => Promise<{ ok: true; sessionId: string; title: string }>;
+  deleteSession?: (sessionId: string) => Promise<{ ok: true; sessionId: string }>;
+}
+
+export function serve(opts: StartServerOpts = {}) {
   const middleware = new MiddlewareHost();
   void middleware.load();
   interactionBroker = new InteractionBroker({
@@ -1319,6 +1352,28 @@ export function serve() {
       if (url.pathname === '/api/diagnostics' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
         return jsonFor(req, res, auditDesktopHealth({ includeSecrets: url.searchParams.get('secrets') === '1' }));
+      }
+      if (url.pathname === '/api/diagnostics/clean-broken-skills' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        const result = cleanBrokenSkillSymlinks({ dryRun: patch.dryRun !== false });
+        return jsonFor(req, res, { ok: true, result });
+      }
+      if (url.pathname === '/api/plans' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const name = url.searchParams.get('name');
+        const sessionId = url.searchParams.get('sessionId');
+        if (name != null) {
+          const plan = readPlanVaultFile(name);
+          if (!plan) return jsonFor(req, res, { error: 'plan not found' }, 404);
+          return jsonFor(req, res, { ok: true, plan });
+        }
+        if (sessionId != null) {
+          const validSessionId = validApiSessionId(sessionId);
+          if (!validSessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+          return jsonFor(req, res, { ok: true, sessionId: validSessionId, plans: findSessionPlans(validSessionId, { dbPath: localSessionsDbPath() }) });
+        }
+        return jsonFor(req, res, { ok: true, plans: listPlanVault() });
       }
       if (url.pathname === '/api/memory' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
@@ -1616,24 +1671,43 @@ export function serve() {
       }
       if (url.pathname === '/api/exports') return jsonFor(req, res, { exports: listExports() });
 
-      if (url.pathname === '/api/session/delete' && req.method === 'POST') {
+      if (url.pathname === '/api/session/unread' && req.method === 'POST') {
         const patch = await readJsonBody(req);
-        const id = validApiSessionId(patch.sessionId);
-        if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
-        if (patch.confirmId !== id) return jsonFor(req, res, { error: 'confirmId must exactly match sessionId' }, 400);
-        const watcherPid = liveWatcherPid(id);
-        const lock = liveAcpLock(id);
-        const externalLock = lock && lock.ppid !== watcherPid;
-        if (watcherPid || externalLock) return jsonFor(req, res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
-        await middleware.beforeAction({ type: 'session/delete', sessionId: id });
-        const exportPath = writeExport(id);
-        const client = await connectAuthed({});
-        try {
-          await client.request('session/delete', { sessionId: id });
-        } finally {
-          client.dispose();
-        }
-        return jsonFor(req, res, { ok: true, exportPath });
+        const sessionId = validApiSessionId(patch.sessionId);
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        if (typeof patch.unread !== 'boolean') return jsonFor(req, res, { error: 'unread must be boolean' }, 400);
+        setSessionUnread(sessionId, patch.unread);
+        publishSse('change', { kind: 'session-unread', sessionId });
+        return jsonFor(req, res, { ok: true, sessionId, unread: patch.unread });
+      }
+
+      if (url.pathname === '/api/session/rename' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        const sessionId = validApiSessionId(patch.sessionId);
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        const title = String(patch.title ?? '').trim();
+        if (!title) return jsonFor(req, res, { error: 'title must not be empty' }, 400);
+        if (title.length > 160) return jsonFor(req, res, { error: 'title must be at most 160 characters' }, 400);
+        const result = await (opts.renameSession ?? renameLocalSession)(sessionId, title);
+        publishSse('change', { kind: 'session-rename', sessionId });
+        return jsonFor(req, res, result);
+      }
+
+      if (url.pathname === '/api/session/delete' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        const sessionId = validApiSessionId(patch.sessionId);
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        if (patch.confirm !== true && patch.confirmId !== sessionId) return jsonFor(req, res, { error: 'confirm must be true or confirmId must exactly match sessionId' }, 400);
+        const watcherPid = liveWatcherPid(sessionId);
+        const lock = liveAcpLock(sessionId);
+        if (watcherPid || (lock && lock.ppid !== watcherPid)) return jsonFor(req, res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
+        await middleware.beforeAction({ type: 'session/delete', sessionId });
+        const exportPath = bestEffortSessionExport(sessionId);
+        const result = await (opts.deleteSession ?? deleteLocalSession)(sessionId);
+        clearSessionUnread(sessionId);
+        publishSse('change', { kind: 'session-delete', sessionId });
+        return jsonFor(req, res, { ...result, exportPath });
       }
 
       if (url.pathname === '/api/plugins') {
@@ -2220,4 +2294,5 @@ export function serve() {
   }, rescueScanMs);
   rescueScheduler.unref();
   server.listen(PORT, '127.0.0.1', () => console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`));
+  return server;
 }

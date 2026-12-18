@@ -1308,13 +1308,13 @@ window.exportSession = async () => {
   URL.revokeObjectURL(a.href);
 };
 window.deleteSession = async () => {
-  const typed = prompt(`删除不可逆。devin++ 会先自动导出备份，但确认删除请输入完整 session id：${selected}`);
+  const typed = prompt(`删除不可逆。确认删除请输入完整 session id：${selected}`);
   if (typed !== selected) return;
-  const r = await fetch('/api/session/delete', { method: 'POST', body: JSON.stringify({ sessionId: selected, confirmId: typed }) });
+  const r = await fetch('/api/session/delete', { method: 'POST', body: JSON.stringify({ sessionId: selected, confirm: true }) });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) alert('删除失败：' + (body.error || r.status));
   else {
-    alert('已删除；备份：' + body.exportPath);
+    alert(body.exportPath ? `已删除；备份：${body.exportPath}` : '已删除');
     backToBoard();
     load();
   }
