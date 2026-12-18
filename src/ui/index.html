@@ -2350,14 +2350,15 @@ async function renderBoost() {
     fetch('/api/reviews').then((r) => r.json()).catch(() => ({ reviews: [] })),
     boostOptions().catch(() => ({ models: [], workspaces: [] })),
   ]);
-  let hygiene = null, memory = { entries: [] };
+  let hygiene = null, memory = { entries: [] }, diagnostics = null;
   if (!remote) {
-    [hygiene, memory] = await Promise.all([
+    [hygiene, memory, diagnostics] = await Promise.all([
       fetch('/api/hygiene').then((r) => r.ok ? r.json() : null).catch(() => null),
       fetch('/api/memory').then((r) => r.ok ? r.json() : { entries: [] }).catch(() => ({ entries: [] })),
+      fetch('/api/diagnostics').then((r) => r.ok ? r.json() : null).catch(() => null),
     ]);
   }
-  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], remote };
+  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], diagnostics, remote };
   const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : renderPedBoost();
   $('#content').innerHTML = boostShell(html);
 }
@@ -2466,11 +2467,42 @@ window.applyReviewFixes = async (reviewId, sessionId) => {
   try { await boostPost('/api/review/apply-fixes', { reviewId, sessionId }); showToast('修复指令已发送'); }
   catch (e) { alert(e.message); }
 };
+function secretDiagnosticsHtml(secrets) {
+  if (!secrets) return `<div class="empty-block"><b>Credential exposure scan not run</b><span>扫描 sessions.db 需要一次全表只读聚合；结果只包含计数和 session id，永不返回原始密钥。</span></div><div class="boost-actions"><button class="btn" onclick="loadSecretDiagnostics()">显式扫描 secrets (?secrets=1)</button></div>`;
+  return `<div class="metric-grid">${metricCardHtml({ label: 'matched nodes', value: secrets.totalMatchedNodes, sub: '聚合计数，无原始密钥' })}${metricCardHtml({ label: 'affected sessions', value: secrets.affectedSessions, sub: 'sessions.db' })}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>pattern</th><th>nodes</th><th>sessions</th><th>session ids</th></tr>${(secrets.matches || []).map((match) => `<tr><td>${esc(match.label)}<div class="note">${esc(match.pattern)}</div></td><td>${match.nodeCount}</td><td>${match.sessionCount}</td><td>${esc((match.sessions || []).slice(0, 6).map((session) => session.sessionId).join(', '))}${(match.sessions || []).length > 6 ? '…' : ''}</td></tr>`).join('') || '<tr><td colspan="4">未发现已知 credential 形状</td></tr>'}</table></div>`;
+}
+function renderRuntimeDiagnostics() {
+  const d = boostData?.diagnostics;
+  if (!d) return `<section class="boost-section"><header><b>Desktop Runtime Diagnostics</b><span>processes · skills · logs · sessions.db</span></header><div class="boost-body"><div class="empty">诊断不可用</div></div></section>`;
+  const p = d.processes || {};
+  const skills = d.skills || {};
+  const logs = d.logs || {};
+  const alerts = p.alerts || [];
+  const incidentRows = (logs.recentIncidents || []).slice(0, 6).map((incident) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(incident.kind)}</div><div class="boost-row-meta">${esc(incident.at)}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(incident.detail)}</div></div></div>`).join('');
+  return `<section class="boost-section"><header><b>Desktop Runtime Diagnostics</b><span>只读；进程采样缓存 8 秒；secrets 扫描显式 opt-in</span></header><div class="boost-body"><div class="metric-grid">${metricCardHtml({ label: 'Devin RSS', value: bytesUi(p.totalRssBytes || 0), sub: `${p.processes?.length || 0} processes · sampled ${esc(p.sampledAt || '')}` })}${metricCardHtml({ label: 'ACP family RSS', value: bytesUi(p.acpRssBytes || 0), sub: `renderer ${bytesUi(p.rendererRssBytes || 0)}` })}${metricCardHtml({ label: '进程告警', value: alerts.length, sub: alerts.map((alert) => `${alert.severity}:${alert.code}:pid${alert.pid}`).slice(0, 3).join(' · ') || 'none' })}${metricCardHtml({ label: 'Skills', value: `${skills.totalValid || 0} valid`, sub: `${skills.totalBrokenSymlinks || 0} broken links · ${skills.totalMissingSkillMd || 0} missing SKILL.md · ${skills.totalBadFrontmatter || 0} bad frontmatter` })}</div>
+  ${alerts.length ? `<div class="setting-note">${alerts.slice(0, 5).map((alert) => esc(alert.message)).join('<br>')}</div>` : ''}
+  <h3 style="margin:14px 0 7px">CLI log forensics</h3><div class="boost-row-meta">files ${logs.filesScanned || 0} · empty compactions ${logs.emptyCompactions || 0} · prefix duplications ${logs.prefixDuplications || 0}/${logs.maxMessagesCopied || 0} copied · rate-limit aborts ${logs.rateLimitAborts || 0} · skills errors ${logs.skillsLoadErrorEvents || 0}/${logs.maxSkillsLoadErrors || 0} max · disconnects ${logs.disconnectRetries || 0} · tool-json errors ${logs.toolJsonErrors || 0} · dropped todos ${logs.droppedTodos || 0}</div><div class="boost-list" style="margin-top:8px">${incidentRows || '<div class="empty-block"><b>暂无匹配 incident</b><span>未在最近 CLI logs 中发现已知 failure signature。</span></div>'}</div>
+  <h3 style="margin:14px 0 7px">sessions.db credential exposure</h3><div id="secret-diagnostics-panel">${secretDiagnosticsHtml(d.secrets)}</div></div></section>`;
+}
+window.loadSecretDiagnostics = async () => {
+  const host = $('#secret-diagnostics-panel');
+  if (host) host.innerHTML = '<div class="empty">正在只读扫描 sessions.db（大库可能需要数秒）…</div>';
+  try {
+    const data = await fetch('/api/diagnostics?secrets=1').then((r) => r.json());
+    boostData.diagnostics = data;
+    const nextHost = $('#secret-diagnostics-panel');
+    if (nextHost) nextHost.innerHTML = secretDiagnosticsHtml(data.secrets);
+  } catch (e) {
+    const nextHost = $('#secret-diagnostics-panel');
+    if (nextHost) nextHost.innerHTML = `<div class="empty">${esc(e.message || 'secrets scan unavailable')}</div>`;
+  }
+};
+
 function renderHygieneBoost() {
   if (boostData?.remote) return '<section class="boost-section"><header><b>存储体检与 Memory</b><span>本地专用</span></header><div class="boost-body"><div class="empty-block"><b>仅 Mac 本地可用</b><span>远程桥永远不暴露磁盘审计、清理或 memory vault。</span></div></div></section>';
   const h = boostData?.hygiene;
   const deadLocks = (h?.staleLocks || []).filter((lock) => lock.pid != null && !lock.alive).length;
-  return `<section class="boost-section"><header><b>存储体检</b><span>只读审计；清理只限 dead-PID lock 与过期普通日志</span></header><div class="boost-body">${h ? `<div class="metric-grid">${metricCardHtml({ label: '总占用', value: bytesUi(h.totalBytes), sub: h.rootDir })}${metricCardHtml({ label: 'sessions.db', value: bytesUi(h.sqlite?.dbBytes || 0), sub: `WAL ${bytesUi(h.sqlite?.walBytes || 0)} · freelist ${bytesUi(h.sqlite?.freelistBytes || 0)}` })}${metricCardHtml({ label: '死锁文件', value: deadLocks, sub: `${h.staleLocks?.length || 0} lock files` })}${metricCardHtml({ label: '可回收旧日志', value: bytesUi(h.oldLogFiles?.bytes || 0), sub: `${h.oldLogFiles?.count || 0} files older than ${h.oldLogFiles?.olderThanDays || 14}d` })}</div>
+  return `${renderRuntimeDiagnostics()}<section class="boost-section"><header><b>存储体检</b><span>只读审计；清理只限 dead-PID lock 与过期普通日志</span></header><div class="boost-body">${h ? `<div class="metric-grid">${metricCardHtml({ label: '总占用', value: bytesUi(h.totalBytes), sub: h.rootDir })}${metricCardHtml({ label: 'sessions.db', value: bytesUi(h.sqlite?.dbBytes || 0), sub: `WAL ${bytesUi(h.sqlite?.walBytes || 0)} · freelist ${bytesUi(h.sqlite?.freelistBytes || 0)}` })}${metricCardHtml({ label: '死锁文件', value: deadLocks, sub: `${h.staleLocks?.length || 0} lock files` })}${metricCardHtml({ label: '可回收旧日志', value: bytesUi(h.oldLogFiles?.bytes || 0), sub: `${h.oldLogFiles?.count || 0} files older than ${h.oldLogFiles?.olderThanDays || 14}d` })}</div>
   <div class="boost-actions"><button class="btn primary" onclick="previewHygieneClean()">预览清理 (Dry Run)</button>${boostCleanupPreview ? '<button class="btn danger" onclick="confirmHygieneClean()">确认执行安全清理</button>' : ''}</div>${boostCleanupPreview ? `<div class="setting-note">dry-run：将删除 ${boostCleanupPreview.removedLocks.length} 个 dead lock、${boostCleanupPreview.removedLogs.length} 个旧日志，可回收 ${bytesUi(boostCleanupPreview.reclaimedBytes)}；跳过 ${boostCleanupPreview.skippedActiveLocks.length} 个活跃锁。</div>` : ''}
   <div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>bucket</th><th>bytes</th><th>files</th><th>reclaimable</th><th>note</th></tr>${(h.buckets || []).map((bucket) => `<tr><td>${esc(bucket.name)}</td><td>${bytesUi(bucket.bytes)}</td><td>${bucket.files}</td><td>${bytesUi(bucket.reclaimableBytes)}</td><td>${esc(bucket.note)}</td></tr>`).join('')}</table></div>
   <h3 style="margin:14px 0 7px">最大 sessions</h3><div class="table-scroll"><table class="utable"><tr><th>session</th><th>bytes</th><th>messages</th><th>locked</th></tr>${(h.topSessions || []).slice(0, 8).map((row) => `<tr><td>${esc(row.title || row.id)}<div class="note">${esc(row.workingDirectory || '')}</div></td><td>${bytesUi(row.bytes)}</td><td>${row.messageCount}</td><td>${row.locked ? 'yes' : 'no'}</td></tr>`).join('')}</table></div>

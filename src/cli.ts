@@ -29,6 +29,7 @@ import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, up
 import { ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
 import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
+import { auditDesktopHealth } from './diagnostics.ts';
 import { readLocalSessions } from './local-sessions.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { InteractionBroker } from './interaction.ts';
@@ -138,6 +139,7 @@ usage:
   devinpp codemap [cwd] [--model <id>] [--focus <text>]
   devinpp fleet [list|spawn|arena|patch|verify|rm]
   devinpp hygiene [--days <n>] [--clean] [--yes]
+  devinpp diagnostics [--secrets] [--json]
   devinpp memory [list|show <memory|parent_summary> <name>]
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
@@ -1048,6 +1050,31 @@ async function main() {
       const result = cleanSafeArtifacts({ logRetentionDays: days, dryRun: !args.includes('--yes') });
       console.log(`${result.dryRun ? 'dry run' : 'cleanup'}: locks=${result.removedLocks.length} logs=${result.removedLogs.length} reclaimable=${bytesText(result.reclaimedBytes)} skipped-active-locks=${result.skippedActiveLocks.length}`);
       if (result.dryRun) console.log('rerun with --clean --yes to remove only dead-PID locks and aged regular log files');
+    }
+    return;
+  }
+
+  if (cmd === 'diagnostics') {
+    const includeSecrets = args.includes('--secrets');
+    const report = auditDesktopHealth({ includeSecrets });
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    const processes = report.processes;
+    console.log(`processes: ${processes.processes.length} · total rss ${bytesText(processes.totalRssBytes)} · acp-family ${bytesText(processes.acpRssBytes)} · renderer ${bytesText(processes.rendererRssBytes)}`);
+    console.log(`process alerts: ${processes.alerts.length}${processes.alerts.length ? ` · ${processes.alerts.map((alert) => `${alert.severity}:${alert.code}:pid${alert.pid}`).join(' ')}` : ''}`);
+    const skills = report.skills;
+    console.log(`skills: valid ${skills.totalValid} · broken symlinks ${skills.totalBrokenSymlinks} · missing SKILL.md ${skills.totalMissingSkillMd} · bad frontmatter ${skills.totalBadFrontmatter} · duplicates ${skills.duplicateNames.length}`);
+    if (skills.duplicateNames.length) console.log(`duplicate skill names: ${skills.duplicateNames.map((entry) => `${entry.name}[${entry.providers.join(',')}]`).join(' ')}`);
+    const logs = report.logs;
+    console.log(`logs: files ${logs.filesScanned} · empty compactions ${logs.emptyCompactions} · prefix duplications ${logs.prefixDuplications}/${logs.maxMessagesCopied} copied · rate-limit aborts ${logs.rateLimitAborts}`);
+    console.log(`logs: skills error events ${logs.skillsLoadErrorEvents}/${logs.maxSkillsLoadErrors} max · disconnects ${logs.disconnectRetries} · tool-json errors ${logs.toolJsonErrors} · dropped todos ${logs.droppedTodos}`);
+    if (!report.secrets) {
+      console.log('secrets: not scanned (rerun with --secrets; scan is aggregated, cached, and never prints secret values)');
+    } else {
+      console.log(`secrets: matched nodes ${report.secrets.totalMatchedNodes} · affected sessions ${report.secrets.affectedSessions}`);
+      for (const match of report.secrets.matches) console.log(`${match.pattern}	nodes=${match.nodeCount}	sessions=${match.sessionCount}`);
     }
     return;
   }

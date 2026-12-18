@@ -44,6 +44,7 @@ export interface SessionCapsule {
   touchedFiles: string[];
   recentTools: ToolTraceEntry[];
   recentChecks: CheckResultEntry[];
+  recentOutputHashes?: string[];
   git: GitSnapshot | null;
   contextPct: number | null;
   lastVerifiedAt: string | null;
@@ -70,7 +71,7 @@ export interface ShieldVerdict {
 
 export interface DoomLoopVerdict {
   triggered: boolean;
-  kind: 'repeat_failure' | 'edit_churn' | 'failure_streak' | null;
+  kind: 'repeat_failure' | 'edit_churn' | 'failure_streak' | 'verbatim_repeat' | null;
   detail: string | null;
   count: number;
 }
@@ -237,6 +238,13 @@ function boundedUnknownList(value: unknown, maxEntries: number): unknown[] {
   return Array.isArray(value) ? value.slice(-maxEntries).map((entry) => boundedJsonValue(entry)) : [];
 }
 
+function boundedHashList(value: unknown, maxEntries = 8): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-maxEntries)
+    .map((entry) => typeof entry === 'string' ? entry.trim().slice(0, 32) : '')
+    .filter((entry) => /^[a-f0-9]{12,32}$/.test(entry));
+}
+
 function sanitizeGitSnapshot(value: unknown): GitSnapshot | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -267,6 +275,7 @@ function sanitizeCapsule(raw: any): SessionCapsule | null {
     touchedFiles: boundedList(raw?.touchedFiles, 40, 400),
     recentTools: boundedEntries(raw?.recentTools, 15, sanitizeToolTraceEntry),
     recentChecks: boundedEntries(raw?.recentChecks, 10, sanitizeCheckResultEntry),
+    ...(Array.isArray(raw?.recentOutputHashes) ? { recentOutputHashes: boundedHashList(raw.recentOutputHashes, 8) } : {}),
     git: sanitizeGitSnapshot(raw?.git),
     contextPct: boundedNumber(raw?.contextPct, 0, 1000),
     lastVerifiedAt: boundedString(raw?.lastVerifiedAt, 80),
@@ -520,6 +529,51 @@ function normalizedTarget(entry: ToolTraceEntry): string {
 
 function entryFile(entry: ToolTraceEntry): string | null {
   return entry.filePath ?? (entry.toolName && ['edit', 'write', 'apply_patch'].includes(entry.toolName) ? entry.target : null);
+}
+
+function normalizedRepetitionText(value: unknown, depth = 0): string | null {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    if (depth >= 4) return null;
+    const parts = value.slice(0, 12).map((entry) => normalizedRepetitionText(entry, depth + 1)).filter((entry): entry is string => Boolean(entry));
+    return parts.length ? parts.join('\n') : null;
+  }
+  if (!value || typeof value !== 'object' || depth >= 4) return null;
+  const object = value as Record<string, unknown>;
+  for (const key of ['output', 'summary', 'content', 'text', 'result', 'stdout', 'stderr', 'message']) {
+    const text = normalizedRepetitionText(object[key], depth + 1);
+    if (text) return text;
+  }
+  return null;
+}
+
+function repetitionHash(value: unknown, minChars: number): string | null {
+  const raw = normalizedRepetitionText(value);
+  if (!raw) return null;
+  const normalized = raw.replace(/\s+/g, ' ').trim();
+  if (normalized.length < minChars) return null;
+  return createHash('sha256').update(normalized).digest('hex').slice(0, 12);
+}
+
+function toolRepetitionSource(response: Record<string, unknown>): unknown {
+  for (const key of ['output', 'summary', 'content', 'result', 'stdout', 'stderr', 'text']) {
+    if (response[key] != null) return response[key];
+  }
+  return response;
+}
+
+function detectVerbatimRepetition(hashes: string[] | undefined, policy: Pick<PedPolicy, 'doomLoop' | 'doomLoopRepeatThreshold'>): DoomLoopVerdict {
+  const quiet: DoomLoopVerdict = { triggered: false, kind: null, detail: null, count: 0 };
+  if (policy.doomLoop === 'off') return quiet;
+  const threshold = Math.max(2, policy.doomLoopRepeatThreshold);
+  const tail = (hashes ?? []).slice(-threshold);
+  if (tail.length < threshold || !tail[0] || !tail.every((hash) => hash === tail[0])) return quiet;
+  return {
+    triggered: true,
+    kind: 'verbatim_repeat',
+    detail: `the same substantive output was repeated verbatim ${threshold} times consecutively`,
+    count: threshold,
+  };
 }
 
 export function detectDoomLoop(recentTools: ToolTraceEntry[], editedSinceVerify: boolean, policy: Pick<PedPolicy, 'doomLoop' | 'doomLoopRepeatThreshold' | 'doomLoopEditChurnThreshold'>): DoomLoopVerdict {
@@ -792,6 +846,7 @@ function contextOutput(eventName: string, additionalContext: string) {
 
 function doomIntervention(verdict: DoomLoopVerdict, mode: DoomLoopMode): string {
   const strength = mode === 'intervene' ? 'Stop repeating the same action now.' : 'Caution: a possible doom loop is forming.';
+  if (verdict.kind === 'verbatim_repeat') return `Devin++ doom-loop detection (verbatim_repeat): ${verdict.detail}. ${strength} Break the repetition loop: do not restate, reread, or rerun the identical output; either take a materially different next step or ask the user for direction.`;
   return `Devin++ doom-loop detection (${verdict.kind}): ${verdict.detail}. ${strength} Inspect the root cause, compare the actual error or diff, choose a materially different next step, and run the relevant verification before continuing. Do not retry the identical action unchanged.`;
 }
 
@@ -857,6 +912,12 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
 
   if (eventName === 'PostToolUse') {
     const trace = traceEntry(payload);
+    const response = payload.tool_response && typeof payload.tool_response === 'object' ? payload.tool_response as Record<string, unknown> : {};
+    const outputHash = repetitionHash(toolRepetitionSource(response), 48);
+    if (outputHash) {
+      capsule.recentOutputHashes = Array.isArray(capsule.recentOutputHashes) ? capsule.recentOutputHashes : [];
+      pushRecent(capsule.recentOutputHashes, outputHash, 8);
+    }
     pushRecent(capsule.recentTools, trace, 15);
     if (trace.filePath) {
       if (trace.ok) pushUniqueBounded(capsule.touchedFiles, trace.filePath, 40);
@@ -870,7 +931,9 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
       if (trace.ok) capsule.editedSinceVerify = false;
       pushRecent(capsule.recentChecks, { at: trace.at, command: trace.target, ok: trace.ok, status: trace.ok ? 0 : 1, outputTail: null }, 10);
     }
-    doomLoop = detectDoomLoop(capsule.recentTools, capsule.editedSinceVerify, policy);
+    const toolDoomLoop = detectDoomLoop(capsule.recentTools, capsule.editedSinceVerify, policy);
+    const verbatimDoomLoop = detectVerbatimRepetition(capsule.recentOutputHashes, policy);
+    doomLoop = toolDoomLoop.triggered ? toolDoomLoop : verbatimDoomLoop;
     capsule.doomLoop = doomLoop.triggered ? { active: true, kind: doomLoop.kind, detail: doomLoop.detail } : { active: false, kind: null, detail: null };
     if (doomLoop.triggered) output = contextOutput(eventName, doomIntervention(doomLoop, policy.doomLoop));
   }
@@ -892,6 +955,18 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
   }
 
   if (eventName === 'Stop') {
+    const assistantHash = repetitionHash(payload.last_assistant_message ?? payload.assistant_message ?? payload.lastAssistantMessage, 60);
+    let verbatimStop: DoomLoopVerdict = { triggered: false, kind: null, detail: null, count: 0 };
+    if (assistantHash) {
+      capsule.recentOutputHashes = Array.isArray(capsule.recentOutputHashes) ? capsule.recentOutputHashes : [];
+      pushRecent(capsule.recentOutputHashes, assistantHash, 8);
+      verbatimStop = detectVerbatimRepetition(capsule.recentOutputHashes, policy);
+      if (capsule.doomLoop?.kind === 'verbatim_repeat' || capsule.doomLoop?.active !== true) {
+        capsule.doomLoop = verbatimStop.triggered
+          ? { active: true, kind: verbatimStop.kind, detail: verbatimStop.detail }
+          : { active: false, kind: null, detail: null };
+      }
+    }
     const cwd = capsule.projectDir ?? opts.projectDir ?? (process.env.DEVIN_PROJECT_DIR || null);
     const rule = cwd ? findMatchingFinishGate(policy, sessionId, cwd) : null;
     if (rule && cwd) {
@@ -919,6 +994,7 @@ export function processHookEvent(payload: Record<string, unknown>, opts: {
       }
       if (finishGate.decision === 'block') output = { decision: 'block', reason: finishGate.reason };
     }
+    if (!output && verbatimStop.triggered) output = contextOutput(eventName, doomIntervention(verbatimStop, policy.doomLoop));
   }
 
   const writtenCapsule = writeCapsule(capsule, capsuleDirectory);

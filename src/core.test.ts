@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +48,8 @@ import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFin
 import { buildFixPromptFromReview, buildReviewPrompt, listReviewReports, readReviewReport, ReviewEngine, summarizeReviewSeverity } from './review-engine.ts';
 import { fleetDir, fleetWorktreesRoot, inspectWorktreeDiff, readWorktreePatch, resolveGitRepoRoot, runWorktreeVerify, WorktreeFleet, type FleetRun } from './worktree-fleet.ts';
 import { auditDevinStorage, cleanSafeArtifacts, devinShareRoot, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
+import { auditDesktopHealth, auditDevinLogs, auditDevinProcesses, auditDevinSkills, auditSessionSecrets, cleanBrokenSkillSymlinks } from './diagnostics.ts';
+import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -3824,6 +3826,19 @@ test('phase 12 API exposes PED chain review fleet hygiene and memory boundaries'
     assert.equal(existsSync(oldLog), true);
     assert.equal(existsSync(join(lockDir, 'dead-session.lock')), true);
 
+    const diagnostics = await base('/api/diagnostics');
+    assert.equal(diagnostics.status, 200);
+    const diagnosticsBody = await diagnostics.json() as any;
+    assert.equal(diagnosticsBody.secrets, null);
+    assert.equal(Array.isArray(diagnosticsBody.processes?.processes), true);
+    assert.equal(Array.isArray(diagnosticsBody.skills?.providers), true);
+    assert.equal(diagnosticsBody.logs?.filesScanned, 2);
+    const secretDiagnostics = await base('/api/diagnostics?secrets=1');
+    assert.equal(secretDiagnostics.status, 200);
+    const secretDiagnosticsBody = await secretDiagnostics.json() as any;
+    assert.equal(secretDiagnosticsBody.secrets?.totalMatchedNodes, 0);
+    assert.equal(secretDiagnosticsBody.secrets?.affectedSessions, 0);
+
     const memoryList = await base('/api/memory');
     assert.equal(memoryList.status, 200);
     const memoryEntries = (await memoryList.json() as any).entries;
@@ -3906,7 +3921,7 @@ test('remote private IP classification and fail-closed route scopes match securi
   assert.equal(requiredRemoteScope('POST', '/api/remote/pair/redeem'), 'public_pair');
   assert.equal(requiredRemoteScope('GET', '/manifest.webmanifest'), 'public_pair');
   for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
-  for (const denied of ['/api/hygiene', '/api/memory']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
+  for (const denied of ['/api/hygiene', '/api/memory', '/api/diagnostics']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
 });
 
 test('remote bridge store pairs once stores only token hashes revokes and rate limits', () => {
@@ -4034,7 +4049,7 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
     for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean', '/api/ped/mission']) {
       assert.equal((await postJson(remote, path, {}, fullToken)).status, 403, path);
     }
-    for (const path of ['/api/hygiene', '/api/memory', '/api/fleet/patch?id=flt_000000000000']) {
+    for (const path of ['/api/hygiene', '/api/memory', '/api/diagnostics', '/api/fleet/patch?id=flt_000000000000']) {
       assert.equal((await remote(path, { headers: { authorization: `Bearer ${fullToken}` } })).status, 403, path);
     }
     assert.equal((await remote('/api/reviews', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
@@ -4244,6 +4259,44 @@ test('processHookEvent finish gate success resets editedSinceVerify', () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('processHookEvent detects verbatim repetition loops for repeated successful outputs and stop explanations', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-ped-verbatim-'));
+  const capsuleDir = join(dir, 'capsules');
+  const liveStatusDir = join(dir, 'live');
+  const shieldAuditPath = join(dir, 'audit.jsonl');
+  const policy = { ...DEFAULT_PED_POLICY, doomLoop: 'intervene' as const, doomLoopRepeatThreshold: 3 };
+  const repeatedOutput = 'the exact same substantive output is repeated by the successful tool across every iteration';
+  let result: ReturnType<typeof processHookEvent> | null = null;
+  try {
+    for (let index = 0; index < 3; index += 1) {
+      result = processHookEvent({ hook_event_name: 'PostToolUse', session_id: 'verbatim-tools', tool_name: 'exec', tool_input: { command: 'grep needle src' }, tool_response: { success: true, output: repeatedOutput }, cwd: '/tmp' }, { policy, capsuleDir, liveStatusDir, shieldAuditPath });
+    }
+    assert.equal(result?.doomLoop?.kind, 'verbatim_repeat');
+    assert.match(JSON.stringify(result?.output), /verbatim_repeat/);
+    assert.match(JSON.stringify(result?.output), /materially different next step|ask the user/);
+    const hashes = result?.capsule?.recentOutputHashes ?? [];
+    assert.equal(hashes.length, 3);
+    assert.equal(new Set(hashes).size, 1);
+
+    const changed = processHookEvent({ hook_event_name: 'PostToolUse', session_id: 'verbatim-tools', tool_name: 'exec', tool_input: { command: 'grep other src' }, tool_response: { success: true, output: 'a materially different successful output that breaks the repeated hash suffix' }, cwd: '/tmp' }, { policy, capsuleDir, liveStatusDir, shieldAuditPath });
+    assert.equal(changed.doomLoop?.triggered, false);
+    assert.equal(changed.capsule?.doomLoop?.active, false);
+
+    const repeatedAssistant = 'I inspected the same result again and reached the same conclusion, so I will repeat the same explanation without a new step.';
+    let stopResult: ReturnType<typeof processHookEvent> | null = null;
+    for (let index = 0; index < 3; index += 1) {
+      stopResult = processHookEvent({ hook_event_name: 'Stop', session_id: 'verbatim-stop', cwd: '/tmp', last_assistant_message: repeatedAssistant }, { policy, capsuleDir, liveStatusDir, shieldAuditPath });
+    }
+    assert.equal(stopResult?.capsule?.doomLoop?.active, true);
+    assert.equal(stopResult?.capsule?.doomLoop?.kind, 'verbatim_repeat');
+    assert.match(JSON.stringify(stopResult?.output), /verbatim_repeat/);
+    const differentStop = processHookEvent({ hook_event_name: 'Stop', session_id: 'verbatim-stop', cwd: '/tmp', last_assistant_message: 'A materially different final response now proposes a new verification step instead of repeating the prior explanation.' }, { policy, capsuleDir, liveStatusDir, shieldAuditPath });
+    assert.equal(differentStop.capsule?.doomLoop?.active, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('fresh handoff prompt includes mission git evidence decisions files and verification command', () => {
   const capsule = pedCapsuleFixture();
   const prompt = buildFreshHandoffPrompt({
@@ -4309,6 +4362,32 @@ test('standalone hook subprocess detects repeated failures and records live doom
   assert.equal(live.doomLoop.active, true);
   assert.equal(live.doomLoop.kind, 'repeat_failure');
   rmSync(home, { recursive: true, force: true });
+});
+
+test('standalone hook subprocess detects verbatim repetition even when repeated tools succeed', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-hook-verbatim-'));
+  try {
+    const repeatedOutput = 'the exact same substantive output is repeated by the successful tool across every iteration';
+    let stdout = '';
+    for (let index = 0; index < 9; index += 1) {
+      const result = runPedHookSubprocess({ hook_event_name: 'PostToolUse', session_id: 'hook-verbatim', tool_name: 'exec', tool_input: { command: 'grep needle src' }, tool_response: { success: true, output: repeatedOutput }, cwd: '/tmp' }, home);
+      assert.equal(result.status, 0, result.stderr);
+      stdout = result.stdout;
+    }
+    const output = JSON.parse(stdout.trim()) as any;
+    assert.equal(output.hookSpecificOutput.hookEventName, 'PostToolUse');
+    assert.match(output.hookSpecificOutput.additionalContext, /verbatim_repeat/);
+    assert.match(output.hookSpecificOutput.additionalContext, /Break the repetition loop/);
+    const capsule = JSON.parse(readFileSync(join(home, 'capsules', 'hook-verbatim.json'), 'utf8')) as any;
+    assert.equal(capsule.doomLoop.active, true);
+    assert.equal(capsule.doomLoop.kind, 'verbatim_repeat');
+    assert.equal(capsule.recentOutputHashes.length, 8);
+    assert.equal(new Set(capsule.recentOutputHashes).size, 1);
+    const live = JSON.parse(readFileSync(join(home, 'live-status', 'hook-verbatim.json'), 'utf8')) as any;
+    assert.equal(live.doomLoop.kind, 'verbatim_repeat');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('standalone hook subprocess bounds oversized corrupted capsule state on disk', () => {
@@ -4893,6 +4972,207 @@ exec ${shQuote(realGit)} "$@"
     else process.env.DEVINPP_FLEET_DIR = priorFleetDir;
     if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;
     else process.env.DEVINPP_WORKTREES_DIR = priorWorktrees;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('desktop process diagnostics classify Devin roles memory pressure and CPU spin from synthetic ps output', () => {
+  const psOutput = [
+    ' 101 1 1200000 91.5 02:00:00 /Users/test/.local/share/devin/cli/_versions/3000.17.16/bin/devin acp --session abc',
+    ' 102 1 2700000 8.0 02:00:00 /Users/test/.local/share/devin/cli/_versions/3000.17.16/bin/devin acp --agent-type summarizer',
+    ' 103 1 300000 4.0 02:00:00 /Users/test/.local/share/devin/cli/_versions/3000.17.16/bin/devin acp --agent-type codemap',
+    ' 104 1 1700000 3.0 02:00:00 /Applications/Devin.app/Contents/Frameworks/Devin Helper --type=renderer',
+    ' 105 1 500000 2.0 02:00:00 /Applications/Devin.app/Contents/MacOS/Devin',
+    ' 106 1 200000 1.0 02:00:00 /Applications/Devin.app/Contents/Frameworks/Devin Helper --type=gpu-process',
+    ' 107 1 100000 1.0 02:00:00 /usr/local/bin/devin cloud-status',
+    ' 108 1 900000 99.0 02:00:00 node /Users/test/devin++/src/cli.ts serve',
+    ' 109 1 1000 0.0 02:00:00 grep devin',
+    '',
+  ].join('\n');
+  const report: ProcessHealthReport = auditDevinProcesses({ psOutput });
+  const byPid = new Map<number, DevinProcessEntry>(report.processes.map((process) => [process.pid, process]));
+  assert.equal(report.processes.length, 7);
+  assert.equal(byPid.get(101)?.role, 'acp');
+  assert.equal(byPid.get(102)?.role, 'summarizer');
+  assert.equal(byPid.get(103)?.role, 'codemap');
+  assert.equal(byPid.get(104)?.role, 'renderer');
+  assert.equal(byPid.get(105)?.role, 'desktop_main');
+  assert.equal(byPid.get(106)?.role, 'helper');
+  assert.equal(byPid.get(107)?.role, 'cli');
+  assert.equal(byPid.has(108), false);
+  assert.equal(byPid.has(109), false);
+  assert.equal(report.acpRssBytes, (1_200_000 + 2_700_000 + 300_000) * 1024);
+  assert.equal(report.rendererRssBytes, 1_700_000 * 1024);
+  assert.equal(report.totalRssBytes, (1_200_000 + 2_700_000 + 300_000 + 1_700_000 + 500_000 + 200_000 + 100_000) * 1024);
+  assert.equal(report.alerts.filter((alert) => alert.code === 'acp_memory_high' && alert.pid === 101 && alert.severity === 'warn').length, 1);
+  assert.equal(report.alerts.filter((alert) => alert.code === 'acp_memory_high' && alert.pid === 102 && alert.severity === 'critical').length, 1);
+  assert.equal(report.alerts.filter((alert) => alert.code === 'renderer_memory_high' && alert.pid === 104).length, 1);
+  assert.deepEqual(report.alerts.filter((alert) => alert.code === 'cpu_spin').map((alert) => alert.pid), [101]);
+});
+
+test('desktop skills audit reports broken links duplicates and frontmatter while cleanup removes only dangling symlinks', () => {
+  const home = mkdtempSync(join(tmpdir(), 'devinpp-skills-audit-'));
+  try {
+    const devinDir = join(home, '.config', 'devin', 'skills');
+    const codexDir = join(home, '.codex', 'skills');
+    const target = join(home, 'real-skill-target');
+    for (const dir of [devinDir, codexDir, target]) mkdirSync(dir, { recursive: true });
+    const validSkill = '---\nname: validone\ndescription: test\n---\n';
+    mkdirSync(join(devinDir, 'validone'));
+    writeFileSync(join(devinDir, 'validone', 'SKILL.md'), validSkill);
+    writeFileSync(join(target, 'SKILL.md'), validSkill);
+    symlinkSync(target, join(devinDir, 'workinglink'), 'dir');
+    symlinkSync(join(home, 'missing-target'), join(devinDir, 'brokenlink'), 'dir');
+    mkdirSync(join(devinDir, 'nofile'));
+    mkdirSync(join(devinDir, 'badfm'));
+    writeFileSync(join(devinDir, 'badfm', 'SKILL.md'), 'no frontmatter\n');
+    writeFileSync(join(devinDir, 'plain-file.txt'), 'not a skill');
+    mkdirSync(join(codexDir, 'validone'));
+    writeFileSync(join(codexDir, 'validone', 'SKILL.md'), validSkill);
+    mkdirSync(join(codexDir, 'another'));
+    writeFileSync(join(codexDir, 'another', 'SKILL.md'), validSkill);
+
+    const report: SkillsHealthReport = auditDevinSkills({ homeDir: home, providers: ['devin', 'codex'] });
+    const devin = report.providers.find((provider): provider is SkillProviderHealth => provider.provider === 'devin');
+    const codex = report.providers.find((provider): provider is SkillProviderHealth => provider.provider === 'codex');
+    assert.equal(devin?.exists, true);
+    assert.equal(devin?.validSkills, 2);
+    assert.equal(codex?.validSkills, 2);
+    assert.equal(report.totalValid, 4);
+    assert.equal(report.totalBrokenSymlinks, 1);
+    assert.deepEqual(devin?.brokenSymlinks.map((entry) => entry.name), ['brokenlink']);
+    assert.equal(devin?.brokenSymlinks[0]?.target, join(home, 'missing-target'));
+    assert.deepEqual(devin?.missingSkillMd, ['nofile']);
+    assert.deepEqual(devin?.badFrontmatter, ['badfm']);
+    assert.deepEqual(report.duplicateNames, [{ name: 'validone', providers: ['codex', 'devin'] }]);
+
+    const brokenPath = join(devinDir, 'brokenlink');
+    const dry: SkillCleanupResult = cleanBrokenSkillSymlinks({ homeDir: home, providers: ['devin'] });
+    assert.equal(dry.dryRun, true);
+    assert.equal(lstatSync(brokenPath).isSymbolicLink(), true);
+    assert.deepEqual(dry.skipped, []);
+
+    const actual: SkillCleanupResult = cleanBrokenSkillSymlinks({ homeDir: home, providers: ['devin'], dryRun: false });
+    assert.equal(actual.dryRun, false);
+    assert.deepEqual(actual.removed, [brokenPath]);
+    assert.deepEqual(actual.skipped, []);
+    assert.throws(() => lstatSync(brokenPath), /ENOENT/);
+    assert.equal(lstatSync(join(devinDir, 'workinglink')).isSymbolicLink(), true);
+    assert.equal(existsSync(join(devinDir, 'validone', 'SKILL.md')), true);
+    assert.equal(existsSync(join(devinDir, 'nofile')), true);
+    assert.equal(existsSync(join(devinDir, 'badfm', 'SKILL.md')), true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('desktop log forensics counts real CLI failure signatures bounds scans and redacts incidents', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-log-forensics-'));
+  const share = join(dir, 'share');
+  const logDir = join(share, 'cli', 'logs');
+  const home = join(dir, 'home');
+  mkdirSync(logDir, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  try {
+    const rawGithub = 'ghp_abcdefghijklmnop';
+    const rawAnthropic = 'sk-ant-abcdefghijklmnop';
+    writeFileSync(join(logDir, 'newest.log'), [
+      '2026-12-18T10:00:01Z  INFO chisel_agent::compaction: summary_shape="empty" api_key=' + rawAnthropic,
+      '2026-12-18T10:00:02Z  WARN chisel_agent::message_chain: MessageChain tree duplication: system prefix changed messages_to_copy=123',
+      '2026-12-18T10:00:03Z ERROR chisel_agent::inference: Reached free model rate limit token ' + rawGithub,
+      '2026-12-18T10:00:04Z  INFO chisel_agent::skills_loading: skills discovery: cwd=/tmp errors=88 loaded=10',
+      '2026-12-18T10:00:05Z ERROR chisel_agent::backend: HTTP 502 backend unavailable',
+      '2026-12-18T10:00:06Z ERROR chisel_agent::tools: Tool validation failed for exec',
+      '2026-12-18T10:00:07Z  WARN chisel_agent::todos: Detected 4 dropped pending todo items',
+      '',
+    ].join('\n'));
+    writeFileSync(join(logDir, 'older.log'), [
+      '2026-12-18T09:00:01Z ERROR chisel_agent::inference: Exhausted inference retries',
+      '2026-12-18T09:00:02Z ERROR chisel_agent::backend: Backend stream creation failed',
+      '',
+    ].join('\n'));
+    const now = Date.now();
+    utimesSync(join(logDir, 'older.log'), new Date(now - 10_000), new Date(now - 10_000));
+    utimesSync(join(logDir, 'newest.log'), new Date(now), new Date(now));
+    symlinkSync(join(logDir, 'newest.log'), join(logDir, 'linked.log'));
+
+    const report: LogForensicsReport = auditDevinLogs({ logDir, maxFiles: 5, maxBytesPerFile: 4096 });
+    assert.equal(report.filesScanned, 2);
+    assert.equal(report.emptyCompactions, 1);
+    assert.equal(report.prefixDuplications, 1);
+    assert.equal(report.maxMessagesCopied, 123);
+    assert.equal(report.rateLimitAborts, 2);
+    assert.equal(report.skillsLoadErrorEvents, 1);
+    assert.equal(report.maxSkillsLoadErrors, 88);
+    assert.equal(report.disconnectRetries, 2);
+    assert.equal(report.toolJsonErrors, 1);
+    assert.equal(report.droppedTodos, 4);
+    assert.equal(report.recentIncidents.length, 9);
+    assert.equal(report.recentIncidents[0]?.kind, 'dropped_todos');
+    writeFileSync(join(logDir, 'clipped.log'), `2026-12-18T10:10:00Z INFO summary_shape="empty"\n${'filler\n'.repeat(800)}2026-12-18T10:20:00Z ERROR HTTP 502 tail visible\n`);
+    utimesSync(join(logDir, 'clipped.log'), new Date(now + 10_000), new Date(now + 10_000));
+    const bounded: LogForensicsReport = auditDevinLogs({ logDir, maxFiles: 1, maxBytesPerFile: 256 });
+    assert.equal(bounded.filesScanned, 1);
+    assert.equal(bounded.emptyCompactions, 0);
+    assert.equal(bounded.disconnectRetries, 1);
+    const serialized = JSON.stringify(report);
+    assert.equal(serialized.includes(rawGithub), false);
+    assert.equal(serialized.includes(rawAnthropic), false);
+
+    const bundle = auditDesktopHealth({ homeDir: home, shareDir: share, psOutput: '' });
+    assert.equal(bundle.secrets, null);
+    assert.equal(bundle.logs.emptyCompactions, 2);
+    assert.equal(bundle.processes.processes.length, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sessions db secret audit aggregates credential shapes without exposing raw secret values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-secret-audit-'));
+  const dbPath = join(dir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT); CREATE TABLE message_nodes (row_id INTEGER PRIMARY KEY, session_id TEXT, node_id INTEGER, chat_message TEXT, created_at INTEGER, metadata TEXT);');
+    db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('secret-session', 'Secret Session');
+    db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('other-session', 'Other Session');
+    const github = 'ghp_abcdefghijklmnopqrstuvwxyz';
+    const anthropic = 'sk-ant-abcdefghijklmnop';
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----';
+    const insert = db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message, created_at) VALUES (?, ?, ?, ?)');
+    insert.run('secret-session', 1, JSON.stringify({ role: 'user', content: `use ${github} carefully` }), 1);
+    insert.run('secret-session', 2, JSON.stringify({ role: 'assistant', content: `echo ${anthropic}` }), 2);
+    insert.run('other-session', 1, JSON.stringify({ role: 'user', content: privateKey }), 3);
+    insert.run('other-session', 2, JSON.stringify({ role: 'user', content: 'short ghp_abc and sk-ant-123 are not credential-shaped' }), 4);
+    db.close();
+
+    const report: SecretAuditReport = auditSessionSecrets({ dbPath });
+    assert.equal(report.dbPath, dbPath);
+    assert.equal(report.totalMatchedNodes, 3);
+    assert.equal(report.affectedSessions, 2);
+    const githubMatch: SecretExposureMatch | undefined = report.matches.find((match) => match.pattern === 'github_pat');
+    const anthropicMatch: SecretExposureMatch | undefined = report.matches.find((match) => match.pattern === 'anthropic_key');
+    const privateKeyMatch: SecretExposureMatch | undefined = report.matches.find((match) => match.pattern === 'private_key');
+    assert.equal(githubMatch?.nodeCount, 1);
+    assert.deepEqual(githubMatch?.sessions, [{ sessionId: 'secret-session', title: 'Secret Session', nodeCount: 1 }]);
+    assert.equal(anthropicMatch?.nodeCount, 1);
+    assert.deepEqual(privateKeyMatch?.sessions, [{ sessionId: 'other-session', title: 'Other Session', nodeCount: 1 }]);
+    const serialized = JSON.stringify(report);
+    for (const secret of [github, anthropic, privateKey]) assert.equal(serialized.includes(secret), false, secret.slice(0, 12));
+
+    const cached = auditSessionSecrets({ dbPath });
+    assert.deepEqual(cached, report);
+    const reopen = new DatabaseSync(dbPath);
+    reopen.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message, created_at) VALUES (?, ?, ?, ?)').run('secret-session', 3, JSON.stringify({ role: 'assistant', content: `repeat ${github}` }), 5);
+    reopen.close();
+    const stamped = new Date(Date.now() + 2000);
+    utimesSync(dbPath, stamped, stamped);
+    const updated = auditSessionSecrets({ dbPath });
+    assert.equal(updated.totalMatchedNodes, 4);
+    assert.equal(updated.matches.find((match) => match.pattern === 'github_pat')?.nodeCount, 2);
+  } finally {
+    try { db.close(); } catch {
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

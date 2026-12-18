@@ -45,6 +45,7 @@ import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, up
 import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
 import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
+import { auditDesktopHealth } from './diagnostics.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -1314,6 +1315,10 @@ export function serve() {
       if (url.pathname === '/api/hygiene' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
         return jsonFor(req, res, auditDevinStorage({ logRetentionDays: url.searchParams.get('days') ? Number(url.searchParams.get('days')) : undefined }));
+      }
+      if (url.pathname === '/api/diagnostics' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        return jsonFor(req, res, auditDesktopHealth({ includeSecrets: url.searchParams.get('secrets') === '1' }));
       }
       if (url.pathname === '/api/memory' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
