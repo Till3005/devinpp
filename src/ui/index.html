@@ -1261,6 +1261,53 @@
   .qc-copy span { font-size: 11px; color: var(--dim); display: block; margin-top: 2px; line-height: 1.45; }
   .qc-seg { flex-shrink: 0; }
   .qc-seg .mode-btn.on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 600; }
+  .boost-guide { padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--wa03); color: var(--dim); font-size: 12px; line-height: 1.55; margin-bottom: 14px; }
+  .ped-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .ped-preset { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); text-align: left; cursor: pointer; color: var(--text); }
+  .ped-preset:hover { background: var(--accent); }
+  .ped-preset.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .ped-preset b { font-size: 13px; }
+  .ped-preset span { font-size: 11px; color: var(--dim); line-height: 1.45; }
+  .label-hint { display: block; font-size: 10.5px; color: var(--dim); font-weight: 400; margin-top: 1px; }
+  .model-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .model-chip { height: 24px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--dim); font-size: 11px; cursor: pointer; }
+  .model-chip:hover { background: var(--accent); color: var(--text); }
+  .model-chip.on { background: var(--primary); color: var(--primary-fg); border-color: transparent; font-weight: 600; }
+  .gate-starters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .cli-bin-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
+  .cli-bin-row .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--wa2); flex-shrink: 0; }
+  .cli-bin-row .dot.ok { background: var(--ok, #22c55e); }
+  .cli-bin-row.active b { color: var(--text); }
+  .cli-bin-src { font-size: 10px; padding: 1px 7px; border-radius: 99px; background: var(--wa08); color: var(--dim); }
+  .cli-bin-path { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cli-skew { margin-top: 6px; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(217,161,60,0.35); background: rgba(217,161,60,0.08); color: #d9a13c; font-size: 11.5px; line-height: 1.5; }
+  .cli-config-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--wa05); }
+  .cli-config-row:last-child { border-bottom: 0; }
+  .cli-config-label { font-size: 12px; font-weight: 600; }
+  .cli-add-mcp summary { cursor: pointer; font-size: 12px; color: var(--dim); padding: 8px 0 0; }
+  .task-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; width: 100%; }
+  .task-strip-cell { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .task-strip-cell b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .task-strip-cell span { font-size: 11px; color: var(--dim); }
+  .task-strip-cell.progress b { color: var(--ok, #22c55e); }
+  .task-strip-cell.review b { color: #d9a13c; }
+  .task-list { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+  .task-card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+  .task-card-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .task-id { font-size: 10.5px; padding: 2px 8px; border-radius: 99px; background: var(--wa08); color: var(--dim); font-weight: 600; }
+  .task-status { font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--border); color: var(--dim); }
+  .task-status.progress { color: var(--ok, #22c55e); border-color: rgba(34,197,94,0.35); }
+  .task-status.review { color: #d9a13c; border-color: rgba(217,161,60,0.35); }
+  .task-prio.high { color: #f53b3a; font-size: 10.5px; }
+  .task-prio.normal, .task-prio.low { color: var(--dim); font-size: 10.5px; }
+  .task-title { font-size: 13.5px; font-weight: 600; }
+  .task-body { font-size: 12px; color: var(--dim); line-height: 1.55; white-space: pre-wrap; }
+  .task-meta { font-size: 10.5px; color: var(--dim); }
+  .task-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .task-actions select { height: 26px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--text); font-size: 11px; padding: 0 6px; }
+  .task-actions input { height: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--wa03); color: var(--text); font-size: 11.5px; padding: 0 9px; }
+  .pp-preview { font-size: 11.5px; color: var(--dim); white-space: pre-wrap; border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; background: var(--wa03); line-height: 1.55; }
+
   .ov-warn { color: var(--warn); }
   .home-capstrip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
   .cap-card { text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 13px; cursor: pointer; color: var(--text); transition: background-color .12s; }
@@ -1336,11 +1383,13 @@
         <div class="nav-group-title">工作台</div>
         <button class="nav-row" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>首页</button>
         <button class="nav-row" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话<span class="nav-badge" id="nav-attention-badge" hidden></span></button>
+        <button class="nav-row" data-tab="workbench" onclick="switchTab('workbench')"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 6h11M6 6v7.5" stroke="currentColor" stroke-width="1.1"/></svg>任务与模板</button>
         <button class="nav-row" data-tab="search" onclick="switchTab('search')"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>历史搜索</button>
       </div>
       <div class="nav-group">
         <div class="nav-group-title">增强能力</div>
         <button class="nav-row" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>智能护航</button>
+        <button class="nav-row" data-tab="boost-cli" onclick="switchTab('boost','cli')"><svg viewBox="0 0 16 16"><path d="m4.5 4.5-3 3.5 3 3.5M11.5 4.5l3 3.5-3 3.5M9 2.8l-2 10.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>CLI 增强</button>
         <button class="nav-row" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>用量与省钱</button>
         <button class="nav-row" data-tab="plugins" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>插件与规则</button>
         <div class="tabs"></div>
@@ -1465,6 +1514,7 @@ function refreshConnState() {
   if (changed) connState = next;
   renderConnPill();
   renderConnBanner();
+  updateTabChrome();
   if (changed && currentTab === 'home' && state && !document.querySelector('#create-modal.open') && !document.querySelector('#palette.open')) {
     const active = document.activeElement;
     const editing = !!(active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && $('#content')?.contains(active));
@@ -1764,7 +1814,11 @@ function fetchCloudCached() {
   if (cloudCache.data && Date.now() - cloudCache.at < 30000) return Promise.resolve(cloudCache.data);
   if (cloudCache.inflight) return cloudCache.inflight;
   cloudCache.inflight = fetch('/api/cloud').then((r) => r.ok ? r.json() : null).then((d) => {
-    if (d) { cloudCache.data = d; cloudCache.at = Date.now(); }
+    if (d) {
+      cloudCache.data = d; cloudCache.at = Date.now();
+      const pct = d.quota?.weekly_percentage;
+      if (typeof pct === 'number') { latestCloudQuotaPct = pct; updateTabChrome(); }
+    }
     cloudCache.inflight = null;
     return d;
   }).catch(() => { cloudCache.inflight = null; return null; });
@@ -1940,7 +1994,9 @@ function paletteActions() {
     { kind: 'view', label: '首页', keywords: 'home launchpad', run: () => switchTab('home') },
     { kind: 'view', label: '会话', keywords: 'sessions board', run: () => switchTab('sessions') },
     { kind: 'view', label: '搜索', keywords: 'search transcript', run: () => switchTab('search') },
-    { kind: 'view', label: '强化引擎', keywords: 'boost diagnostics fleet review', run: () => switchTab('boost') },
+    { kind: 'view', label: '智能护航', keywords: 'boost diagnostics fleet review 强化引擎', run: () => switchTab('boost') },
+    { kind: 'view', label: 'CLI 增强桥', keywords: 'cli bridge mcp compaction daemon sandbox forward 压缩阈值 端口转发', run: () => switchTab('boost', 'cli') },
+    { kind: 'view', label: '任务与模板', keywords: 'workbench tasks prompts presets 任务看板 提示词模板', run: () => switchTab('workbench') },
     { kind: 'view', label: '用量与成本', keywords: 'usage cost analytics', run: () => switchTab('usage') },
     { kind: 'view', label: '扩展与插件', keywords: 'plugins middleware', run: () => switchTab('plugins') },
     { kind: 'view', label: '运行证据', keywords: 'proofs ledger 可信状态', run: () => switchTab('proofs') },
@@ -2048,6 +2104,7 @@ async function load(fromPoll = false) {
     if (window.devinppDeviceToken && !remoteDevice) fetch('/api/remote/me').then((x) => x.ok ? x.json() : null).then((d) => { remoteDevice = d?.device || null; renderRemoteBadge(); }).catch(() => {});
     if (!window.devinppDeviceToken) void loadUiRegistry();
     markStateOk();
+    updateTabChrome();
     renderSidebar();
     const active = document.activeElement;
     const userIsEditing = !!document.querySelector('#create-modal.open')
@@ -2630,6 +2687,7 @@ function renderCurrentTab() {
   else if (tab === 'usage') renderUsage();
   else if (tab === 'proofs') renderProofs();
   else if (tab === 'boost') renderBoost();
+  else if (tab === 'workbench') renderWorkbench();
   else if (tab === 'settings') renderSettingsMode();
   else if (tab === 'plugins') renderPlugins();
   else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
@@ -2641,7 +2699,10 @@ function syncNavSelection() {
   });
   document.querySelectorAll('[data-tab]').forEach((t) => {
     if (!(t instanceof HTMLElement) || !t.classList.contains('nav-row') && !t.classList.contains('tab') && !t.classList.contains('mobile-bar-item')) return;
-    t.classList.toggle('on', t.dataset.tab === currentTab);
+    let on = t.dataset.tab === currentTab;
+    if (t.dataset.tab === 'boost-cli') on = currentTab === 'boost' && boostView === 'cli';
+    if (t.dataset.tab === 'boost' && t.classList.contains('nav-row')) on = currentTab === 'boost' && boostView !== 'cli';
+    t.classList.toggle('on', on);
   });
   document.body.classList.toggle('settings-mode', currentTab === 'settings');
 }
@@ -3600,6 +3661,35 @@ window.submitCreateSession = async () => {
   const d = await r.json().catch(() => ({})); if (!r.ok) return alert(d.error || '创建失败');
   closeCreateModal(); showToast('会话创建已提交'); await load(); if (d.turn?.sessionId) select(d.turn.sessionId);
 };
+// ---------- dynamic informative tab title & status-dot favicon ----------
+let latestCloudQuotaPct = null;
+function updateTabChrome() {
+  try {
+    const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || {};
+    const pct = latestCloudQuotaPct ?? null;
+    const pctText = pct != null ? ` ${Math.round(pct)}%` : '';
+    const locals = state?.locals || [];
+    const attention = locals.filter((l) => ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(l.assessment?.status)).length + (state?.pendingInteractions?.length || 0);
+    const running = locals.filter((l) => l.assessment?.status === 'working').length + (state?.activeTurns?.length || 0);
+    const offline = connState === 'offline';
+    const unattached = connState === 'needs_mount' || rt.overall === 'needs_mount';
+    let title;
+    if (offline) title = '离线 · Devin++';
+    else if (attention > 0) title = `(${attention} 待处理) Devin++ ·${pctText}`;
+    else if (running > 0) title = `Devin++ · ${running} 运行 ·${pctText}`;
+    else if (unattached) title = `Devin++ · 待挂载 ·${pctText}`;
+    else title = `Devin++ ·${pctText}`;
+    document.title = title;
+    const dotColor = offline ? '#f53b3a' : attention > 0 || unattached ? '#d9a13c' : '#22c55e';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#171717"/><g fill="#ffffff"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g><circle cx="70.5" cy="38.2" r="10.5" fill="#171717"/><circle cx="57.2" cy="62.2" r="7.8" fill="#171717"/><circle cx="70.5" cy="89.8" r="10.5" fill="#171717"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="#171717"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="#171717"/><circle cx="102" cy="102" r="18" fill="${dotColor}" stroke="#171717" stroke-width="6"/></svg>`;
+    let link = document.querySelector('link[rel="icon"]');
+    if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+    link.type = 'image/svg+xml';
+    link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  } catch (e) {}
+}
+window.updateTabChrome = updateTabChrome;
+
 let boostView = 'ped', boostData = null, boostCleanupPreview = null, boostSkillsCleanup = null;
 function bytesUi(bytes) {
   const n = Number(bytes) || 0;
@@ -3633,10 +3723,134 @@ function boostModelOptions(multi = false) {
   return rows.map((m) => `<option value="${esc(m.uid)}">${esc(m.label || m.uid)} · ${m.free ? 'Free' : 'Paid'}</option>`).join('');
 }
 function boostShell(sectionHtml) {
-  const views = [['ped', '防死循环与护航'], ['fleet', '多分支并行车队'], ['reviews', '独立代码审阅'], ['hygiene', '计划与记忆库'], ['diagnostics', '进程与环境诊断']];
-  return `<div class="boost-wrap"><div class="boost-head"><div><h2>智能护航</h2><p>自动防死循环、到期救援、多分支并行实验与独立审阅，让长时间任务不跑偏、不烧钱。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${sectionHtml}</div>`;
+  const views = [['ped', '防死循环与护航'], ['fleet', '多分支并行车队'], ['reviews', '独立代码审阅'], ['hygiene', '计划与记忆库'], ['diagnostics', '进程与环境诊断'], ['cli', 'CLI 增强桥']];
+  const guides = {
+    ped: '什么时候用：任务经常跑偏、死循环复读、或被压缩后丢失进度。在下面选一键预设即可，所有开关都已翻译成大白话。',
+    fleet: '什么时候用：同一个任务想让多个分支并行尝试、择优合并。点「新建车队」选择工作区即可，Devin++ 会用隔离 worktree 互不干扰地跑。',
+    reviews: '什么时候用：合并前想要一双独立眼睛。选择工作区点「发起审阅」，结果会列出必须修复项与验证命令。',
+    hygiene: '什么时候用：磁盘膨胀、计划与记忆库想清理。这里的每个操作都会先预览再执行，不会误删。',
+    diagnostics: '什么时候用：Desktop 卡顿、内存暴涨或怀疑进程泄漏。这里实时显示每个进程的内存与日志健康度。',
+    cli: '什么时候用：想发挥 devin CLI 全部能力——调压缩阈值、管 MCP 服务器、端口转发进云端盒子。所有改动直写官方配置，随时可改回。',
+  };
+  const guide = guides[boostView] ? `<div class="boost-guide">${esc(guides[boostView])}</div>` : '';
+  return `<div class="boost-wrap"><div class="boost-head"><div><h2>智能护航</h2><p>自动防死循环、到期救援、多分支并行实验与独立审阅，让长时间任务不跑偏、不烧钱。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${guide}${sectionHtml}</div>`;
 }
 window.setBoostView = (view) => { boostView = view; renderBoost(); };
+
+// ---------- 任务与模板 workbench ----------
+let workbenchView = 'tasks', workbenchData = { tasks: null, presets: null };
+window.setWorkbenchView = (view) => { workbenchView = view; renderWorkbench(); };
+async function renderWorkbench() {
+  $('#content').innerHTML = '<div class="boost-wrap"><div class="empty">加载任务与模板…</div></div>';
+  const [tasksRes, promptsRes] = await Promise.all([
+    fetch('/api/tasks').then((r) => r.ok ? r.json() : { tasks: [] }).catch(() => ({ tasks: [] })),
+    fetch('/api/prompts').then((r) => r.ok ? r.json() : { presets: [] }).catch(() => ({ presets: [] })),
+  ]);
+  workbenchData = { tasks: tasksRes.tasks || [], presets: promptsRes.presets || [] };
+  const pills = `<div class="boost-pills">${[['tasks', '任务看板 (T-N)'], ['prompts', '提示词模板 (/pp:)']].map(([id, label]) => `<button class="boost-pill ${workbenchView === id ? 'on' : ''}" onclick="setWorkbenchView('${id}')">${label}</button>`).join('')}</div>`;
+  const body = workbenchView === 'prompts' ? renderPromptsWorkbench() : renderTasksWorkbench();
+  $('#content').innerHTML = `<div class="boost-wrap"><div class="boost-head"><div><h2>任务与模板</h2><p>把想法先写成任务卡片和提示词模板，一键交给 Devin 开跑；任务编号 T-N 全程可追踪。</p></div>${pills}</div><div class="boost-guide">什么时候用：灵感先存进任务看板不怕忘，复杂排查/审查类工作用模板一键展开成专业 prompt，不用再手写长篇指令。</div>${body}</div>`;
+}
+function renderTasksWorkbench() {
+  const tasks = workbenchData.tasks || [];
+  const statusMeta = { todo: ['待办', 'todo'], in_progress: ['进行中', 'progress'], review: ['待验收', 'review'], done: ['已完成', 'done'] };
+  const counts = { todo: 0, in_progress: 0, review: 0, done: 0 };
+  for (const t of tasks) counts[t.status] = (counts[t.status] || 0) + 1;
+  const strip = `<div class="task-strip">${Object.entries(statusMeta).map(([key, [label]]) => `<div class="task-strip-cell ${key}"><b>${counts[key] || 0}</b><span>${label}</span></div>`).join('')}</div>`;
+  const rows = tasks.length ? tasks.slice().reverse().map((t) => {
+    const meta = statusMeta[t.status] || statusMeta.todo;
+    return `<div class="task-card">
+      <div class="task-card-top"><span class="task-id">${esc(t.id)}</span><span class="task-status ${meta[1]}">${meta[0]}</span><span class="task-prio ${esc(t.priority)}">${({ high: '高优先', normal: '普通', low: '低优先' })[t.priority] || '普通'}</span></div>
+      <div class="task-title">${esc(t.title)}</div>
+      ${t.body ? `<div class="task-body">${esc(t.body.slice(0, 200))}</div>` : ''}
+      <div class="task-meta">${t.cwd ? '目录 ' + esc(t.cwd) + ' · ' : ''}${t.sessionId ? '已关联会话 ' + esc(String(t.sessionId).slice(0, 14)) + '… · ' : ''}${esc((t.createdAt || '').slice(0, 10))}</div>
+      <div class="task-actions">
+        <select onchange="wbUpdateTask('${esc(t.id)}', {status:this.value})">${Object.entries(statusMeta).map(([key, [label]]) => `<option value="${key}" ${t.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        ${!t.sessionId && t.status !== 'done' ? `<button class="btn primary" onclick="wbStartTask('${esc(t.id)}')">交给 Devin 开始</button>` : ''}
+        ${t.sessionId ? `<button class="btn" onclick="openSessionById('${esc(t.sessionId)}')">查看会话</button>` : ''}
+        <button class="btn danger" onclick="wbDeleteTask('${esc(t.id)}')">删除</button>
+      </div>
+    </div>`;
+  }).join('') : '<div class="empty-block"><b>还没有任务</b><span>用上方表单创建第一张任务卡片。</span></div>';
+  return `<section class="boost-section"><header><b>快速新建任务</b><span>标题回车即创建，说明可选</span></header><div class="boost-body"><div class="boost-form">
+    <label>标题<input id="wb-title" placeholder="例如：修复登录页移动端溢出" onkeydown="if(event.key==='Enter')wbCreateTask()"></label>
+    <label>说明<textarea id="wb-body" rows="2" placeholder="背景、复现步骤、验收标准…"></textarea></label>
+    <label>工作目录<input id="wb-cwd" placeholder="/Users/you/project（可选）"></label>
+    <label>优先级<select id="wb-priority"><option value="normal">普通</option><option value="high">高</option><option value="low">低</option></select></label>
+  </div><div class="boost-actions"><button class="btn primary" onclick="wbCreateTask()">创建任务</button></div></div></section>
+  ${strip}
+  <div class="task-list">${rows}</div>`;
+}
+function renderPromptsWorkbench() {
+  const presets = workbenchData.presets || [];
+  const rows = presets.map((p) => `<div class="task-card" data-slug="${esc(p.slug)}">
+    <div class="task-card-top"><span class="task-id">/pp:${esc(p.slug)}</span>${p.builtin ? '<span class="task-status todo">内置</span>' : '<span class="task-status progress">自定义</span>'}${(p.tags || []).map((t) => `<span class="boost-chip">${esc(t)}</span>`).join('')}</div>
+    <div class="task-title">${esc(p.title)}</div>
+    <div class="task-body">${esc(p.description || '')} · 参数: ${/\$1/.test(p.body) ? '$1 $2…' : '$ARGUMENTS'}</div>
+    <div class="task-actions">
+      <input class="pp-args" placeholder="输入参数实时试展开…" style="flex:1;min-width:120px" oninput="wbTestExpand('${esc(p.slug)}', this)">
+      <button class="btn primary" onclick="wbExpandCopy('${esc(p.slug)}', this)">展开并复制</button>
+      ${p.builtin ? '' : `<button class="btn danger" onclick="wbDeletePreset('${esc(p.id)}')">删除</button>`}
+    </div>
+    <div class="pp-preview" hidden></div>
+  </div>`).join('');
+  return `<section class="boost-section"><header><b>+ 新建自定义模板</b><span>支持 $ARGUMENTS、$1..$9、$NAME=value 命名参数</span></header><div class="boost-body"><div class="boost-form">
+    <label>slug<input id="wp-slug" placeholder="my-template（小写字母数字短横线）"></label>
+    <label>标题<input id="wp-title" placeholder="模板显示名"></label>
+    <label>描述<input id="wp-desc" placeholder="一句话说明什么时候用"></label>
+    <label>模板正文<textarea id="wp-body" rows="3" placeholder="排查以下问题：$ARGUMENTS\n…"></textarea></label>
+  </div><div class="boost-actions"><button class="btn primary" onclick="wbCreatePreset()">保存模板</button></div></div></section>
+  <div class="task-list">${rows}</div>`;
+}
+async function wbPost(path, body, label) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { alert((label || '操作') + ' 失败：' + (data.error || r.status)); throw new Error(data.error || 'failed'); }
+  return data;
+}
+window.wbCreateTask = async () => {
+  const title = ($('#wb-title')?.value || '').trim();
+  if (!title) return alert('请填写标题');
+  await wbPost('/api/tasks', { title, body: ($('#wb-body')?.value || '').trim(), cwd: ($('#wb-cwd')?.value || '').trim(), priority: $('#wb-priority')?.value || 'normal' }, '创建任务');
+  showToast('任务已创建');
+  renderWorkbench();
+};
+window.wbUpdateTask = async (id, patch) => { await wbPost('/api/tasks/update', { id, ...patch }, '更新任务'); showToast('任务已更新'); renderWorkbench(); };
+window.wbDeleteTask = async (id) => { if (!confirm(`删除任务 ${id}？`)) return; await wbPost('/api/tasks/delete', { id }, '删除任务'); renderWorkbench(); };
+window.wbStartTask = async (id) => {
+  if (!confirm(`把 ${id} 交给 Devin 开新会话执行？任务正文会作为首条 prompt 发送。`)) return;
+  const data = await wbPost('/api/tasks/start', { id }, '启动任务');
+  showToast(`已启动 · 会话 ${String(data.turn?.sessionId || '').slice(0, 12)}…`);
+  renderWorkbench();
+};
+window.wbCreatePreset = async () => {
+  const slug = ($('#wp-slug')?.value || '').trim();
+  const title = ($('#wp-title')?.value || '').trim();
+  const body = $('#wp-body')?.value || '';
+  if (!slug || !title || !body.trim()) return alert('slug、标题、正文必填');
+  await wbPost('/api/prompts', { slug, title, description: ($('#wp-desc')?.value || '').trim(), body }, '保存模板');
+  showToast('模板已保存');
+  renderWorkbench();
+};
+window.wbDeletePreset = async (id) => { if (!confirm('删除这个自定义模板？')) return; await wbPost('/api/prompts/delete', { id }, '删除模板'); renderWorkbench(); };
+window.wbExpandCopy = async (slug, btn) => {
+  const card = btn.closest('.task-card');
+  const args = card?.querySelector('.pp-args')?.value || '';
+  const data = await wbPost('/api/prompts/expand', { preset: slug, args }, '展开模板');
+  try { await navigator.clipboard.writeText(data.text); showToast('已复制展开结果 · 粘贴到 Devin 输入框即可'); } catch (e) { alert('展开结果：\\n\\n' + data.text); }
+};
+window.wbTestExpand = async (slug, input) => {
+  const card = input.closest('.task-card');
+  const preview = card?.querySelector('.pp-preview');
+  if (!preview) return;
+  if (!input.value.trim()) { preview.hidden = true; return; }
+  try {
+    const data = await wbPost('/api/prompts/expand', { preset: slug, args: input.value }, '试展开');
+    preview.hidden = false;
+    preview.textContent = data.text;
+  } catch (e) { preview.hidden = true; }
+};
+
 async function renderBoost() {
   const remote = Boolean(remoteDevice || window.devinppDeviceToken);
   $('#content').innerHTML = '<div class="boost-wrap"><div class="empty">加载强化面板…</div></div>';
@@ -3657,24 +3871,122 @@ async function renderBoost() {
       needsHygiene ? fetch('/api/plans').then((r) => r.ok ? r.json() : { plans: [] }).catch(() => ({ plans: [] })) : Promise.resolve({ plans: [] }),
     ]);
   }
-  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], diagnostics, plans: plans?.plans || [], remote };
-  const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : boostView === 'diagnostics' ? renderDiagnosticsBoost() : renderPedBoost();
+  let cliBridge = null;
+  if (!remote && boostView === 'cli') {
+    cliBridge = await fetch('/api/cli-bridge').then((r) => r.ok ? r.json() : null).catch(() => null);
+  }
+  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], diagnostics, plans: plans?.plans || [], remote, cliBridge };
+  const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : boostView === 'diagnostics' ? renderDiagnosticsBoost() : boostView === 'cli' ? renderCliBridgeBoost() : renderPedBoost();
   $('#content').innerHTML = boostShell(html);
 }
+
+function renderCliBridgeBoost() {
+  const snap = boostData?.cliBridge;
+  if (boostData?.remote) return '<section class="boost-section"><header><b>CLI 增强桥</b></header><div class="boost-body"><div class="empty-block"><b>远程设备只读</b><span>CLI 桥接能力只在 Mac 本地开放。</span></div></div></section>';
+  if (!snap) return '<section class="boost-section"><header><b>CLI 增强桥</b></header><div class="boost-body"><div class="empty-block"><b>读取失败</b><span>无法读取 /api/cli-bridge；确认 daemon 在本机运行。<button class="btn" onclick="renderBoost()">重试</button></span></div></div></section>';
+  const cfg = snap.config || {};
+  const bins = snap.binaries?.binaries || [];
+  const preferred = snap.binaries?.preferredBinary;
+  const binRows = bins.map((b) => `<div class="cli-bin-row ${b.path === preferred ? 'active' : ''}"><span class="dot ${b.path === preferred ? 'ok' : ''}"></span><b>${esc(b.version || '?')}</b><span class="cli-bin-src">${esc(b.source)}</span><span class="cli-bin-path" title="${esc(b.realPath)}">${esc(b.path)}</span></div>`).join('') || '<div class="empty-block"><b>未找到 devin CLI</b><span>安装 Devin Desktop 或设置 DEVIN_CLI_BIN。</span></div>';
+  const skew = snap.binaries?.hasVersionSkew ? `<div class="cli-skew">⚠ 版本不一致：${esc(snap.binaries.skewSummary || '')} — 建议升级落后一侧，避免行为差异。</div>` : '';
+  const compactK = cfg.compactionThresholdTokens ? Math.round(cfg.compactionThresholdTokens / 1000) : null;
+  const modes = [['normal', 'normal · 默认逐条确认'], ['accept-edits', 'accept-edits · 自动接受编辑'], ['smart', 'smart · 智能放行安全操作'], ['bypass', 'bypass · 全部自动（高风险）']];
+  const mcpRows = (snap.mcp?.servers || []).map((s) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(s.name)} <span class="boost-chip">${esc(s.transport || 'stdio')}</span></div><div class="boost-row-meta">${esc(s.detail || '')}</div></div><div style="display:flex;gap:6px"><button class="btn" onclick="cliToggleMcp(${esc(JSON.stringify(s.name))}, ${s.enabled === false})">${s.enabled === false ? '启用' : '禁用'}</button><button class="btn danger" onclick="cliRemoveMcp(${esc(JSON.stringify(s.name))})">删除</button></div></div>`).join('') || '<div class="empty-block"><b>未配置 MCP 服务器</b><span>用下方表单添加第一个。</span></div>';
+  const rulesRows = (snap.rules?.items || []).map((r) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(r.name)}</div><div class="boost-row-meta">${esc(r.kind || '')} · ${esc(r.scope || '')}</div></div></div>`).join('') || '<div class="empty-block"><b>暂无规则</b><span>devin rules list 为空。</span></div>';
+  const pluginRows = (snap.plugins?.items || []).map((p) => `<span class="boost-chip">${esc(p.id)}${p.version ? '@' + esc(p.version) : ''}</span>`).join(' ') || '<span class="boost-chip">无已安装插件</span>';
+  const forwards = snap.forwards || [];
+  const fwRows = forwards.map((f) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title"><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.url)}</a> → 远端 :${f.remotePort}</div><div class="boost-row-meta">${esc(f.session)} · ${f.status === 'running' ? '运行中 · pid ' + (f.pid ?? '?') : '已退出'}${f.lastLine ? ' · ' + esc(f.lastLine.slice(0, 60)) : ''}</div></div>${f.status === 'running' ? `<button class="btn danger" onclick="cliStopForward(${esc(JSON.stringify(f.id))})">停止</button>` : ''}</div>`).join('') || '<div class="empty-block"><b>暂无活动隧道</b><span>输入云端 session id 与端口即可把云盒子的服务映射到本机。</span></div>';
+  const daemonStatus = snap.daemon?.running === true ? `运行中${snap.daemon.pid ? ' · pid ' + snap.daemon.pid : ''}${snap.daemon.sessionsLoaded != null ? ' · ' + snap.daemon.sessionsLoaded + ' sessions' : ''}` : snap.daemon?.running === false ? '未运行' : '状态未知';
+  const sandboxOk = snap.sandbox?.supported === true;
+  const doctorBad = (snap.doctor?.checks || []).filter((c) => c.status && c.status !== 'pass' && c.status !== 'ok');
+  return `<section class="boost-section"><header><b>CLI 版本检测</b><span>自动选用最高版本二进制</span><button class="btn" onclick="cliRefresh()">刷新</button></header><div class="boost-body">${binRows}${skew}</div></section>
+  <section class="boost-section"><header><b>上下文与审批调优</b><span>直写 ~/.config/devin/config.json（原子写入 · 只改这几项 · 其他配置原样保留）</span></header><div class="boost-body">
+    <div class="cli-config-row"><div class="cli-config-label">自动压缩阈值<span class="label-hint">上下文 token 到多少时自动压缩；调大更省打断、调小更省 token</span></div><div class="model-chips">${[120, 160, 180, 220].map((k) => `<button class="model-chip ${compactK === k ? 'on' : ''}" onclick="cliSaveConfig({compactionThresholdTokens:${k * 1000}})">${k}k</button>`).join('')}<input id="cli-compact-custom" type="number" min="50" max="500" placeholder="自定义k" style="width:86px"><button class="btn" onclick="cliSaveCustomCompact()">保存</button></div></div>
+    <div class="cli-config-row"><div class="cli-config-label">子代理默认模型<span class="label-hint">subagent 任务用哪个模型；留空用官方默认</span></div><div style="display:flex;gap:6px"><input id="cli-subagent" value="${esc(cfg.subagentModel || '')}" placeholder="如 swe-2.1-medium" style="width:200px"><button class="btn" onclick="cliSaveConfig({subagentModel:($('#cli-subagent')?.value||'').trim()||null})">保存</button></div></div>
+    <div class="cli-config-row"><div class="cli-config-label">工具审批模式<span class="label-hint">CLI 执行本地工具前的确认强度</span></div><div class="model-chips">${modes.map(([m, label]) => `<button class="model-chip ${cfg.approvalMode === m ? 'on' : ''}" onclick="cliSaveConfig({approvalMode:'${m}'})">${esc(label)}</button>`).join('')}</div></div>
+    <div class="cli-config-row"><div class="cli-config-label">尊重工作区信任<span class="label-hint">信任的工作区内减少重复确认</span></div><button class="switch ${cfg.respectWorkspaceTrust ? 'on' : ''}" onclick="cliSaveConfig({respectWorkspaceTrust:${cfg.respectWorkspaceTrust ? 'false' : 'true'}})"><span class="switch-thumb"></span></button></div>
+  </div></section>
+  <section class="boost-section"><header><b>devin daemon 与沙箱</b></header><div class="boost-body">
+    <div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">daemon：${esc(daemonStatus)}</div><div class="boost-row-meta">Seatbelt 沙箱：${sandboxOk ? '就绪 ✓' : snap.sandbox?.supported === false ? '不可用' : '未知'}${doctorBad.length ? ' · doctor 有 ' + doctorBad.length + ' 项需关注：' + esc(doctorBad.map((c) => c.check).join(', ')) : ' · doctor 全部通过'}</div></div><div style="display:flex;gap:6px"><button class="btn primary" onclick="cliDaemon('start')">启动 Daemon</button><button class="btn" onclick="cliDaemon('stop')">停止 Daemon</button></div></div>
+  </div></section>
+  <section class="boost-section"><header><b>MCP 服务器管理器</b><span>${(snap.mcp?.servers || []).length} 个</span></header><div class="boost-body"><div class="boost-list">${mcpRows}</div>
+    <details class="cli-add-mcp"><summary>+ 添加 MCP 服务器</summary><div class="boost-form" style="margin-top:8px"><label>名称<input id="mcp-name" placeholder="my-server"></label><label>传输类型<select id="mcp-transport"><option value="http">http</option><option value="sse">sse</option><option value="stdio">stdio</option></select></label><label>URL（http/sse）<input id="mcp-url" placeholder="https://example.com/mcp"></label><label>命令（stdio）<input id="mcp-command" placeholder="npx my-mcp-server"></label></div><div class="boost-actions"><button class="btn primary" onclick="cliAddMcp()">添加</button></div></details>
+  </div></section>
+  <section class="boost-section"><header><b>规则与插件运维</b><span>${(snap.rules?.items || []).length} 条规则 · ${(snap.plugins?.items || []).length} 个插件</span></header><div class="boost-body">
+    <div class="boost-list">${rulesRows}</div>
+    <div style="margin:10px 0 8px">${pluginRows}</div>
+    <div class="boost-actions"><button class="btn primary" onclick="cliPlugins('update')">更新全部插件</button><button class="btn" onclick="cliPlugins('prune')">清理废弃仓库插件</button></div>
+  </div></section>
+  <section class="boost-section"><header><b>云端盒子端口转发</b><span>devin forward · 把云盒子里的服务映射到本机浏览器</span></header><div class="boost-body">
+    <div class="boost-form"><label>云端 Session ID<input id="fw-session" placeholder="devin-xxx 或 session id"></label><label>本地端口<input id="fw-local" type="number" min="1024" max="65535" placeholder="8080"></label><label>远端端口<input id="fw-remote" type="number" min="1024" max="65535" placeholder="3000"></label></div>
+    <div class="boost-actions"><button class="btn primary" onclick="cliStartForward()">启动转发</button></div>
+    <div class="boost-list" style="margin-top:10px">${fwRows}</div>
+  </div></section>`;
+}
+async function cliPost(path, body, label) {
+  try {
+    await boostPost(path, body);
+    showToast(label + ' 完成');
+    renderBoost();
+  } catch (error) {
+    alert(label + ' 失败：' + (error.message || error));
+  }
+}
+window.cliRefresh = () => {
+  fetch('/api/cli-bridge?refresh=1').then((r) => r.json()).then((snap) => { if (boostData) boostData.cliBridge = snap; renderBoost(); }).catch(() => renderBoost());
+};
+window.cliSaveConfig = (patch) => cliPost('/api/cli-bridge/config', patch, 'CLI 配置');
+window.cliSaveCustomCompact = () => {
+  const k = Number($('#cli-compact-custom')?.value);
+  if (!Number.isInteger(k) || k < 50 || k > 500) return alert('自定义阈值需为 50-500 之间的整数（单位 k）');
+  cliPost('/api/cli-bridge/config', { compactionThresholdTokens: k * 1000 }, 'CLI 配置');
+};
+window.cliDaemon = (action) => cliPost('/api/cli-bridge/daemon', { action }, action === 'start' ? '启动 daemon' : '停止 daemon');
+window.cliToggleMcp = (name, enabled) => cliPost('/api/cli-bridge/mcp/toggle', { name, enabled }, (enabled ? '启用 ' : '禁用 ') + name);
+window.cliRemoveMcp = (name) => { if (confirm(`删除 MCP 服务器 ${name}？`)) cliPost('/api/cli-bridge/mcp/remove', { name }, '删除 ' + name); };
+window.cliAddMcp = () => {
+  const name = ($('#mcp-name')?.value || '').trim();
+  const transport = $('#mcp-transport')?.value || 'http';
+  const url = ($('#mcp-url')?.value || '').trim();
+  const command = ($('#mcp-command')?.value || '').trim();
+  if (!name) return alert('请填写名称');
+  cliPost('/api/cli-bridge/mcp/add', { name, transport, url, command }, '添加 MCP ' + name);
+};
+window.cliPlugins = (action) => cliPost('/api/cli-bridge/plugins', { action }, action === 'update' ? '更新插件' : '清理插件');
+window.cliStartForward = () => {
+  const session = ($('#fw-session')?.value || '').trim();
+  const localPort = Number($('#fw-local')?.value);
+  const remotePort = Number($('#fw-remote')?.value);
+  if (!session || !localPort || !remotePort) return alert('请填写 session id 与两个端口');
+  cliPost('/api/cli-bridge/forward/start', { session, localPort, remotePort }, '启动转发');
+};
+window.cliStopForward = (id) => cliPost('/api/cli-bridge/forward/stop', { id }, '停止转发');
+
 function renderPedBoost() {
   const policy = boostData?.ped?.policy || {};
   const capsules = boostData?.ped?.capsules || [];
   const audit = boostData?.ped?.shieldAudit || [];
   const disabled = boostData?.remote ? 'disabled' : '';
   const remoteNote = boostData?.remote ? '<span class="remote-lock">远程设备只读；策略和门禁写入只在 Mac 本地开放</span>' : '';
-  return `<section class="boost-section"><header><b>PED 策略</b>${remoteNote}</header><div class="boost-body"><div class="boost-form">
-    <label>Continuity Capsule<select ${disabled} onchange="savePedPolicy({continuityCapsule:this.value==='on'})"><option value="on" ${policy.continuityCapsule !== false ? 'selected' : ''}>on</option><option value="off" ${policy.continuityCapsule === false ? 'selected' : ''}>off</option></select></label>
-    <label>Safety Shield<select ${disabled} onchange="savePedPolicy({safetyShield:this.value})"><option value="off" ${policy.safetyShield === 'off' ? 'selected' : ''}>off</option><option value="warn" ${policy.safetyShield === 'warn' ? 'selected' : ''}>warn</option><option value="protect" ${policy.safetyShield === 'protect' ? 'selected' : ''}>protect</option></select></label>
-    <label>Doom Loop<select ${disabled} onchange="savePedPolicy({doomLoop:this.value})"><option value="off" ${policy.doomLoop === 'off' ? 'selected' : ''}>off</option><option value="warn" ${policy.doomLoop === 'warn' ? 'selected' : ''}>warn</option><option value="intervene" ${policy.doomLoop === 'intervene' ? 'selected' : ''}>intervene</option></select></label>
-    <label>Refusal fallback 模型（逗号分隔）<input id="ped-refusal" ${disabled} value="${esc((policy.refusalFallback || []).join(', '))}" placeholder="swe-2, gpt-5"></label>
-  </div>${!boostData?.remote ? '<div class="boost-actions"><button class="btn primary" onclick="savePedRefusal()">保存 fallback</button></div>' : ''}</div></section>
-  <section class="boost-section"><header><b>Finish Gates</b><span>Stop hook 门禁；blocked / circuit_broken 会阻断自动 chain dispatch</span></header><div class="boost-body">
-    ${!boostData?.remote ? `<div class="boost-form"><label>范围<select id="gate-scope"><option value="cwd">cwd</option><option value="session">session</option></select></label><label>目标<input id="gate-target" placeholder="/path/project 或 session id"></label><label>命令<input id="gate-command" placeholder="npm test"></label><label>最大 loop<input id="gate-loops" type="number" min="1" max="10" value="3"></label><label>超时秒<input id="gate-timeout" type="number" min="5" max="180" value="30"></label></div><div class="boost-actions"><button class="btn primary" onclick="saveFinishGate()">添加 / 更新门禁</button></div>` : ''}
+  const presetDefs = [
+    ['daily', '日常省心', '推荐 · 防丢进度 + 拦高危 + 死循环提醒，费用只提醒不干预', { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' }, { mode: 'warn', requireStandardSpeed: false }],
+    ['marathon', '挂机长跑', '通宵大任务 · 死循环自动介入纠偏 + 温和省钱', { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' }, { mode: 'enforce', requireStandardSpeed: false }],
+    ['frugal', '极致省钱轻量', '仅观察记录 · 高危仅告警 + 严格免费模型', { continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' }, { mode: 'enforce', requireStandardSpeed: true }],
+  ];
+  const activePreset = presetDefs.find(([, , , ped, cost]) => {
+    const currentCost = state?.policy || {};
+    return policy.continuityCapsule === ped.continuityCapsule && policy.safetyShield === ped.safetyShield && policy.doomLoop === ped.doomLoop && (currentCost.mode || 'off') === (cost.mode === 'warn' ? 'warn' : 'enforce') && Boolean(currentCost.requireStandardSpeed) === cost.requireStandardSpeed;
+  });
+  const presetHtml = boostData?.remote ? '' : `<section class="boost-section"><header><b>一键护航场景</b><span>不懂参数也能用：选一个最贴近你场景的组合，立即生效，随时可再微调</span></header><div class="boost-body"><div class="ped-presets">${presetDefs.map(([id, name, desc]) => `<button class="ped-preset ${activePreset && activePreset[0] === id ? 'on' : ''}" onclick="applyPedPreset('${id}')"><b>${name}</b><span>${desc}</span></button>`).join('')}</div></div></section>`;
+  return `${presetHtml}<section class="boost-section"><header><b>核心护航开关</b><span>每个开关下方都写清了它解决什么问题</span>${remoteNote}</header><div class="boost-body"><div class="boost-form">
+    <label>上下文防丢胶囊<span class="label-hint">压缩前自动保存进度摘要，防止长任务失忆返工</span><select ${disabled} onchange="savePedPolicy({continuityCapsule:this.value==='on'})"><option value="on" ${policy.continuityCapsule !== false ? 'selected' : ''}>开启（推荐：压缩前自动存进度摘要）</option><option value="off" ${policy.continuityCapsule === false ? 'selected' : ''}>关闭</option></select></label>
+    <label>危险操作防护盾<span class="label-hint">拦截 rm -rf 等高危命令，防止误删不可逆损失</span><select ${disabled} onchange="savePedPolicy({safetyShield:this.value})"><option value="protect" ${policy.safetyShield === 'protect' ? 'selected' : ''}>严格保护（拦截 rm -rf 等高危命令）</option><option value="warn" ${policy.safetyShield === 'warn' ? 'selected' : ''}>仅告警</option><option value="off" ${policy.safetyShield === 'off' ? 'selected' : ''}>关闭</option></select></label>
+    <label>死循环熔断器<span class="label-hint">重复报错/复读时强行纠偏，防止空转烧钱</span><select ${disabled} onchange="savePedPolicy({doomLoop:this.value})"><option value="intervene" ${policy.doomLoop === 'intervene' ? 'selected' : ''}>自动介入（重复报错/复读3次强行纠偏）</option><option value="warn" ${policy.doomLoop === 'warn' ? 'selected' : ''}>仅提醒</option><option value="off" ${policy.doomLoop === 'off' ? 'selected' : ''}>关闭</option></select></label>
+    <label>拒答自动降级模型<span class="label-hint">模型拒答时自动换备选模型重试，防止任务卡死</span><input id="ped-refusal" ${disabled} value="${esc((policy.refusalFallback || []).join(', '))}" placeholder="swe-2.1-medium, gpt-5"></label>
+    ${!boostData?.remote ? `<div class="model-chips">${['swe-2.1-medium', 'gpt-5', 'gemini-2.5-pro'].map((m) => `<button class="model-chip" onclick="addRefusalModel('${m}')">+ ${m}</button>`).join('')}</div>` : ''}
+  </div>${!boostData?.remote ? '<div class="boost-actions"><button class="btn primary" onclick="savePedRefusal()">保存降级模型</button></div>' : ''}</div></section>
+  <section class="boost-section"><header><b>交付前自动验收门禁</b><span>回合结束时自动跑验证命令；不通过会阻断自动续跑，防止半成品被当成完成</span></header><div class="boost-body">
+    ${!boostData?.remote ? `<div class="gate-starters"><span class="label-hint">一键填入常用验证：</span><button class="model-chip" onclick="fillGateTemplate('npm test')">+ Node 测试 (npm test)</button><button class="model-chip" onclick="fillGateTemplate('npx tsc --noEmit')">+ TS 类型检查 (npx tsc --noEmit)</button><button class="model-chip" onclick="fillGateTemplate('git diff --check')">+ Git 格式检查 (git diff --check)</button></div><div class="boost-form"><label>范围<select id="gate-scope"><option value="cwd">整个项目目录</option><option value="session">单个会话</option></select></label><label>目标<input id="gate-target" placeholder="/path/project 或 session id"></label><label>验证命令<input id="gate-command" placeholder="npm test"></label><label>最多重试<input id="gate-loops" type="number" min="1" max="10" value="3"></label><label>超时秒<input id="gate-timeout" type="number" min="5" max="180" value="30"></label></div><div class="boost-actions"><button class="btn primary" onclick="saveFinishGate()">添加 / 更新门禁</button></div>` : ''}
     <div class="boost-list" style="margin-top:10px">${(policy.finishGates || []).map((gate) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(gate.command)}</div><div class="boost-row-meta">${esc(gate.id)} · loops ${gate.maxLoops} · timeout ${gate.timeoutSec}s · ${gate.enabled ? 'enabled' : 'disabled'}</div></div>${!boostData?.remote ? `<button class="btn danger" onclick="removeFinishGate(${esc(JSON.stringify(gate.id))})">删除</button>` : ''}</div>`).join('') || '<div class="empty-block"><b>暂无门禁</b><span>给项目或 session 配一个验证命令。</span></div>'}</div>
   </div></section>
   <section class="boost-section"><header><b>Continuity Capsules</b><span>${capsules.length} 个最近 capsule</span></header><div class="boost-body"><div class="boost-grid">${capsules.slice(0, 8).map((capsule) => `<div class="boost-card"><div class="boost-row-title">${esc(capsule.mission || '(无 pinned mission)')}</div><div class="boost-row-meta">${esc(capsule.sessionId)} · ${esc(capsule.projectDir || '')}</div><div style="margin-top:7px">${capsule.doomLoop?.active ? '<span class="boost-chip crit">doom loop</span>' : ''}${capsule.git ? `<span class="boost-chip">${esc(capsule.git.branch || 'no branch')} · dirty ${capsule.git.dirtyCount}</span>` : ''}<span class="boost-chip">files ${capsule.touchedFiles?.length || 0}</span>${capsule.lastVerifyOk != null ? `<span class="boost-chip ${capsule.lastVerifyOk ? 'ok' : 'crit'}">verify ${capsule.lastVerifyOk ? '✓' : '✗'}</span>` : ''}<span class="boost-chip">shield ${capsule.shieldBlocks || 0}</span></div></div>`).join('') || '<div class="empty-block"><b>暂无 capsule</b><span>本地 hook 写入后自动出现。</span></div>'}</div></div></section>
@@ -3685,6 +3997,34 @@ window.savePedPolicy = async (patch) => {
   catch (e) { alert(e.message); renderBoost(); }
 };
 window.savePedRefusal = () => savePedPolicy({ refusalFallback: ($('#ped-refusal')?.value || '').split(',').map((x) => x.trim()).filter(Boolean) });
+window.addRefusalModel = (model) => {
+  const input = $('#ped-refusal');
+  if (!input) return;
+  const parts = input.value.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!parts.includes(model)) parts.push(model);
+  input.value = parts.join(', ');
+};
+window.fillGateTemplate = (command) => {
+  const el = $('#gate-command');
+  if (el) { el.value = command; el.focus(); }
+};
+window.applyPedPreset = async (id) => {
+  const defs = {
+    daily: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' }, { mode: 'warn', requireStandardSpeed: false }, '日常省心'],
+    marathon: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' }, { mode: 'enforce', requireStandardSpeed: false }, '挂机长跑'],
+    frugal: [{ continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' }, { mode: 'enforce', requireStandardSpeed: true }, '极致省钱轻量'],
+  };
+  const def = defs[id];
+  if (!def) return;
+  try {
+    await boostPost('/api/ped/policy', def[0]);
+    await boostPost('/api/policy', def[1]);
+    showToast(`已启用「${def[2]}」护航组合`);
+    renderBoost();
+  } catch (error) {
+    alert('应用预设失败：' + (error.message || error));
+  }
+};
 window.saveFinishGate = async () => {
   try {
     await boostPost('/api/ped/gate', { scope: $('#gate-scope').value, target: $('#gate-target').value.trim(), command: $('#gate-command').value.trim(), maxLoops: Number($('#gate-loops').value), timeoutSec: Number($('#gate-timeout').value) });
@@ -3916,13 +4256,13 @@ const initialParams = new URLSearchParams(location.search);
 const initialHash = location.hash.slice(1);
 const initialTab = initialHash || initialParams.get('tab') || 'home';
 const initialSub = initialParams.get('sub') || '';
-if (initialTab === 'boost' && ['ped', 'fleet', 'reviews', 'hygiene', 'diagnostics'].includes(initialSub)) boostView = initialSub;
+if (initialTab === 'boost' && ['ped', 'fleet', 'reviews', 'hygiene', 'diagnostics', 'cli'].includes(initialSub)) boostView = initialSub;
 if (initialTab === 'settings' && SETTINGS_SUBS.includes(initialSub)) settingsSub = initialSub;
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   switchTab('sessions');
   load().then(() => select(sessionId));
-} else if (['home', 'sessions', 'search', 'boost', 'usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
+} else if (['home', 'sessions', 'search', 'boost', 'usage', 'plugins', 'settings', 'proofs', 'workbench'].includes(initialTab)) {
   switchTab(initialTab);
   load();
 } else {

@@ -87,6 +87,13 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     trayLoaded = true
+    injectMenubarMode()
+  }
+
+  func injectMenubarMode() {
+    let appDelegate = NSApp.delegate as? AppDelegate
+    let mode = appDelegate?.menubarMode() ?? "metrics"
+    webView.evaluateJavaScript("window.__devinppMenubarMode = '\(mode)'; window.__devinppMenubarModeChanged && window.__devinppMenubarModeChanged('\(mode)')") { _, _ in }
   }
 
   func refreshContent() {
@@ -137,6 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var latestHealth: [String: Any]?
   private var consecutiveHealthFails = 0
   private var polling = false
+  private var latestCloud: [String: Any]?
+  private var cloudFetchedAt: TimeInterval = 0
   private let baseURL = "http://127.0.0.1:3426"
   private let cliPath = NSHomeDirectory() + "/.local/bin/devinpp"
 
@@ -244,6 +253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     case "quit":
       NSApplication.shared.terminate(nil)
+    case "setMenubarMode":
+      if let mode = body?["mode"] as? String {
+        setMenubarMode(mode)
+        trayVC.injectMenubarMode()
+      }
     default:
       break
     }
@@ -275,6 +289,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if let health {
         self.consecutiveHealthFails = 0
         self.latestHealth = health
+        if Date().timeIntervalSince1970 - self.cloudFetchedAt > 15 {
+          self.cloudFetchedAt = Date().timeIntervalSince1970
+          self.fetchJSON("/api/cloud", timeout: 6.0) { cloud in
+            if let cloud { self.latestCloud = cloud }
+            self.updateBadge()
+          }
+        }
         self.fetchJSON("/api/state", timeout: 8.0) { state in
           self.polling = false
           if let state { self.latestState = state }
@@ -317,30 +338,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return locals().filter { attentionStatuses.contains(status(of: $0)) }.count
   }
 
+  func menubarMode() -> String {
+    let mode = UserDefaults.standard.string(forKey: "devinpp.menubarDisplayMode") ?? "metrics"
+    return mode == "icon_only" ? "icon_only" : "metrics"
+  }
+
+  func setMenubarMode(_ mode: String) {
+    UserDefaults.standard.set(mode == "icon_only" ? "icon_only" : "metrics", forKey: "devinpp.menubarDisplayMode")
+    updateBadge()
+  }
+
+  private func quotaPct() -> Int? {
+    guard let quota = latestCloud?["quota"] as? [String: Any], let pct = quota["weekly_percentage"] as? NSNumber else { return nil }
+    return pct.intValue
+  }
+
+  private func activeTurnsCount() -> Int {
+    if let count = devinAppInfo()?["activeTurnsCount"] as? NSNumber { return count.intValue }
+    if let turns = latestState?["activeTurns"] as? [[String: Any]] { return turns.count }
+    return locals().filter { status(of: $0) == "working" }.count
+  }
+
   private func setBadge(_ title: String, color: NSColor) {
-    statusItem.button?.attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: color])
+    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    statusItem.button?.attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: color, .font: font])
   }
 
   private func updateBadge() {
     guard let button = statusItem.button else { return }
-    let tooltip: String
+    let metrics = menubarMode() == "metrics"
+    let pct = quotaPct()
+    let pctSuffix = pct != nil ? " · \(pct!)%" : ""
+    let attention = attentionCount()
+    let running = activeTurnsCount()
+    let daemonLine: String
     if !daemonOnline() {
-      setBadge(" !", color: .systemRed)
-      tooltip = "Devin++ 后台服务离线 — 点击图标可一键启动"
+      setBadge(metrics ? " 离线" : " !", color: .systemRed)
+      daemonLine = "后台服务：离线"
+    } else if attention > 0 {
+      setBadge(metrics ? " \(attention)待\(pctSuffix)" : " \(attention)", color: .systemOrange)
+      daemonLine = "后台服务：正常"
+    } else if running > 0 {
+      setBadge(metrics ? " \(running)跑\(pctSuffix)" : "", color: .labelColor)
+      daemonLine = "后台服务：正常"
+    } else if desktopUnattached() {
+      setBadge(metrics ? " 待挂载\(pctSuffix)" : " •", color: .systemOrange)
+      daemonLine = "后台服务：正常"
     } else {
-      let attention = attentionCount()
-      if attention > 0 {
-        setBadge(" \(attention)", color: .systemOrange)
-        tooltip = "Devin++: \(attention) 个会话等你处理"
-      } else if desktopUnattached() {
-        setBadge(" •", color: .systemOrange)
-        tooltip = "Devin++: Devin 桌面端运行中但未挂载增强"
-      } else {
-        setBadge("", color: .labelColor)
-        tooltip = "Devin++: 一切正常"
-      }
+      setBadge(metrics && pct != nil ? " \(pct!)%" : "", color: .labelColor)
+      daemonLine = "后台服务：正常"
     }
-    button.toolTip = tooltip
+    let lines = [
+      daemonLine,
+      pct != nil ? "周额度：已用 \(pct!)%" : "周额度：未知",
+      "活跃回合：\(running)",
+      "待处理：\(attention)",
+      desktopUnattached() ? "Devin 桌面端：运行中 · 未挂载增强" : "Devin 桌面端：\(devinAppInfo()?["status"] as? String ?? "未知")",
+    ]
+    button.toolTip = lines.joined(separator: "\n")
     button.image = trayTemplateIcon()
     button.imagePosition = .imageLeading
   }

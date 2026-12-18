@@ -79,6 +79,60 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   window.__devinppPasteFixState = state;
   window.__devinppCmdPaletteState = state;
+  // ---- adaptive codex++-grade theme engine --------------------------------
+  // detects devin desktop's real theme from body background luminance and
+  // re-renders with matching neutral tokens; re-evaluated on every inject tick.
+  function dppTheme() {
+    let light = false;
+    try {
+      const bg = getComputedStyle(document.body).backgroundColor || '';
+      const m = bg.match(/rgba?\\((\\s*[\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)/);
+      if (m) {
+        const lum = (0.2126 * (+m[1]) + 0.7152 * (+m[2]) + 0.0722 * (+m[3])) / 255;
+        light = lum > 0.5;
+      }
+    } catch (e) {}
+    const dark = {
+      light: false,
+      bg: 'rgba(24,24,26,0.72)', surface: 'rgba(30,30,32,0.92)', border: 'rgba(255,255,255,0.09)',
+      fg: 'rgba(255,255,255,0.88)', dim: 'rgba(255,255,255,0.52)', faint: 'rgba(255,255,255,0.34)',
+      primary: 'rgba(240,240,240,0.96)', primaryFg: 'rgba(18,18,20,0.96)',
+      shadow: '0 1px 2px rgba(0,0,0,0.3),0 10px 36px rgba(0,0,0,0.42)', scrim: 'rgba(0,0,0,0.32)',
+      hover: 'rgba(255,255,255,0.06)', inputBg: 'rgba(255,255,255,0.055)', inputBorder: 'rgba(255,255,255,0.1)',
+    };
+    const lite = {
+      light: true,
+      bg: 'rgba(250,250,250,0.78)', surface: 'rgba(255,255,255,0.94)', border: 'rgba(0,0,0,0.1)',
+      fg: 'rgba(24,24,26,0.88)', dim: 'rgba(24,24,26,0.55)', faint: 'rgba(24,24,26,0.38)',
+      primary: 'rgba(24,24,26,0.92)', primaryFg: 'rgba(255,255,255,0.97)',
+      shadow: '0 1px 2px rgba(0,0,0,0.06),0 10px 34px rgba(0,0,0,0.16)', scrim: 'rgba(30,30,30,0.16)',
+      hover: 'rgba(0,0,0,0.055)', inputBg: 'rgba(0,0,0,0.04)', inputBorder: 'rgba(0,0,0,0.12)',
+    };
+    return light ? lite : dark;
+  }
+  function installHudStyle() {
+    let el = document.getElementById('devinpp-hud-style');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'devinpp-hud-style';
+      (document.head || document.documentElement).appendChild(el);
+    }
+    const t = dppTheme();
+    document.documentElement.setAttribute('data-dpp-theme', t.light ? 'light' : 'dark');
+    const sidebarLight = !t.light ? '' : '[data-dpp-theme="light"] #devinpp-hud{color:rgba(24,24,26,0.82)!important;border-color:rgba(0,0,0,0.12)!important}'
+      + '[data-dpp-theme="light"] #devinpp-hud *{color:rgba(24,24,26,0.72)!important;border-color:rgba(0,0,0,0.12)!important}'
+      + '[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37,37,37)"],[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37, 37, 37)"]{background:rgba(0,0,0,0.045)!important}'
+      + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(245, 59, 58)"]{color:#d92d20!important}'
+      + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(217, 161, 60)"]{color:#b07d1e!important}'
+      + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(0, 236, 126)"],[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(34, 197, 94)"]{color:#12a150!important}';
+    el.textContent = '#devinpp-status-strip button:hover{background:' + t.hover + '!important;color:' + t.fg + '!important}'
+      + '#devinpp-cmd-palette button[data-role=tab].on{background:' + t.primary + ';color:' + t.primaryFg + ';border-color:transparent}'
+      + '#devinpp-cmd-palette input:focus{border-color:' + t.faint + '}'
+      + '#devinpp-cmd-palette ::-webkit-scrollbar{width:8px}#devinpp-cmd-palette ::-webkit-scrollbar-thumb{background:' + t.inputBg + ';border-radius:99px}'
+      + sidebarLight;
+    return t;
+  }
+  window.__devinppTheme = dppTheme;
   if (!window.__devinppPasteFixInstalled) {
     window.__devinppPasteFixInstalled = true;
     document.addEventListener('paste', (event) => {
@@ -512,12 +566,20 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       strip.id = 'devinpp-status-strip';
     }
     if (strip.parentElement !== bar) bar.appendChild(strip);
-    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;left:0;right:0;top:40px;z-index:99998;width:100%;height:28px;padding:0 12px;gap:10px;border-bottom:1px solid rgba(255,255,255,0.04);background:rgb(20,20,20);overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.52);white-space:nowrap;letter-spacing:-0.01em;';
+    const T = installHudStyle();
+    strip.setAttribute('data-devinpp-ext', 'status-strip');
+    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;z-index:99998;height:34px;padding:0 8px 0 11px;gap:9px;border-radius:999px;border:1px solid ' + T.border + ';background:' + T.bg + ';backdrop-filter:blur(18px) saturate(165%);-webkit-backdrop-filter:blur(18px) saturate(165%);box-shadow:' + T.shadow + ';overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:' + T.dim + ';white-space:nowrap;letter-spacing:-0.01em;font-variant-numeric:tabular-nums;transition:box-shadow .18s ease;';
     strip.textContent = '';
     const sidebarEl = [...document.querySelectorAll('div')].find((e) => String(e.className || '').includes('group/sidebar-content'));
     const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : 0;
-    strip.style.left = Math.max(0, Math.round(sidebarRight)) + 'px';
-    strip.style.width = Math.max(240, Math.round(window.innerWidth - sidebarRight)) + 'px';
+    const stripLeft = Math.max(0, Math.round(sidebarRight)) + 12;
+    strip.style.left = stripLeft + 'px';
+    strip.style.top = '8px';
+    strip.style.right = 'auto';
+    strip.style.width = 'auto';
+    strip.style.maxWidth = Math.max(240, Math.round(window.innerWidth - stripLeft - 18)) + 'px';
+    let stripCollapsed = false;
+    try { stripCollapsed = localStorage.getItem('devinpp:strip-collapsed') === '1'; } catch (e) {}
     const localsNow = (state && state.locals) || [];
     const ledgersNow = (state && state.sessions) || [];
     const ledgerMap = {};
@@ -525,23 +587,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const canInterruptLocal = (l) => l && ((l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || l.lockOwner === 'external' || l.watching);
     const prime = localsNow.find((l) => canInterruptLocal(l) && l.lockOwner === 'external') || localsNow.find((l) => l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.watching) || localsNow[0] || null;
     const brand = document.createElement('span');
-    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:rgba(255,255,255,0.62);flex-shrink:0;margin-right:-4px;';
-    const ns = 'http://www.w3.org/2000/svg';
-    const logoSvg = document.createElementNS(ns, 'svg');
-    logoSvg.setAttribute('viewBox', '0 0 512 512');
-    logoSvg.setAttribute('width', '18');
-    logoSvg.setAttribute('height', '18');
-    logoSvg.setAttribute('aria-hidden', 'true');
-    const logoPath = document.createElementNS(ns, 'path');
-    logoPath.setAttribute('fill', 'currentColor');
-    logoPath.setAttribute('fill-rule', 'evenodd');
-    logoPath.setAttribute('d', 'M256 52L432 154V358L256 460L80 358V154ZM228 144H284V228H368V284H284V368H228V284H144V228H228Z');
-    logoSvg.appendChild(logoPath);
-    brand.appendChild(logoSvg);
+    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:' + T.dim + ';flex-shrink:0;margin-right:-4px;';
+    brand.appendChild(stripLogoMark(16));
     strip.appendChild(brand);
     function stripChip(text, dotColor, title) {
       const el = document.createElement('span');
-      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:20px;padding:0;color:rgba(255,255,255,0.52);font-size:11px;line-height:18px;flex-shrink:0;';
+      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:20px;padding:0;color:' + T.dim + ';font-size:11px;line-height:18px;flex-shrink:0;';
       if (dotColor) {
         const dot = document.createElement('span');
         dot.style.cssText = 'width:5px;height:5px;border-radius:50%;background:' + dotColor + ';flex-shrink:0;';
@@ -558,11 +609,74 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       btn.type = 'button';
       btn.textContent = label;
       btn.title = title;
-      btn.style.cssText = 'height:20px;padding:0 6px;border:0;border-radius:5px;background:transparent;color:rgba(255,255,255,0.52);font:11px/18px Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;';
-      btn.onmouseenter = () => { btn.style.background = 'rgba(255,255,255,0.045)'; btn.style.color = 'rgba(255,255,255,0.86)'; };
-      btn.onmouseleave = () => { btn.style.background = 'transparent'; btn.style.color = 'rgba(255,255,255,0.52)'; };
+      btn.style.cssText = 'height:22px;padding:0 7px;border:1px solid ' + T.border + ';border-radius:999px;background:transparent;color:' + T.dim + ';font:11px/18px Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;';
+      btn.onmouseenter = () => { btn.style.background = T.hover; btn.style.color = T.fg; };
+      btn.onmouseleave = () => { btn.style.background = 'transparent'; btn.style.color = T.dim; };
       btn.onclick = (event) => { event.stopPropagation(); onClick(); };
       return btn;
+    }
+    function stripLogoMark(size) {
+      const ns2 = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns2, 'svg');
+      svg.setAttribute('viewBox', '0 0 128 128');
+      svg.setAttribute('width', String(size));
+      svg.setAttribute('height', String(size));
+      svg.setAttribute('aria-hidden', 'true');
+      const mask = document.createElementNS(ns2, 'mask');
+      const maskId = 'dpp-strip-mask';
+      mask.setAttribute('id', maskId);
+      const mrect = document.createElementNS(ns2, 'rect');
+      mrect.setAttribute('width', '128'); mrect.setAttribute('height', '128'); mrect.setAttribute('fill', 'black');
+      mask.appendChild(mrect);
+      const hexes = ['M44 17 63.3 28V50L44 61 24.7 50V28Z', 'M44 67 63.3 78V100L44 111 24.7 100V78Z', 'M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z'];
+      for (const d of hexes) {
+        const p = document.createElementNS(ns2, 'path');
+        p.setAttribute('d', d); p.setAttribute('fill', 'white');
+        mask.appendChild(p);
+      }
+      for (const c of [[70.5, 38.2, 10.5], [57.2, 62.2, 7.8], [70.5, 89.8, 10.5]]) {
+        const cir = document.createElementNS(ns2, 'circle');
+        cir.setAttribute('cx', String(c[0])); cir.setAttribute('cy', String(c[1])); cir.setAttribute('r', String(c[2])); cir.setAttribute('fill', 'black');
+        mask.appendChild(cir);
+      }
+      for (const r of [[84.75, 55, 5.5, 18], [78.5, 61, 18, 5.5]]) {
+        const rect = document.createElementNS(ns2, 'rect');
+        rect.setAttribute('x', String(r[0])); rect.setAttribute('y', String(r[1])); rect.setAttribute('width', String(r[2])); rect.setAttribute('height', String(r[3])); rect.setAttribute('rx', '2.75'); rect.setAttribute('fill', 'black');
+        mask.appendChild(rect);
+      }
+      svg.appendChild(mask);
+      const group = document.createElementNS(ns2, 'g');
+      group.setAttribute('fill', 'currentColor');
+      group.setAttribute('mask', 'url(#' + maskId + ')');
+      for (const d of hexes) {
+        const p = document.createElementNS(ns2, 'path');
+        p.setAttribute('d', d);
+        group.appendChild(p);
+      }
+      svg.appendChild(group);
+      return svg;
+    }
+    if (stripCollapsed) {
+      const miniBrand = document.createElement('span');
+      miniBrand.style.cssText = 'display:inline-flex;align-items:center;color:' + T.dim + ';flex-shrink:0;';
+      miniBrand.appendChild(stripLogoMark(15));
+      strip.appendChild(miniBrand);
+      if (cloud.quota) {
+        strip.appendChild(stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : '#00ec7e', 'Devin++ 已折叠 · 周额度 ' + cloud.quota.weekly_percentage + '%'));
+      } else {
+        strip.appendChild(stripChip('Devin++', '#00ec7e', 'Devin++ 已折叠'));
+      }
+      const expandBtn = stripAction('›', '展开 Devin++ 状态条', () => {
+        try { localStorage.setItem('devinpp:strip-collapsed', '0'); } catch (e) {}
+        renderStatusStrip();
+      });
+      strip.appendChild(expandBtn);
+      strip.title = 'Devin++ 已折叠 · 点击 › 展开';
+      strip.onclick = () => {
+        try { localStorage.setItem('devinpp:strip-collapsed', '0'); } catch (e) {}
+        renderStatusStrip();
+      };
+      return;
     }
     if (prime) {
       const live = ledgerMap[prime.id] || {};
@@ -655,8 +769,14 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     }
     if (cloud.quota) {
       const quotaBurn = quotaBurnInfo();
-      const q = stripChip('周 ' + cloud.quota.weekly_percentage + '%' + (quotaBurn ? quotaBurn.label : ''), cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : null, quotaBurn ? quotaBurn.title : '官方周额度');
-      q.style.marginLeft = 'auto';
+      const pctNow = Number(cloud.quota.weekly_percentage) || 0;
+      const q = stripChip('周 ' + pctNow + '%' + (quotaBurn ? quotaBurn.label : ''), pctNow >= 80 ? '#d9a13c' : null, quotaBurn ? quotaBurn.title : '官方周额度');
+      const qbar = document.createElement('span');
+      qbar.style.cssText = 'display:inline-block;width:34px;height:4px;border-radius:99px;background:' + T.inputBg + ';overflow:hidden;margin-left:2px;flex-shrink:0;';
+      const qfill = document.createElement('span');
+      qfill.style.cssText = 'display:block;height:100%;border-radius:99px;width:' + Math.min(100, pctNow) + '%;background:' + (pctNow >= 85 ? '#f53b3a' : pctNow >= 65 ? '#d9a13c' : '#00ec7e') + ';';
+      qbar.appendChild(qfill);
+      q.appendChild(qbar);
       strip.appendChild(q);
     }
     if (cloudBurn && cloudBurn.totalDeltaAcu > 0) {
@@ -714,9 +834,18 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       fleet.onclick = (event) => { event.stopPropagation(); openConsolePage('?tab=boost'); };
       strip.appendChild(fleet);
     }
-    const cmdButton = stripAction('⚡', 'Devin++ 快捷命令 (⌘⇧K)', () => toggleCommandPalette());
+    strip.appendChild(stripAction('CLI 增强', '打开增强面板 · CLI 增强（压缩阈值 / MCP / daemon / 沙箱）', () => openCommandPalette('cli')));
+    strip.appendChild(stripAction('模板', '打开增强面板 · 提示词模板（/pp: 一键展开到输入框）', () => openCommandPalette('prompts')));
+    const cmdButton = stripAction('⌘⇧K', 'Devin++ 增强面板 (⌘⇧K)', () => toggleCommandPalette());
     cmdButton.id = 'devinpp-cmd-btn';
+    cmdButton.style.fontWeight = '600';
     strip.appendChild(cmdButton);
+    const collapseBtn = stripAction('‹', '折叠 Devin++ 状态条（可随时再展开）', () => {
+      try { localStorage.setItem('devinpp:strip-collapsed', '1'); } catch (e) {}
+      renderStatusStrip();
+    });
+    collapseBtn.style.border = '0';
+    strip.appendChild(collapseBtn);
     for (const item of mwItems.slice(0, 4)) {
       const el = stripChip(item.text, null, item.title || 'middleware status item');
       strip.appendChild(el);
@@ -753,19 +882,40 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     palette.id = 'devinpp-cmd-palette';
     palette.setAttribute('role', 'dialog');
     palette.setAttribute('aria-label', 'Devin++ quick commands');
-    palette.style.cssText = 'display:none;position:fixed;top:78px;left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 40px));max-height:min(620px,calc(100vh - 110px));z-index:100000;box-sizing:border-box;padding:12px;border:1px solid rgba(255,255,255,0.11);border-radius:14px;background:rgba(22,22,22,0.98);box-shadow:0 18px 70px rgba(0,0,0,0.52);color:rgba(255,255,255,0.88);font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;flex-direction:column;gap:9px;';
+    palette.setAttribute('data-devinpp-ext', 'super-panel');
+    const t0 = dppTheme();
+    palette.style.cssText = 'display:none;position:fixed;top:72px;left:50%;transform:translateX(-50%);width:min(640px,92vw);max-height:76vh;z-index:100000;box-sizing:border-box;padding:12px;border:1px solid ' + t0.border + ';border-radius:16px;background:' + t0.surface + ';backdrop-filter:blur(22px) saturate(165%);-webkit-backdrop-filter:blur(22px) saturate(165%);box-shadow:' + t0.shadow + ';color:' + t0.fg + ';font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;flex-direction:column;gap:9px;';
+    const tabs = document.createElement('div');
+    tabs.setAttribute('data-role', 'tabs');
+    tabs.style.cssText = 'display:flex;gap:4px;padding:2px;border-radius:10px;background:' + t0.inputBg + ';';
+    const tabDefs = [['actions', '快捷动作'], ['cli', 'CLI 增强'], ['prompts', '提示词模板'], ['tasks', '任务看板']];
+    for (const [tabId, tabLabel] of tabDefs) {
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.setAttribute('data-role', 'tab');
+      tabBtn.setAttribute('data-tab', tabId);
+      tabBtn.textContent = tabLabel;
+      tabBtn.style.cssText = 'flex:1;height:26px;border:1px solid transparent;border-radius:8px;background:transparent;color:' + t0.dim + ';font:12px/1 Inter,-apple-system,system-ui,sans-serif;cursor:pointer;';
+      tabBtn.onclick = (event) => {
+        event.stopPropagation();
+        window.__devinppPaletteTab = tabId;
+        renderCommandPalette();
+      };
+      tabs.appendChild(tabBtn);
+    }
+    palette.appendChild(tabs);
     const input = document.createElement('input');
     input.type = 'search';
     input.placeholder = '过滤命令或 session…  (⌘⇧K / Ctrl+Shift+K, Escape 关闭)';
     input.setAttribute('data-role', 'filter');
-    input.style.cssText = 'width:100%;box-sizing:border-box;height:34px;padding:0 10px;border:1px solid rgba(255,255,255,0.1);border-radius:9px;outline:none;background:rgba(255,255,255,0.055);color:rgba(255,255,255,0.9);font:13px/34px Inter,-apple-system,system-ui,sans-serif;';
+    input.style.cssText = 'width:100%;box-sizing:border-box;height:34px;padding:0 10px;border:1px solid ' + t0.inputBorder + ';border-radius:9px;outline:none;background:' + t0.inputBg + ';color:' + t0.fg + ';font:13px/34px Inter,-apple-system,system-ui,sans-serif;';
     input.addEventListener('input', () => renderCommandPalette());
     const list = document.createElement('div');
     list.setAttribute('data-role', 'list');
     list.style.cssText = 'overflow-y:auto;min-height:80px;display:flex;flex-direction:column;gap:4px;';
     const status = document.createElement('div');
     status.setAttribute('data-role', 'status');
-    status.style.cssText = 'min-height:16px;font-size:11px;color:rgba(255,255,255,0.52);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    status.style.cssText = 'min-height:16px;font-size:11px;color:' + t0.dim + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
     palette.appendChild(input);
     palette.appendChild(list);
     palette.appendChild(status);
@@ -776,8 +926,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const palette = document.querySelector(CMD_PALETTE_SELECTOR);
     return Boolean(palette && palette.style.display !== 'none');
   }
-  function openCommandPalette() {
+  function openCommandPalette(tab) {
     const palette = ensureCommandPalette();
+    if (tab) window.__devinppPaletteTab = tab;
     palette.style.display = 'flex';
     renderCommandPalette();
     const input = palette.querySelector('[data-role="filter"]');
@@ -808,20 +959,21 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
   }
   function paletteRow(title, detail, onClick, accent) {
+    const t = dppTheme();
     const row = document.createElement('button');
     row.type = 'button';
-    row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,0.84);font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
-    row.onmouseenter = () => { row.style.background = 'rgba(255,255,255,0.065)'; };
+    row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:' + t.fg + ';font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
+    row.onmouseenter = () => { row.style.background = t.hover; };
     row.onmouseleave = () => { row.style.background = 'transparent'; };
     const dot = document.createElement('span');
-    dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (accent || 'rgba(255,255,255,0.34)') + ';';
+    dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (accent || t.faint) + ';';
     const body = document.createElement('span');
     body.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
     const titleEl = document.createElement('span');
     titleEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;';
     titleEl.textContent = title;
     const detailEl = document.createElement('span');
-    detailEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.43);font-size:11px;';
+    detailEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + t.dim + ';font-size:11px;';
     detailEl.textContent = detail || '';
     body.appendChild(titleEl);
     body.appendChild(detailEl);
@@ -831,10 +983,351 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     return row;
   }
   function paletteSection(text) {
+    const t = dppTheme();
     const el = document.createElement('div');
-    el.style.cssText = 'padding:7px 8px 2px;font-size:10px;letter-spacing:0.08em;color:rgba(255,255,255,0.36);font-weight:650;';
+    el.style.cssText = 'padding:7px 8px 2px;font-size:10px;letter-spacing:0.08em;color:' + t.faint + ';font-weight:650;';
     el.textContent = text;
     return el;
+  }
+  // ---- super-panel data plane: cli-bridge / prompts / tasks ----------------
+  function paletteData() {
+    window.__devinppPaletteData = window.__devinppPaletteData || { cli: null, cliAt: 0, prompts: null, promptsAt: 0, tasks: null, tasksAt: 0 };
+    return window.__devinppPaletteData;
+  }
+  function paletteFetch(key, path, apply) {
+    const data = paletteData();
+    if (data[key] && Date.now() - data[key + 'At'] < 8000) { apply(data[key]); return; }
+    fetch('http://127.0.0.1:' + commandPort() + path, localReadInit())
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        data[key] = d;
+        data[key + 'At'] = Date.now();
+        if (commandPaletteOpen()) apply(d);
+      })
+      .catch(() => {});
+  }
+  function palettePost(path, payload, label, refreshKey) {
+    commandFeedback(label + ' 执行中…', '#d9a13c');
+    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+        commandFeedback(label + ' 完成', '#00ec7e');
+        const data = paletteData();
+        if (refreshKey) { data[refreshKey] = null; data[refreshKey + 'At'] = 0; }
+        if (commandPaletteOpen()) renderCommandPalette();
+      })
+      .catch((e) => commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'));
+  }
+  function findComposer() {
+    const editors = [...document.querySelectorAll('textarea, [contenteditable="true"]')];
+    return editors.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 80 && r.height > 20 && r.bottom > 0 && r.top < window.innerHeight;
+    }) || null;
+  }
+  function readComposerText(el) {
+    if (!el) return '';
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return String(el.value || '');
+    return String(el.textContent || '');
+  }
+  function writeComposerText(el, text) {
+    if (!el) return false;
+    el.focus();
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    el.textContent = '';
+    try { document.execCommand('insertText', false, text); } catch (e) { el.textContent = text; }
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    return true;
+  }
+  function insertIntoComposer(text) {
+    const composer = findComposer();
+    if (!composer) {
+      commandFeedback('未找到输入框 · 模板已复制到剪贴板', '#d9a13c');
+      try { navigator.clipboard.writeText(text); } catch (e) {}
+      return false;
+    }
+    const ok = writeComposerText(composer, text);
+    commandFeedback(ok ? '已填入输入框 · 检查后可发送' : '填入失败', ok ? '#00ec7e' : '#f53b3a');
+    return ok;
+  }
+  function expandPresetAndInsert(slug, argsText) {
+    commandFeedback('展开模板 /pp:' + slug + ' …', '#d9a13c');
+    fetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: slug, args: argsText }))
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok || !body.ok) throw new Error(body.error || (body.missing ? '缺少命名参数: ' + body.missing.join(', ') : 'expand failed'));
+        insertIntoComposer(body.text);
+      })
+      .catch((e) => commandFeedback('模板展开失败: ' + String(e && e.message || e).slice(0, 140), '#f53b3a'));
+  }
+  function installComposerExpandHook() {
+    if (window.__devinppComposerHookInstalled) return;
+    if (typeof window.addEventListener !== 'function') return;
+    window.__devinppComposerHookInstalled = true;
+    window.addEventListener('keydown', (event) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || String(event.key || '') !== 'Enter') return;
+      const composer = findComposer();
+      if (!composer) return;
+      const text = readComposerText(composer);
+      const m = /^\\/pp:([a-z0-9][a-z0-9-]{0,60})\\s*([\\s\\S]*)$/i.exec(text.trim());
+      if (!m) return;
+      event.preventDefault();
+      event.stopPropagation();
+      expandPresetAndInsert(m[1].toLowerCase(), m[2] || '');
+    }, true);
+  }
+  installComposerExpandHook();
+  function paletteMiniBtn(label, onClick, opts) {
+    const t = dppTheme();
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    const primary = opts && opts.primary;
+    btn.style.cssText = 'height:24px;padding:0 10px;border:1px solid ' + (primary ? 'transparent' : t.border) + ';border-radius:999px;background:' + (primary ? t.primary : 'transparent') + ';color:' + (primary ? t.primaryFg : t.dim) + ';font:11px/1 Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;' + (primary ? 'font-weight:600;' : '');
+    btn.onclick = (event) => { event.stopPropagation(); onClick(); };
+    return btn;
+  }
+  function paletteCard(titleText) {
+    const t = dppTheme();
+    const card = document.createElement('div');
+    card.style.cssText = 'border:1px solid ' + t.border + ';border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;background:' + t.inputBg + ';';
+    if (titleText) {
+      const h = document.createElement('div');
+      h.style.cssText = 'font-size:11px;font-weight:650;color:' + t.fg + ';letter-spacing:-0.01em;';
+      h.textContent = titleText;
+      card.appendChild(h);
+    }
+    return card;
+  }
+  function paletteNote(text) {
+    const t = dppTheme();
+    const el = document.createElement('div');
+    el.style.cssText = 'font-size:11px;color:' + t.dim + ';line-height:1.5;white-space:pre-wrap;word-break:break-all;';
+    el.textContent = text;
+    return el;
+  }
+  function renderCliBridgeTab(list, filter) {
+    const t = dppTheme();
+    const apply = (snap) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'cli') return;
+      list.textContent = '';
+      const matches = (parts) => !filter || parts.join(' ').toLowerCase().indexOf(filter) >= 0;
+      if (matches(['版本', 'binary', 'version'])) {
+        const card = paletteCard('CLI 版本检测');
+        for (const b of snap.binaries.binaries) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:7px;font-size:11px;color:' + t.dim + ';';
+          const active = b.path === snap.binaries.preferredBinary;
+          const dot = document.createElement('span');
+          dot.style.cssText = 'width:6px;height:6px;border-radius:50%;background:' + (active ? '#00ec7e' : t.faint) + ';flex-shrink:0;';
+          const tx = document.createElement('span');
+          tx.textContent = (b.version || '?') + ' · ' + b.source + ' · ' + b.path;
+          tx.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' + (active ? 'color:' + t.fg + ';font-weight:600;' : '');
+          row.appendChild(dot); row.appendChild(tx);
+          card.appendChild(row);
+        }
+        if (snap.binaries.hasVersionSkew) {
+          const warn = paletteNote('⚠ 检测到版本不一致：' + (snap.binaries.skewSummary || '') + '\\n建议升级落后的一侧，避免行为差异。');
+          warn.style.color = '#d9a13c';
+          card.appendChild(warn);
+        }
+        list.appendChild(card);
+      }
+      if (matches(['压缩', '阈值', '审批', 'approval', 'compaction', 'config', '配置'])) {
+        const card = paletteCard('上下文与审批调优');
+        const cfg = snap.config || {};
+        card.appendChild(paletteNote('自动压缩阈值 · 当前: ' + (cfg.compactionThresholdTokens ? (cfg.compactionThresholdTokens / 1000) + 'k' : '默认')));
+        const chips = document.createElement('div');
+        chips.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;';
+        for (const k of [120, 160, 180, 220]) {
+          chips.appendChild(paletteMiniBtn(k + 'k', () => palettePost('/api/cli-bridge/config', { compactionThresholdTokens: k * 1000 }, '压缩阈值 ' + k + 'k', 'cli'), { primary: cfg.compactionThresholdTokens === k * 1000 }));
+        }
+        card.appendChild(chips);
+        card.appendChild(paletteNote('工具审批模式 · 当前: ' + (cfg.approvalMode || '默认')));
+        const modes = document.createElement('div');
+        modes.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;';
+        for (const mode of ['normal', 'accept-edits', 'smart', 'bypass']) {
+          modes.appendChild(paletteMiniBtn(mode, () => palettePost('/api/cli-bridge/config', { approvalMode: mode }, '审批模式 ' + mode, 'cli'), { primary: cfg.approvalMode === mode }));
+        }
+        card.appendChild(modes);
+        list.appendChild(card);
+      }
+      if (matches(['daemon', '沙箱', 'sandbox', '后台'])) {
+        const card = paletteCard('devin daemon 与沙箱');
+        const d = snap.daemon || {};
+        const s = snap.sandbox || {};
+        card.appendChild(paletteNote('daemon: ' + (d.running === true ? '运行中' + (d.pid ? ' · pid ' + d.pid : '') + (d.sessionsLoaded != null ? ' · ' + d.sessionsLoaded + ' sessions' : '') : d.running === false ? '未运行' : '状态未知') + '\\nSeatbelt 沙箱: ' + (s.supported === true ? '就绪' : s.supported === false ? '不可用' : '未知')));
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;';
+        row.appendChild(paletteMiniBtn('启动 Daemon', () => palettePost('/api/cli-bridge/daemon', { action: 'start' }, '启动 daemon', 'cli'), { primary: true }));
+        row.appendChild(paletteMiniBtn('停止 Daemon', () => palettePost('/api/cli-bridge/daemon', { action: 'stop' }, '停止 daemon', 'cli')));
+        card.appendChild(row);
+        list.appendChild(card);
+      }
+      if (matches(['mcp', '服务器'])) {
+        const card = paletteCard('MCP 服务器');
+        if (!snap.mcp.servers.length) card.appendChild(paletteNote('未配置 MCP 服务器'));
+        for (const server of snap.mcp.servers) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:7px;font-size:11px;';
+          const tx = document.createElement('span');
+          tx.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + t.fg + ';';
+          tx.textContent = server.name + (server.transport ? ' · ' + server.transport : '');
+          row.appendChild(tx);
+          const isOn = server.enabled !== false;
+          row.appendChild(paletteMiniBtn(isOn ? '禁用' : '启用', () => palettePost('/api/cli-bridge/mcp/toggle', { name: server.name, enabled: !isOn }, (isOn ? '禁用 ' : '启用 ') + server.name, 'cli'), { primary: !isOn }));
+          card.appendChild(row);
+        }
+        list.appendChild(card);
+      }
+      if (matches(['插件', 'plugins', '运维'])) {
+        const card = paletteCard('插件运维 · ' + snap.plugins.items.length + ' 个已安装');
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;';
+        row.appendChild(paletteMiniBtn('更新全部插件', () => palettePost('/api/cli-bridge/plugins', { action: 'update' }, '更新插件', 'cli'), { primary: true }));
+        row.appendChild(paletteMiniBtn('清理废弃插件', () => palettePost('/api/cli-bridge/plugins', { action: 'prune' }, '清理插件', 'cli')));
+        card.appendChild(row);
+        if (snap.plugins.items.length) {
+          card.appendChild(paletteNote(snap.plugins.items.slice(0, 5).map((p) => p.id + (p.version ? '@' + p.version : '')).join(' · ')));
+        }
+        list.appendChild(card);
+      }
+      if (!list.children.length) {
+        const empty = paletteNote(filter ? '没有匹配的 CLI 增强项' : 'CLI 数据加载中…');
+        empty.style.padding = '16px';
+        list.appendChild(empty);
+      }
+    };
+    list.textContent = '';
+    const loading = paletteNote('正在读取 CLI 桥接数据…');
+    loading.style.padding = '16px';
+    list.appendChild(loading);
+    paletteFetch('cli', '/api/cli-bridge', apply);
+  }
+  function renderPromptsTab(list, filter) {
+    const t = dppTheme();
+    const apply = (data) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'prompts') return;
+      list.textContent = '';
+      const presets = (data.presets || []).filter((p) => !filter || (p.slug + ' ' + p.title + ' ' + p.description).toLowerCase().indexOf(filter) >= 0);
+      const head = paletteNote('在 Devin 输入框输入 /pp:<slug> <参数> 后按 ⌘⇧Enter 即可就地展开；或点击下方按钮直接填入。');
+      head.style.padding = '2px 6px 6px';
+      list.appendChild(head);
+      for (const p of presets.slice(0, 12)) {
+        const card = document.createElement('div');
+        card.style.cssText = 'border:1px solid ' + t.border + ';border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
+        const top = document.createElement('div');
+        top.style.cssText = 'display:flex;align-items:center;gap:7px;';
+        const slug = document.createElement('span');
+        slug.style.cssText = 'font-size:10px;padding:2px 6px;border-radius:99px;background:' + t.inputBg + ';color:' + t.dim + ';font-weight:600;flex-shrink:0;';
+        slug.textContent = '/pp:' + p.slug;
+        const title = document.createElement('span');
+        title.style.cssText = 'flex:1;min-width:0;font-size:12px;font-weight:600;color:' + t.fg + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        title.textContent = p.title;
+        top.appendChild(slug); top.appendChild(title);
+        card.appendChild(top);
+        if (p.description) {
+          const desc = paletteNote(p.description + ' · 参数: ' + (/\\$1/.test(p.body) ? '$1 $2…' : '$ARGUMENTS'));
+          desc.style.fontSize = '10px';
+          card.appendChild(desc);
+        }
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;align-items:center;';
+        const argInput = document.createElement('input');
+        argInput.type = 'text';
+        argInput.placeholder = '输入模板参数，如文件名或问题描述…';
+        argInput.style.cssText = 'flex:1;min-width:0;height:24px;padding:0 8px;border:1px solid ' + t.inputBorder + ';border-radius:7px;outline:none;background:' + t.inputBg + ';color:' + t.fg + ';font:11px/1 Inter,-apple-system,system-ui,sans-serif;';
+        row.appendChild(argInput);
+        row.appendChild(paletteMiniBtn('展开并填入输入框', () => expandPresetAndInsert(p.slug, argInput.value), { primary: true }));
+        argInput.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); expandPresetAndInsert(p.slug, argInput.value); }
+          ev.stopPropagation();
+        });
+        card.appendChild(row);
+        list.appendChild(card);
+      }
+      if (!presets.length) {
+        const empty = paletteNote('没有匹配的模板');
+        empty.style.padding = '16px';
+        list.appendChild(empty);
+      }
+    };
+    list.textContent = '';
+    const loading = paletteNote('正在读取提示词模板…');
+    loading.style.padding = '16px';
+    list.appendChild(loading);
+    paletteFetch('prompts', '/api/prompts', apply);
+  }
+  function renderTasksTab(list, filter) {
+    const t = dppTheme();
+    const statusMeta = { todo: ['待办', '#8a8f98'], in_progress: ['进行中', '#00ec7e'], review: ['待验收', '#d9a13c'], done: ['已完成', '#8a8f98'] };
+    const apply = (data) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'tasks') return;
+      list.textContent = '';
+      const quick = document.createElement('div');
+      quick.style.cssText = 'display:flex;gap:5px;padding:1px 2px 6px;';
+      const titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.placeholder = '+ 新建任务标题，回车创建…';
+      titleInput.style.cssText = 'flex:1;min-width:0;height:26px;padding:0 9px;border:1px solid ' + t.inputBorder + ';border-radius:8px;outline:none;background:' + t.inputBg + ';color:' + t.fg + ';font:12px/1 Inter,-apple-system,system-ui,sans-serif;';
+      titleInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && titleInput.value.trim()) {
+          palettePost('/api/tasks', { title: titleInput.value.trim() }, '新建任务', 'tasks');
+          titleInput.value = '';
+        }
+        ev.stopPropagation();
+      });
+      quick.appendChild(titleInput);
+      list.appendChild(quick);
+      const tasks = (data.tasks || []).filter((task) => task.status !== 'done').filter((task) => !filter || (task.id + ' ' + task.title + ' ' + task.body).toLowerCase().indexOf(filter) >= 0);
+      if (!tasks.length) {
+        const empty = paletteNote((data.tasks || []).length ? '没有进行中的任务 · 全部已完成' : '还没有任务 · 输入标题回车创建第一条');
+        empty.style.padding = '12px 16px';
+        list.appendChild(empty);
+        return;
+      }
+      for (const task of tasks.slice(0, 10)) {
+        const card = document.createElement('div');
+        card.style.cssText = 'border:1px solid ' + t.border + ';border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
+        const top = document.createElement('div');
+        top.style.cssText = 'display:flex;align-items:center;gap:7px;';
+        const idBadge = document.createElement('span');
+        idBadge.style.cssText = 'font-size:10px;padding:2px 6px;border-radius:99px;background:' + t.inputBg + ';color:' + t.dim + ';font-weight:600;flex-shrink:0;';
+        idBadge.textContent = task.id;
+        const meta = statusMeta[task.status] || statusMeta.todo;
+        const statusPill = document.createElement('span');
+        statusPill.style.cssText = 'font-size:10px;padding:2px 6px;border-radius:99px;color:' + meta[1] + ';border:1px solid ' + meta[1] + '33;flex-shrink:0;';
+        statusPill.textContent = meta[0];
+        const title = document.createElement('span');
+        title.style.cssText = 'flex:1;min-width:0;font-size:12px;font-weight:600;color:' + t.fg + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        title.textContent = task.title;
+        top.appendChild(idBadge); top.appendChild(statusPill); top.appendChild(title);
+        card.appendChild(top);
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:5px;';
+        row.appendChild(paletteMiniBtn('填入输入框', () => insertIntoComposer('[' + task.id + '] ' + task.title + (task.body ? '\\n\\n' + task.body : ''))));
+        if (!task.sessionId) {
+          row.appendChild(paletteMiniBtn('交新会话启动', () => palettePost('/api/tasks/start', { id: task.id }, task.id + ' 启动', 'tasks'), { primary: true }));
+        } else {
+          const linked = paletteNote('已关联会话 ' + String(task.sessionId).slice(0, 12) + '…');
+          linked.style.cssText += ';align-self:center;font-size:10px;';
+          row.appendChild(linked);
+        }
+        card.appendChild(row);
+        list.appendChild(card);
+      }
+    };
+    list.textContent = '';
+    const loading = paletteNote('正在读取任务看板…');
+    loading.style.padding = '16px';
+    list.appendChild(loading);
+    paletteFetch('tasks', '/api/tasks', apply);
   }
   function renderCommandPalette() {
     const palette = document.querySelector(CMD_PALETTE_SELECTOR);
@@ -842,6 +1335,33 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const list = palette.querySelector('[data-role="list"]');
     const input = palette.querySelector('[data-role="filter"]');
     if (!list) return;
+    const t = installHudStyle();
+    palette.style.borderColor = t.border;
+    palette.style.background = t.surface;
+    palette.style.color = t.fg;
+    palette.style.boxShadow = t.shadow;
+    const activeTab = window.__devinppPaletteTab || 'actions';
+    for (const tabBtn of palette.querySelectorAll('[data-role="tab"]')) {
+      const on = tabBtn.getAttribute('data-tab') === activeTab;
+      tabBtn.classList.toggle('on', on);
+      tabBtn.style.background = on ? t.primary : 'transparent';
+      tabBtn.style.color = on ? t.primaryFg : t.dim;
+    }
+    if (activeTab === 'cli') {
+      const f = String(input && input.value || '').trim().toLowerCase();
+      renderCliBridgeTab(list, f);
+      return;
+    }
+    if (activeTab === 'prompts') {
+      const f = String(input && input.value || '').trim().toLowerCase();
+      renderPromptsTab(list, f);
+      return;
+    }
+    if (activeTab === 'tasks') {
+      const f = String(input && input.value || '').trim().toLowerCase();
+      renderTasksTab(list, f);
+      return;
+    }
     const current = window.__devinppCmdPaletteState || state || {};
     const filter = String(input && input.value || '').trim().toLowerCase();
     const port = current.port || 3426;
@@ -892,6 +1412,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           postPaletteCommand('/api/chain/add', { sessionId: topLocal.id, prompt: text }, 'Queue Next Prompt');
         },
       },
+      { title: '打开 Devin++ 完整控制台', detail: 'Mission Control 主界面', keywords: 'console mission control home 控制台', run: () => openPage('') },
+      { title: '打开配置体检', detail: 'doctor checks & one-click fixes', keywords: 'doctor config 体检 修复', run: () => openPage('?tab=settings&sub=doctor') },
+      { title: '费用保护 · 仅提醒', detail: '超支时通知你，不自动干预', keywords: 'cost policy 费用 省钱 额度', run: () => postPaletteCommand('/api/policy', { mode: 'warn', requireStandardSpeed: false }, '费用保护 仅提醒') },
+      { title: '费用保护 · 温和省钱', detail: '优先免费/缓存友好模型', keywords: 'cost policy 费用 省钱 额度', run: () => postPaletteCommand('/api/policy', { mode: 'enforce', requireStandardSpeed: false }, '费用保护 温和省钱') },
+      { title: '费用保护 · 严格免费', detail: '严格免费模型 + 标准速度', keywords: 'cost policy 费用 省钱 额度 严格', run: () => postPaletteCommand('/api/policy', { mode: 'enforce', requireStandardSpeed: true }, '费用保护 严格免费') },
+      { title: '检测限流状态', detail: 'probe current rate-limit truth', keywords: 'rate limit probe 限流 检测', run: () => postPaletteCommand('/api/probe', {}, '限流探测') },
       { title: 'Open Desktop Diagnostics (#25 / #34)', detail: 'process RAM watchdog, skills health, logs, credential audit', keywords: 'diagnostics desktop ram acp renderer skills logs secrets', run: () => openPage('?tab=boost&sub=diagnostics') },
     ].filter((action) => matches([action.title, action.detail, action.keywords]));
     list.textContent = '';

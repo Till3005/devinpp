@@ -135,6 +135,9 @@
   .badge.warn { color: var(--warn); background: hsl(38 80% 58% / .12); }
   .badge.fail { color: var(--err); background: hsl(0 72% 64% / .12); }
   .empty { text-align: center; color: var(--muted); font-size: 11px; padding: 22px 10px; line-height: 1.6; }
+  .quick-links { display: flex; gap: 8px; }
+  .quick-links button { flex: 1; height: 28px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--card)); color: hsl(var(--dim, var(--fg))); font-size: 11.5px; cursor: pointer; }
+  .quick-links button:hover { background: hsl(var(--accent)); }
   .foot-note { font-size: 10px; color: var(--muted); text-align: center; padding: 4px 0 2px; }
   .wide-btn { width: 100%; margin-top: 8px; }
   .refreshing { opacity: .5; pointer-events: none; }
@@ -269,8 +272,31 @@ function renderOverview() {
       <div class="tile" onclick="switchTab('sessions')"><b>${run}</b><span>正在运行</span></div>
       <div class="tile" onclick="switchTab('usage')"><b class="${pct != null && pct > 85 ? 'err' : pct != null && pct > 65 ? 'warn' : ''}">${pct != null ? pct + '%' : '—'}</b><span>本周额度</span></div>
     </div>
+    <section class="card">
+      <div class="ctl-row">
+        <div class="copy"><b>顶栏显示</b><span>菜单栏图标旁展示实时指标（运行数 · 周额度）</span></div>
+        <div class="seg" id="menubar-seg">
+          <button data-mode="metrics" onclick="setMenubarMode('metrics')">图标+指标</button><button data-mode="icon_only" onclick="setMenubarMode('icon_only')">仅图标</button>
+        </div>
+      </div>
+    </section>
+    <div class="quick-links">
+      <button onclick="openConsole('/?tab=boost&sub=cli')">CLI 增强</button>
+      <button onclick="openConsole('/?tab=workbench')">任务与模板</button>
+    </div>
     <div class="foot-note">点击右上角 ↗ 打开完整控制台</div>`;
   syncPolicySeg();
+  syncMenubarSeg();
+}
+function syncMenubarSeg() {
+  const mode = window.__devinppMenubarMode || 'metrics';
+  document.querySelectorAll('#menubar-seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+}
+window.__devinppMenubarModeChanged = (mode) => { window.__devinppMenubarMode = mode; syncMenubarSeg(); };
+function setMenubarMode(mode) {
+  window.__devinppMenubarMode = mode;
+  syncMenubarSeg();
+  native({ action: 'setMenubarMode', mode });
 }
 function policySeg() {
   const mode = state?.policy?.mode || 'off';

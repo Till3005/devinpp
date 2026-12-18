@@ -323,7 +323,7 @@ export async function readCliBridgeSnapshot(opts: { cwd?: string; force?: boolea
     binaries,
     daemon: { ...parseDaemonStatus(daemonRaw), raw: daemonRaw },
     sandbox: {
-      supported: /not supported|unsupported|不可用/.test(sandboxText) ? false : /supported|available|ok|ready|支持/.test(sandboxText) ? true : null,
+      supported: /not supported|unsupported|不可用/.test(sandboxText) ? false : /supported|available|ok|ready|支持|out of the box|seatbelt/i.test(sandboxText) ? true : null,
       raw: sandboxRaw,
     },
     mcp: { servers: parseMcpList(mcpRes.stdout), raw: mcpRes.stdout.trim() },
