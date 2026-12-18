@@ -67,6 +67,33 @@ devinpp new --cwd=/path/to/project --model=swe-2-1-high --prompt="first instruct
 
 Without `--yes`, the command prints the planned action and spends nothing. With `--yes`, Devin++ creates a real session through the official local API path. Cost policy still applies. Remote creation is narrower and can use only approved discovered workspaces.
 
+## PED, chains, review, fleet, and storage hygiene
+
+```sh
+devinpp ped
+devinpp shield [off|warn|protect|audit]
+devinpp gate list
+devinpp gate set --cwd /path/to/project --cmd "npm test"
+devinpp mission <session-id> --set "mission"
+devinpp chain <session-id> "next step prompt"
+devinpp handoff <session-id> [--run]
+devinpp review [/path/to/project] [--base REF]
+devinpp codemap [/path/to/project]
+devinpp fleet list
+devinpp hygiene [--days 14] [--clean] [--yes]
+devinpp memory list
+```
+
+PED hooks can maintain continuity capsules across compaction, enforce user-configured Finish Gates at `Stop`, warn or block risky tool calls through Safety Shield, and detect repeated failure/edit-churn loops. Chain items are durable ordered prompts for one session. Automatic chain dispatch is suppressed while that session is active, waiting for input or permission, or blocked by a finish gate.
+
+Independent review and codemap runs create fresh sessions. They do not edit the target repository. Sending findings back for repair is a separate explicit prompt.
+
+Fleet runs execute in isolated git worktrees. Dirty or unmerged worktrees require explicit force for removal. `spawn`, `arena`, `verify`, and `remove` are local-only administrative capabilities.
+
+`devinpp hygiene` is read-only by default. `--clean` prints a dry-run preview; `--clean --yes` deletes only dead-PID lock files and aged regular log files. The memory commands are read-only.
+
+The web console exposes these surfaces under the **强化** tab. The same safety boundary applies there: local administration stays local, while paired remote devices receive only their granted read/steer/create/approve scopes.
+
 ## Remote companion
 
 ```sh

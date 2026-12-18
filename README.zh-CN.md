@@ -24,7 +24,11 @@ Devin 的使用成本分散在本地 session、云端 session、automation 和�
 - **实验性缓存保温**：opt-in middleware 插件可在估算 prompt cache 过期前，为显式开启、上下文有实际规模的 watched 空闲免费模型 session 排队一条可见的最小 `OK` prompt。默认关闭且按 session 开启，因为保温本身也占用速率份额。
 - **上下文维护**：context-guard 在阈值处调用官方 `/compact`，并跟踪压缩后是否继续完成工作。
 - **实时生命周期状态**：官方 hook 事件暴露等待回答、等待授权、活动工具、完成状态和陈旧 session lock，不阻塞 Devin。
-- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、带新鲜度标记的 24 小时云端 ACU 增量、probe、队列、续跑状态，并可取消尚未发送的续跑。原生 macOS 菜单栏应用也能在 Devin 外显示同一控制面状态。
+- **PED 连续性运行时**：可选 hook 侧 continuity capsule 会跨压缩保留 mission、决策、触碰文件、验证状态和 git 证据。Finish Gate 可在 `Stop` 时要求验证命令通过；Safety Shield 可对高风险工具调用 warn/block；doom-loop 检测可识别重复失败和编辑抖动。
+- **独立 Review 与 Codemap**：fresh `--agent-type=review` / `--agent-type=codemap` session 不继承作者上下文，独立检查 workspace。review 报告带 severity 统计，也可显式发回原 session 修复。
+- **Worktree 舰队与模型 Arena**：同一任务可在隔离 git worktree 中执行，也可让 2–4 个模型从相同 base commit bakeoff。每个 run 保留 branch、patch、diffstat、verify 输出和清理安全证据。
+- **存储体检与 memory vault**：控制台只读审计 Devin 多 GB 本地存储；清理预览只允许 dead-PID lock 和过期普通日志；同时可检查 `memory/*.md` 与 `parent_summaries/*.md`，不跟随 symlink。
+- **Desktop 集成**：通过随附 launcher 启动 Devin 后，顶部状态层显示上下文、额度、带新鲜度标记的 24 小时云端 ACU 增量、probe、队列、续跑状态，并可取消尚未发送的续跑。`Cmd+Shift+K` / `Ctrl+Shift+K` 会打开快捷命令层，用于跳转控制台、触发独立 review、fresh handoff 和查看活跃 session。原生 macOS 菜单栏应用也能在 Devin 外显示同一控制面状态。
 - **索引历史**：本地 session 支持 FTS5 搜索、可读 transcript、工具活动时间线，以及 Markdown 或 JSON 导出。
 - **本地分析**：控制台和 CLI 提供项目、模型、工具、subagent、延迟、finish reason 和存储分析，并支持 CSV 与 Markdown 导出。
 - **Session 控制**：控制台可创建本地 session、为 steering 选择模型、回答交互问题和权限请求，并在回合关闭时释放 ownership。
@@ -77,6 +81,15 @@ devinpp install-menubar          # 安装原生菜单栏应用
 devinpp search devinpp --limit=5 # 搜索本地 session 历史
 devinpp export <session-id>      # 导出可读 transcript
 devinpp analytics --storage      # 查看本地索引存储
+devinpp ped                      # 查看 PED 策略和 capsules
+devinpp gate list                # 查看 finish gates
+devinpp chain <session-id> ...   # 追加一个有序 chain step
+devinpp handoff <session-id>     # 打印 fresh-session handoff brief
+devinpp review .                 # 同步运行独立 review
+devinpp codemap .                # 生成独立 codemap
+devinpp fleet list               # 查看 worktree fleet runs
+devinpp hygiene                  # 只读 Devin 存储审计
+devinpp memory list              # 查看 Devin memory vault
 devinpp new --cwd=. --prompt=x   # dry-run 本地 session 创建
 devinpp remote status            # 查看远程伴随状态
 ```
@@ -99,7 +112,10 @@ Desktop 集成是运行时增强，核心功能不依赖修改 Devin Desktop；�
 - 免费或未结算 session 的官方 billable ACU 可能为 0；Devin++ 会明确标注它是 billable ACU，而不是总用量。
 - token 压力提醒是产品启发式阈值：10 分钟 total 100k 或 output 4k 触发 warning，total 250k 或 output 10k 触发 critical；它们不是厂商公布的 quota 限制。
 - 远程伴随默认关闭。它只绑定 Tailscale 或 RFC1918 私有地址，使用一次性过期配对链接，只保存 token hash，强制执行 scoped route，并把远程创建限制在 approved workspace。远程桥使用 HTTP；经过 Tailscale 时由 WireGuard 端到端加密，在普通局域网中是明文，因此共享网络优先使用 Tailscale。手机浏览器注册 service worker 需要 HTTPS 或 localhost，但响应式 web app 可以直接通过 Tailscale 或局域网 HTTP 使用。
-- 手机伴随可以回答受支持的问题和权限 prompt。它不是通用远程管理接口。
+- 手机伴随可以回答受支持的问题和权限 prompt，也能在授权范围内读取 PED、review 和 fleet 状态；但存储体检、memory vault、策略/门禁管理和 worktree 变更路由永远不对远程桥开放。它不是通用远程管理接口。
+- Finish Gate 命令是用户显式配置的本地验证命令，能力本身很强，因此远程桥不能写入。
+- 存储清理默认 dry run。实际执行也只删除 dead numeric-PID lock 和过期普通非 symlink 日志；永远不会删除 `sessions.db`、WAL/SHM、summaries、versions、memory 或 credentials。
+- Fleet 清理遇到 dirty 或未合并 worktree 默认拒绝，必须显式 force。verify 命令属于本地管理能力，不是远程桥能力。
 - 官方客户端目前没有可信的 import、fork-from-turn 或 turn rewind API，所以 Devin++ 不提供这些能力。
 
 ## 开发

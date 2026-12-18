@@ -840,6 +840,9 @@
   }
 
 
+
+  .boost-wrap{max-width:1180px;margin:0 auto;padding:22px 24px 42px;min-width:0}.boost-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}.boost-head h2{margin:0;font-size:28px;letter-spacing:-.04em}.boost-head p{margin:5px 0 0;color:var(--dim);font-size:13px;max-width:680px}.boost-pills{display:flex;gap:6px;flex-wrap:wrap}.boost-pill{border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--dim);border-radius:999px;padding:7px 11px;font-size:12px;cursor:pointer}.boost-pill.on{color:var(--text);border-color:rgba(255,255,255,.22);background:rgba(255,255,255,.07)}.boost-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.boost-card,.boost-section{min-width:0;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025)}.boost-card{padding:12px}.boost-section{margin-bottom:12px;overflow:hidden}.boost-section>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 13px 9px;border-bottom:1px solid var(--line)}.boost-section>header b{font-size:13px}.boost-section>header span{font-size:11px;color:var(--dim)}.boost-body{padding:12px 13px;min-width:0}.boost-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.boost-form label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--dim);min-width:0}.boost-form input,.boost-form select,.boost-form textarea{width:100%;min-width:0;box-sizing:border-box;border:1px solid rgba(255,255,255,.09);border-radius:7px;background:rgba(255,255,255,.035);color:var(--text);padding:8px;font-size:12px;outline:none}.boost-form textarea{grid-column:1/-1;min-height:78px;resize:vertical}.boost-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.boost-list{display:grid;gap:8px}.boost-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0;padding:9px;border:1px solid rgba(255,255,255,.055);border-radius:9px;background:rgba(255,255,255,.018)}.boost-row-main{min-width:0;flex:1}.boost-row-title{font-size:12px;font-weight:560;overflow-wrap:anywhere}.boost-row-meta{font-size:10px;color:var(--dim);font-family:var(--mono);margin-top:4px;overflow-wrap:anywhere}.boost-chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 7px;margin:2px 3px 2px 0;font-size:10px;background:rgba(255,255,255,.06);color:var(--dim)}.boost-chip.crit{background:rgba(255,80,80,.16);color:#ff9a9a}.boost-chip.high{background:rgba(255,158,67,.15);color:#ffbd82}.boost-chip.ok{background:rgba(65,210,125,.12);color:#82e5ad}.patch-viewer,.markdown-viewer{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:9px;background:rgba(0,0,0,.22);padding:10px;font-family:var(--mono);font-size:11px;line-height:16px}.ped-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.ped-badge{display:inline-flex;align-items:center;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:3px 8px;font-size:10px;color:var(--dim);background:rgba(255,255,255,.035)}.ped-badge.danger{color:#ff9a9a;border-color:rgba(255,80,80,.28);background:rgba(255,80,80,.1)}.ped-badge.warn{color:#ffbd82;border-color:rgba(255,158,67,.24);background:rgba(255,158,67,.08)}.remote-lock{font-size:11px;color:var(--amber)}@media(max-width:760px){.boost-wrap{padding:14px 10px 34px}.boost-grid,.boost-form{grid-template-columns:1fr}.boost-row{flex-direction:column}.boost-head h2{font-size:23px}}
+
 </style>
 </head>
 <body data-tab="sessions">
@@ -849,7 +852,7 @@
     <div class="logo"><span class="logo-mark" aria-hidden="true"><img src="/design/devinpp-mark-white.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>Devin++<em>Rescue Plane</em></div>
     <div class="rail">
       <div class="tabs">
-        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="search" title="搜索" aria-label="搜索" onclick="switchTab('search')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>搜索</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="状态" aria-label="状态" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>状态</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
+        <div class="tab on" data-tab="sessions" title="会话" aria-label="会话" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span>会话</span></div><div class="tab" data-tab="search" title="搜索" aria-label="搜索" onclick="switchTab('search')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg><span>搜索</span></div><div class="tab" data-tab="boost" title="强化" aria-label="强化" onclick="switchTab('boost')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span>强化</span></div><div class="tab" data-tab="usage" title="成本" aria-label="成本" onclick="switchTab('usage')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>成本</span></div><div class="tab" data-tab="plugins" title="插件" aria-label="插件" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg><span>插件</span></div><div class="tab" data-tab="proofs" title="状态" aria-label="状态" onclick="switchTab('proofs')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.3 12.8 4v3.8c0 3-1.9 5-4.8 6-2.9-1-4.8-3-4.8-6V4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m5.7 8 1.5 1.5 3.1-3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>状态</span></div><div class="tab" data-tab="settings" title="设置" aria-label="设置" onclick="switchTab('settings')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg><span>设置</span></div>
       </div>
     </div>
     <div id="remote-badge"></div><div class="quota">
@@ -917,6 +920,7 @@ async function load(fromPoll = false) {
     if (!(fromPoll && userIsEditing)) {
       if (selected) renderDetail();
       else if (currentTab === 'sessions') renderBoard();
+      else if (currentTab === 'boost') renderBoost();
     }
   } catch (e) {
     $('#conn').innerHTML = 'daemon <b style="color:var(--red)">断开</b>';
@@ -1014,13 +1018,21 @@ async function renderDetailBase() {
   const burnTone = local?.burn?.level === 'critical' ? 'zero' : '';
   const burnTitle = (local?.burn?.reasons || []).join('\n') || '最近 10 分钟 input/output/cache 精确合计；速率按窗口内实际经过时间折算';
   const canInterrupt = local?.assessment?.status === 'possibly_active' || local?.lockOwner === 'external' || local?.watching;
+  const liveHook = local?.liveHook || null;
+  const cacheWarmthSec = state.ped?.cacheWarmthSessionId === selected ? Number(state.ped?.cacheWarmthSec || 0) : 0;
+  const pedBadges = [
+    liveHook?.doomLoop?.active ? `<span class="ped-badge danger">⚠ doom loop${liveHook.doomLoop.kind ? ' · ' + esc(liveHook.doomLoop.kind) : ''}</span>` : '',
+    liveHook?.gateStatus?.status ? `<span class="ped-badge ${['blocked','circuit_broken'].includes(liveHook.gateStatus.status) ? 'danger' : 'warn'}">门禁 ${esc(liveHook.gateStatus.status)}${liveHook.gateStatus.command ? ' · ' + esc(liveHook.gateStatus.command) : ''}</span>` : '',
+    Number(liveHook?.shieldBlocks || 0) > 0 ? `<span class="ped-badge warn">盾 blocks ${Number(liveHook.shieldBlocks)}</span>` : '',
+    cacheWarmthSec > 0 ? `<span class="ped-badge">缓存 ${Math.floor(cacheWarmthSec / 60)}m${cacheWarmthSec % 60}s</span>` : '',
+  ].filter(Boolean).join('');
   const ctxPct = s.ctx?.used && s.ctx?.size ? Math.min(100, Math.round((s.ctx.used / s.ctx.size) * 100)) : null;
   $('#content').innerHTML = `
     <div class="detail-head detail-hero">
       <div class="detail-title-block">
         <button class="back-link" onclick="backToBoard()" aria-label="返回控制板">← 控制板</button>
         <h2>${esc(s.id)} <span class="badge ${cls === 'cool' ? 'cool' : 'ok'}">${cool ? cool.message : label}</span></h2>
-        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}${local?.agent_mode ? ` · ${esc(local.agent_mode)}` : ''}</p>${local?.working_directory ? `<p style="font-family:var(--mono);font-size:10px;word-break:break-all">${esc(local.working_directory)}</p>` : ''}
+        <p>${esc(local?.title || '本地 session')} · ${esc(local?.model || '未知模型')}${local?.modelCatalog ? ` · ${local.modelCatalog.free ? '官方免费' : '官方付费'}` : ''}${local?.agent_mode ? ` · ${esc(local.agent_mode)}` : ''}</p>${local?.working_directory ? `<p style="font-family:var(--mono);font-size:10px;word-break:break-all">${esc(local.working_directory)}</p>` : ''}${pedBadges ? `<div class="ped-badges">${pedBadges}</div>` : ''}
       </div>
       <div class="actions detail-actions">
         ${s.watching
@@ -1028,6 +1040,9 @@ async function renderDetailBase() {
           : `<button class="btn primary" onclick="watch(false)">开始观察</button>
              <button class="btn danger" onclick="watch(true)">强制接管</button>`}
         ${canInterrupt ? `<button class="btn danger" onclick="interruptTurn()">停止本轮</button>` : ''}
+        <button class="btn" onclick="sessionIndependentReview()">独立 Review</button>
+        <button class="btn" onclick="sessionFreshHandoff()">Distill 新开会话</button>
+        <button class="btn" onclick="addSessionChainStep()">加入多步队列</button>
         <button class="btn" onclick="exportSession()">导出 JSON</button><button class="btn" onclick="location.href='/api/session/export?session='+encodeURIComponent(selected)+'&format=md'">导出 MD</button>
         <button class="btn quiet-danger" onclick="deleteSession()">删除</button>
       </div>
@@ -1048,6 +1063,8 @@ async function renderDetailBase() {
     </div>
     ${unfinished ? `<div class="banner">最后一条有效消息是用户输入，回合没有 assistant 完成记录。可先接管 watch 止损；恢复会消耗模型调用，命令在右侧可复制。</div>` : ''}
     ${cool ? `<div class="banner">检测到模型冷却 — 可排队恢复；daemon 会先探针，再按优先级续跑</div>` : ''}
+    ${liveHook?.doomLoop?.active ? `<div class="banner">PED 检测到重复失败/编辑抖动：${esc(liveHook.doomLoop.detail || liveHook.doomLoop.kind || 'doom loop')}。建议先独立 review 或 distill 新开会话，不要盲目续跑。</div>` : ''}
+    ${liveHook?.gateStatus?.status === 'blocked' || liveHook?.gateStatus?.status === 'circuit_broken' ? `<div class="banner">Finish Gate ${esc(liveHook.gateStatus.status)}：${esc(liveHook.gateStatus.command || '')}。自动 chain dispatch 已暂停，先修复验证失败。</div>` : ''}
     <div class="panels">
       <div class="timeline">
         <div class="detail-view-switch"><button class="btn" data-detail-view="transcript" onclick="setDetailView('transcript')">对话与活动</button><button class="btn" data-detail-view="ledger" onclick="setDetailView('ledger')">原始事件流</button></div>
@@ -1318,6 +1335,32 @@ window.dispatchQueue = async () => {
   else alert('恢复队列已开始发送；完成状态会稍后出现在队列里');
   setTimeout(renderDetail, 800);
 };
+window.sessionIndependentReview = async () => {
+  const local = (state.locals || []).find((x) => x.id === selected);
+  const cwd = local?.working_directory;
+  if (!cwd) return alert('找不到 session 工作区');
+  if (!confirm(`对 ${cwd} 启动独立 adversarial review？这会创建一次 fresh-context 模型调用。`)) return;
+  const r = await fetch('/api/review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, kind: 'review', sourceSessionId: selected, async: true }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('Review 启动失败：' + (body.error || r.status));
+  else { showToast('独立 Review 已启动'); boostView = 'reviews'; switchTab('boost'); }
+};
+window.sessionFreshHandoff = async () => {
+  const note = prompt('给 fresh session 的补充说明（可留空）：') ?? '';
+  if (!confirm('生成 continuity capsule handoff brief 并启动一个 fresh session？这会创建新会话并消耗模型调用。')) return;
+  const r = await fetch('/api/session/handoff', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: selected, extraNote: note }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('Handoff 失败：' + (body.error || r.status));
+  else { showToast('Fresh handoff session 已启动'); setTimeout(load, 800); }
+};
+window.addSessionChainStep = async () => {
+  const text = prompt('输入这个 session 的下一步 chain prompt；严格按 FIFO 顺序自动续跑：');
+  if (!text?.trim()) return;
+  const r = await fetch('/api/chain/add', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: selected, text: text.trim() }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) alert('加入 chain 失败：' + (body.error || r.status));
+  else { showToast(`已加入多步队列 step ${body.item?.stepIndex ?? ''}`); renderDetail(); }
+};
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 let currentTab = 'sessions';
@@ -1378,6 +1421,7 @@ window.switchTab = (tab) => {
   if (tab === 'search') renderSearch();
   else if (tab === 'usage') renderUsage();
   else if (tab === 'proofs') renderProofs();
+  else if (tab === 'boost') renderBoost();
   else if (tab === 'settings') renderSettings();
   else if (tab === 'plugins') renderPlugins();
   else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
@@ -2260,6 +2304,195 @@ window.submitCreateSession = async () => {
   const d = await r.json().catch(() => ({})); if (!r.ok) return alert(d.error || '创建失败');
   closeCreateModal(); showToast('会话创建已提交'); await load(); if (d.turn?.sessionId) select(d.turn.sessionId);
 };
+let boostView = 'ped', boostData = null, boostCleanupPreview = null;
+function bytesUi(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GB';
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + ' MB';
+  if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+  return n + ' B';
+}
+async function boostOptions() {
+  if (!createOptionsCache) createOptionsCache = fetch('/api/create-options').then((r) => r.json()).catch(() => ({ models: [], workspaces: [] }));
+  const options = await createOptionsCache;
+  createOptionsCache = options;
+  return options || { models: [], workspaces: [] };
+}
+async function boostPost(url, body, fallback = '操作失败') {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const error = new Error(data.error || fallback);
+    error.status = r.status;
+    error.body = data;
+    throw error;
+  }
+  return data;
+}
+function boostWorkspaceOptions() {
+  return (boostData?.options?.workspaces || []).map((w) => `<option value="${esc(w.path)}">${esc(w.label)} · ${w.sessionCount} sessions</option>`).join('');
+}
+function boostModelOptions(multi = false) {
+  const rows = boostData?.options?.models || [];
+  return rows.map((m) => `<option value="${esc(m.uid)}">${esc(m.label || m.uid)} · ${m.free ? 'Free' : 'Paid'}</option>`).join('');
+}
+function boostShell(sectionHtml) {
+  const views = [['ped', 'PED 护航'], ['fleet', 'Fleet / Arena'], ['reviews', '独立 Review'], ['hygiene', '存储与记忆']];
+  return `<div class="boost-wrap"><div class="boost-head"><div><h2>强化</h2><p>PED 护航、隔离 worktree 舰队、独立 review/codemap、存储体检与 Devin memory vault。破坏性写操作仍只在本地通道开放。</p></div><div class="boost-pills">${views.map(([id, label]) => `<button class="boost-pill ${boostView === id ? 'on' : ''}" onclick="setBoostView('${id}')">${label}</button>`).join('')}</div></div>${sectionHtml}</div>`;
+}
+window.setBoostView = (view) => { boostView = view; renderBoost(); };
+async function renderBoost() {
+  const remote = Boolean(remoteDevice || window.devinppDeviceToken);
+  $('#content').innerHTML = '<div class="boost-wrap"><div class="empty">加载强化面板…</div></div>';
+  const [ped, fleet, reviews, options] = await Promise.all([
+    fetch('/api/ped/status').then((r) => r.json()).catch(() => null),
+    fetch('/api/fleet').then((r) => r.json()).catch(() => ({ runs: [] })),
+    fetch('/api/reviews').then((r) => r.json()).catch(() => ({ reviews: [] })),
+    boostOptions().catch(() => ({ models: [], workspaces: [] })),
+  ]);
+  let hygiene = null, memory = { entries: [] };
+  if (!remote) {
+    [hygiene, memory] = await Promise.all([
+      fetch('/api/hygiene').then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch('/api/memory').then((r) => r.ok ? r.json() : { entries: [] }).catch(() => ({ entries: [] })),
+    ]);
+  }
+  boostData = { ped, runs: fleet?.runs || [], reviews: reviews?.reviews || [], options, hygiene, memory: memory?.entries || [], remote };
+  const html = boostView === 'fleet' ? renderFleetBoost() : boostView === 'reviews' ? renderReviewsBoost() : boostView === 'hygiene' ? renderHygieneBoost() : renderPedBoost();
+  $('#content').innerHTML = boostShell(html);
+}
+function renderPedBoost() {
+  const policy = boostData?.ped?.policy || {};
+  const capsules = boostData?.ped?.capsules || [];
+  const audit = boostData?.ped?.shieldAudit || [];
+  const disabled = boostData?.remote ? 'disabled' : '';
+  const remoteNote = boostData?.remote ? '<span class="remote-lock">远程设备只读；策略和门禁写入只在 Mac 本地开放</span>' : '';
+  return `<section class="boost-section"><header><b>PED 策略</b>${remoteNote}</header><div class="boost-body"><div class="boost-form">
+    <label>Continuity Capsule<select ${disabled} onchange="savePedPolicy({continuityCapsule:this.value==='on'})"><option value="on" ${policy.continuityCapsule !== false ? 'selected' : ''}>on</option><option value="off" ${policy.continuityCapsule === false ? 'selected' : ''}>off</option></select></label>
+    <label>Safety Shield<select ${disabled} onchange="savePedPolicy({safetyShield:this.value})"><option value="off" ${policy.safetyShield === 'off' ? 'selected' : ''}>off</option><option value="warn" ${policy.safetyShield === 'warn' ? 'selected' : ''}>warn</option><option value="protect" ${policy.safetyShield === 'protect' ? 'selected' : ''}>protect</option></select></label>
+    <label>Doom Loop<select ${disabled} onchange="savePedPolicy({doomLoop:this.value})"><option value="off" ${policy.doomLoop === 'off' ? 'selected' : ''}>off</option><option value="warn" ${policy.doomLoop === 'warn' ? 'selected' : ''}>warn</option><option value="intervene" ${policy.doomLoop === 'intervene' ? 'selected' : ''}>intervene</option></select></label>
+    <label>Refusal fallback 模型（逗号分隔）<input id="ped-refusal" ${disabled} value="${esc((policy.refusalFallback || []).join(', '))}" placeholder="swe-2, gpt-5"></label>
+  </div>${!boostData?.remote ? '<div class="boost-actions"><button class="btn primary" onclick="savePedRefusal()">保存 fallback</button></div>' : ''}</div></section>
+  <section class="boost-section"><header><b>Finish Gates</b><span>Stop hook 门禁；blocked / circuit_broken 会阻断自动 chain dispatch</span></header><div class="boost-body">
+    ${!boostData?.remote ? `<div class="boost-form"><label>范围<select id="gate-scope"><option value="cwd">cwd</option><option value="session">session</option></select></label><label>目标<input id="gate-target" placeholder="/path/project 或 session id"></label><label>命令<input id="gate-command" placeholder="npm test"></label><label>最大 loop<input id="gate-loops" type="number" min="1" max="10" value="3"></label><label>超时秒<input id="gate-timeout" type="number" min="5" max="180" value="30"></label></div><div class="boost-actions"><button class="btn primary" onclick="saveFinishGate()">添加 / 更新门禁</button></div>` : ''}
+    <div class="boost-list" style="margin-top:10px">${(policy.finishGates || []).map((gate) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(gate.command)}</div><div class="boost-row-meta">${esc(gate.id)} · loops ${gate.maxLoops} · timeout ${gate.timeoutSec}s · ${gate.enabled ? 'enabled' : 'disabled'}</div></div>${!boostData?.remote ? `<button class="btn danger" onclick="removeFinishGate(${esc(JSON.stringify(gate.id))})">删除</button>` : ''}</div>`).join('') || '<div class="empty-block"><b>暂无门禁</b><span>给项目或 session 配一个验证命令。</span></div>'}</div>
+  </div></section>
+  <section class="boost-section"><header><b>Continuity Capsules</b><span>${capsules.length} 个最近 capsule</span></header><div class="boost-body"><div class="boost-grid">${capsules.slice(0, 8).map((capsule) => `<div class="boost-card"><div class="boost-row-title">${esc(capsule.mission || '(无 pinned mission)')}</div><div class="boost-row-meta">${esc(capsule.sessionId)} · ${esc(capsule.projectDir || '')}</div><div style="margin-top:7px">${capsule.doomLoop?.active ? '<span class="boost-chip crit">doom loop</span>' : ''}${capsule.git ? `<span class="boost-chip">${esc(capsule.git.branch || 'no branch')} · dirty ${capsule.git.dirtyCount}</span>` : ''}<span class="boost-chip">files ${capsule.touchedFiles?.length || 0}</span>${capsule.lastVerifyOk != null ? `<span class="boost-chip ${capsule.lastVerifyOk ? 'ok' : 'crit'}">verify ${capsule.lastVerifyOk ? '✓' : '✗'}</span>` : ''}<span class="boost-chip">shield ${capsule.shieldBlocks || 0}</span></div></div>`).join('') || '<div class="empty-block"><b>暂无 capsule</b><span>本地 hook 写入后自动出现。</span></div>'}</div></div></section>
+  <section class="boost-section"><header><b>Safety Shield 审计</b><span>最近 ${audit.length} 条</span></header><div class="boost-body"><div class="table-scroll"><table class="utable"><tr><th>时间</th><th>动作</th><th>session</th><th>工具</th><th>原因</th></tr>${audit.slice().reverse().map((entry) => `<tr><td>${esc((entry.at || '').slice(5, 19).replace('T', ' '))}</td><td>${esc(entry.action)}</td><td>${esc(entry.sessionId || '')}</td><td>${esc(entry.toolName || '')}</td><td>${esc(entry.reason || '')}</td></tr>`).join('')}</table></div></div></section>`;
+}
+window.savePedPolicy = async (patch) => {
+  try { await boostPost('/api/ped/policy', patch); showToast('PED 策略已保存'); renderBoost(); }
+  catch (e) { alert(e.message); renderBoost(); }
+};
+window.savePedRefusal = () => savePedPolicy({ refusalFallback: ($('#ped-refusal')?.value || '').split(',').map((x) => x.trim()).filter(Boolean) });
+window.saveFinishGate = async () => {
+  try {
+    await boostPost('/api/ped/gate', { scope: $('#gate-scope').value, target: $('#gate-target').value.trim(), command: $('#gate-command').value.trim(), maxLoops: Number($('#gate-loops').value), timeoutSec: Number($('#gate-timeout').value) });
+    showToast('Finish Gate 已保存'); renderBoost();
+  } catch (e) { alert(e.message); }
+};
+window.removeFinishGate = async (id) => {
+  if (!confirm(`删除 Finish Gate ${id}？`)) return;
+  try { await boostPost('/api/ped/gate', { action: 'remove', id }); showToast('Finish Gate 已删除'); renderBoost(); }
+  catch (e) { alert(e.message); }
+};
+function renderFleetBoost() {
+  const runs = boostData?.runs || [];
+  const disabled = boostData?.remote ? 'disabled' : '';
+  return `<section class="boost-section"><header><b>启动 Worktree / Arena</b><span>每个候选在独立 git worktree 中执行；spawn/arena/verify/remove 仅本地开放</span></header><div class="boost-body">${boostData?.remote ? '<div class="remote-lock">远程设备只能查看 fleet 状态，不能启动或清理。</div>' : `<div class="boost-form">
+    <label>工作区<select id="fleet-repo">${boostWorkspaceOptions()}</select></label><label>模式<select id="fleet-mode"><option value="single">单模型 Worktree</option><option value="arena">Arena 2–4 模型</option></select></label>
+    <label>模型<select id="fleet-model" ${disabled}><option value="">默认模型</option>${boostModelOptions()}</select></label><label>Arena 模型（逗号分隔 uid）<input id="fleet-models" placeholder="swe-2-high, gpt-5-codex"></label>
+    <label>Base ref<input id="fleet-base" placeholder="HEAD"></label><label>验证命令<input id="fleet-verify" placeholder="npm test"></label>
+    <textarea id="fleet-prompt" placeholder="要在隔离 worktree 中完成的任务…"></textarea>
+  </div><div class="boost-actions"><button class="btn primary" onclick="spawnFleetRun()">启动</button></div>`}</div></section>
+  <section class="boost-section"><header><b>Fleet Runs</b><span>${runs.length} 条</span></header><div class="boost-body"><div class="boost-list">${runs.map((run) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(run.name)} <span class="boost-chip ${run.status === 'completed' ? 'ok' : run.status === 'failed' ? 'crit' : ''}">${esc(run.status)}</span>${run.groupId ? `<span class="boost-chip high">arena ${esc(run.groupId)}</span>` : ''}</div><div class="boost-row-meta">${esc(run.id)} · ${esc(run.modelId || 'default')} · ${esc(run.branch)} · +${run.diff?.insertions || 0}/-${run.diff?.deletions || 0} · ${run.diff?.filesChanged || 0} files${run.durationMs ? ` · ${Math.round(run.durationMs / 1000)}s` : ''}${run.verify ? ` · verify ${run.verify.ok ? '✓' : '✗'}` : ''}</div>${run.error ? `<div class="boost-row-meta" style="color:var(--red)">${esc(run.error)}</div>` : ''}${run.lastSnippet ? `<div class="boost-row-meta">${esc(run.lastSnippet)}</div>` : ''}</div><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn" onclick="showFleetPatch(${esc(JSON.stringify(run.id))})">Diff</button>${!boostData?.remote ? `<button class="btn" onclick="verifyFleetRun(${esc(JSON.stringify(run.id))})">Verify</button><button class="btn" onclick="reviewFleetRun(${esc(JSON.stringify(run.id))},${esc(JSON.stringify(run.worktreePath))},${esc(JSON.stringify(run.sessionId || ''))})">Review</button><button class="btn danger" onclick="removeFleetRun(${esc(JSON.stringify(run.id))})">清理</button>` : ''}</div></div>`).join('') || '<div class="empty-block"><b>暂无 fleet run</b><span>启动一个隔离 worktree 或 Arena bakeoff。</span></div>'}</div><div id="fleet-patch-panel" style="margin-top:10px"></div></div></section>`;
+}
+window.spawnFleetRun = async () => {
+  const repoPath = $('#fleet-repo')?.value;
+  const prompt = $('#fleet-prompt')?.value.trim();
+  if (!repoPath || !prompt) return alert('请选择工作区并输入 prompt');
+  try {
+    if ($('#fleet-mode').value === 'arena') {
+      const models = ($('#fleet-models')?.value || '').split(',').map((x) => x.trim()).filter(Boolean);
+      await boostPost('/api/fleet/arena', { repoPath, prompt, models, baseRef: $('#fleet-base').value.trim() || null, verifyCommand: $('#fleet-verify').value.trim() || null, async: true });
+    } else {
+      await boostPost('/api/fleet/spawn', { repoPath, prompt, modelId: $('#fleet-model').value || null, baseRef: $('#fleet-base').value.trim() || null, verifyCommand: $('#fleet-verify').value.trim() || null, async: true });
+    }
+    showToast('Fleet run 已启动'); renderBoost();
+  } catch (e) { alert(e.message); }
+};
+window.showFleetPatch = async (id) => {
+  const data = await fetch('/api/fleet/patch?id=' + encodeURIComponent(id)).then((r) => r.json()).catch(() => null);
+  const host = $('#fleet-patch-panel'); if (!host) return;
+  host.innerHTML = data?.patch != null ? `<h3 style="margin:0 0 7px">Patch · ${esc(id)}</h3><pre class="patch-viewer">${esc(data.patch || '(empty diff)')}</pre>` : `<div class="empty">${esc(data?.error || 'patch 不可用')}</div>`;
+};
+window.verifyFleetRun = async (id) => {
+  const command = prompt('验证命令（留空使用 run 配置）：') || undefined;
+  try { const data = await boostPost('/api/fleet/verify', { id, command }); showToast(data.run?.verify?.ok ? '验证通过' : '验证失败'); renderBoost(); }
+  catch (e) { alert(e.message); }
+};
+window.reviewFleetRun = async (id, worktreePath, sessionId) => {
+  if (!confirm(`对 ${id} 的 worktree 启动独立 Review？这会创建一次模型调用。`)) return;
+  try { await boostPost('/api/review', { cwd: worktreePath, kind: 'review', sourceSessionId: sessionId || null, async: true }); showToast('独立 Review 已启动'); }
+  catch (e) { alert(e.message); }
+};
+window.removeFleetRun = async (id) => {
+  if (!confirm(`移除 ${id} 的 worktree？`)) return;
+  try { await boostPost('/api/fleet/remove', { id, deleteBranch: true }); showToast('worktree 已清理'); renderBoost(); }
+  catch (e) {
+    if (e.status === 409 && confirm(`${e.message}\n\n是否强制清理？未提交改动和未合并提交将丢失。`)) {
+      try { await boostPost('/api/fleet/remove', { id, force: true, deleteBranch: true }); showToast('worktree 已强制清理'); renderBoost(); }
+      catch (e2) { alert(e2.message); }
+    } else alert(e.message);
+  }
+};
+function renderReviewsBoost() {
+  const reviews = boostData?.reviews || [];
+  return `<section class="boost-section"><header><b>启动独立 Review / Codemap</b><span>fresh ACP session；不继承作者上下文</span></header><div class="boost-body"><div class="boost-form">
+    <label>工作区<select id="review-cwd">${boostWorkspaceOptions()}</select></label><label>类型<select id="review-kind"><option value="review">review</option><option value="codemap">codemap</option></select></label>
+    <label>Base ref<input id="review-base" placeholder="HEAD 或 main"></label><label>模型<select id="review-model"><option value="">默认模型</option>${boostModelOptions()}</select></label>
+    <label>Focus<input id="review-focus" placeholder="security / migration / performance"></label><label><span>&nbsp;</span><label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="review-staged"> 只审 staged diff</label></label>
+  </div><div class="boost-actions"><button class="btn primary" onclick="launchIndependentReview()">启动（异步）</button><button class="btn" onclick="launchIndependentReview(true)">同步等待</button></div></div></section>
+  <section class="boost-section"><header><b>Reports</b><span>${reviews.length} 条</span></header><div class="boost-body"><div class="boost-list">${reviews.map((report) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(report.kind)} · ${esc(report.cwd)}</div><div style="margin-top:5px"><span class="boost-chip crit">CRITICAL ${report.severity?.critical || 0}</span><span class="boost-chip high">HIGH ${report.severity?.high || 0}</span><span class="boost-chip">MEDIUM ${report.severity?.medium || 0}</span><span class="boost-chip">LOW ${report.severity?.low || 0}</span><span class="boost-chip ${report.status === 'completed' ? 'ok' : report.status === 'failed' ? 'crit' : ''}">${esc(report.status)}</span></div><div class="boost-row-meta">${esc(report.id)} · ${esc(report.startedAt)} · ${esc(report.appliedModelId || report.requestedModelId || 'default model')}</div>${report.error ? `<div class="boost-row-meta" style="color:var(--red)">${esc(report.error)}</div>` : ''}<details style="margin-top:7px"><summary>查看 markdown</summary><pre class="markdown-viewer">${esc(report.markdown || report.error || '(empty)')}</pre></details></div><div style="display:flex;gap:5px;flex-wrap:wrap">${report.sourceSessionId ? `<button class="btn primary" onclick="applyReviewFixes(${esc(JSON.stringify(report.id))},${esc(JSON.stringify(report.sourceSessionId))})">发回修复</button>` : ''}</div></div>`).join('') || '<div class="empty-block"><b>暂无报告</b><span>启动 review 或 codemap。</span></div>'}</div></div></section>`;
+}
+window.launchIndependentReview = async (wait = false) => {
+  try {
+    await boostPost('/api/review', { cwd: $('#review-cwd').value, kind: $('#review-kind').value, baseRef: $('#review-base').value.trim() || null, modelId: $('#review-model').value || null, focus: $('#review-focus').value.trim() || null, stagedOnly: $('#review-staged').checked, wait: wait === true, async: wait !== true });
+    showToast(wait ? 'Review 已完成' : 'Review 已启动'); renderBoost();
+  } catch (e) { alert(e.message); }
+};
+window.applyReviewFixes = async (reviewId, sessionId) => {
+  if (!confirm('把 review findings 发回原 session 修复？这会消耗一次模型调用。')) return;
+  try { await boostPost('/api/review/apply-fixes', { reviewId, sessionId }); showToast('修复指令已发送'); }
+  catch (e) { alert(e.message); }
+};
+function renderHygieneBoost() {
+  if (boostData?.remote) return '<section class="boost-section"><header><b>存储体检与 Memory</b><span>本地专用</span></header><div class="boost-body"><div class="empty-block"><b>仅 Mac 本地可用</b><span>远程桥永远不暴露磁盘审计、清理或 memory vault。</span></div></div></section>';
+  const h = boostData?.hygiene;
+  const deadLocks = (h?.staleLocks || []).filter((lock) => lock.pid != null && !lock.alive).length;
+  return `<section class="boost-section"><header><b>存储体检</b><span>只读审计；清理只限 dead-PID lock 与过期普通日志</span></header><div class="boost-body">${h ? `<div class="metric-grid">${metricCardHtml({ label: '总占用', value: bytesUi(h.totalBytes), sub: h.rootDir })}${metricCardHtml({ label: 'sessions.db', value: bytesUi(h.sqlite?.dbBytes || 0), sub: `WAL ${bytesUi(h.sqlite?.walBytes || 0)} · freelist ${bytesUi(h.sqlite?.freelistBytes || 0)}` })}${metricCardHtml({ label: '死锁文件', value: deadLocks, sub: `${h.staleLocks?.length || 0} lock files` })}${metricCardHtml({ label: '可回收旧日志', value: bytesUi(h.oldLogFiles?.bytes || 0), sub: `${h.oldLogFiles?.count || 0} files older than ${h.oldLogFiles?.olderThanDays || 14}d` })}</div>
+  <div class="boost-actions"><button class="btn primary" onclick="previewHygieneClean()">预览清理 (Dry Run)</button>${boostCleanupPreview ? '<button class="btn danger" onclick="confirmHygieneClean()">确认执行安全清理</button>' : ''}</div>${boostCleanupPreview ? `<div class="setting-note">dry-run：将删除 ${boostCleanupPreview.removedLocks.length} 个 dead lock、${boostCleanupPreview.removedLogs.length} 个旧日志，可回收 ${bytesUi(boostCleanupPreview.reclaimedBytes)}；跳过 ${boostCleanupPreview.skippedActiveLocks.length} 个活跃锁。</div>` : ''}
+  <div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>bucket</th><th>bytes</th><th>files</th><th>reclaimable</th><th>note</th></tr>${(h.buckets || []).map((bucket) => `<tr><td>${esc(bucket.name)}</td><td>${bytesUi(bucket.bytes)}</td><td>${bucket.files}</td><td>${bytesUi(bucket.reclaimableBytes)}</td><td>${esc(bucket.note)}</td></tr>`).join('')}</table></div>
+  <h3 style="margin:14px 0 7px">最大 sessions</h3><div class="table-scroll"><table class="utable"><tr><th>session</th><th>bytes</th><th>messages</th><th>locked</th></tr>${(h.topSessions || []).slice(0, 8).map((row) => `<tr><td>${esc(row.title || row.id)}<div class="note">${esc(row.workingDirectory || '')}</div></td><td>${bytesUi(row.bytes)}</td><td>${row.messageCount}</td><td>${row.locked ? 'yes' : 'no'}</td></tr>`).join('')}</table></div>
+  <h3 style="margin:14px 0 7px">CLI versions advisor（从不自动删除）</h3>${(h.versions || []).map((v) => `<span class="boost-chip">${esc(v.name)} · ${bytesUi(v.bytes)}</span>`).join('') || '<span class="boost-chip">none</span>'}` : '<div class="empty">存储审计不可用</div>'}</div></section>
+  <section class="boost-section"><header><b>Memory Vault</b><span>Devin ~/.local/share/devin memory 与 parent_summaries</span></header><div class="boost-body"><div class="boost-list">${(boostData?.memory || []).map((entry) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(entry.name)}</div><div class="boost-row-meta">${esc(entry.source)} · ${bytesUi(entry.bytes)} · ${esc(entry.updatedAt)}</div><div style="font-size:11px;color:var(--dim);margin-top:5px">${esc(entry.preview)}</div></div><button class="btn" onclick="showMemoryFile(${esc(JSON.stringify(entry.source))},${esc(JSON.stringify(entry.name))})">读取</button></div>`).join('') || '<div class="empty-block"><b>暂无 memory vault 文件</b><span>Devin 写入 memory/*.md 后显示。</span></div>'}</div><div id="memory-file-panel" style="margin-top:10px"></div></div></section>`;
+}
+window.previewHygieneClean = async () => {
+  try { boostCleanupPreview = await boostPost('/api/hygiene/clean', { dryRun: true }); renderBoost(); }
+  catch (e) { alert(e.message); }
+};
+window.confirmHygieneClean = async () => {
+  if (!boostCleanupPreview) return;
+  if (!confirm(`确认执行安全清理？只会删除 ${boostCleanupPreview.removedLocks.length} 个 dead-PID lock 和 ${boostCleanupPreview.removedLogs.length} 个过期普通日志。`)) return;
+  try { const result = await boostPost('/api/hygiene/clean', { dryRun: false }); boostCleanupPreview = null; showToast(`安全清理完成，回收 ${bytesUi(result.reclaimedBytes)}`); renderBoost(); }
+  catch (e) { alert(e.message); }
+};
+window.showMemoryFile = async (source, name) => {
+  const data = await fetch(`/api/memory?source=${encodeURIComponent(source)}&name=${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => null);
+  const host = $('#memory-file-panel'); if (!host) return;
+  host.innerHTML = data?.content != null ? `<h3 style="margin:0 0 7px">${esc(name)}</h3><pre class="markdown-viewer">${esc(data.content)}</pre>` : `<div class="empty">${esc(data?.error || 'memory 文件不可用')}</div>`;
+};
+
 async function renderUsage() {
   await renderUsageBase();
   const a = window.__devinppUsageAnalytics || await fetch('/api/analytics').then((r) => r.json()).catch(() => null);
@@ -2311,14 +2544,14 @@ window.addEventListener('hashchange', () => {
     else load().then(() => select(sessionId));
     return;
   }
-  if (['sessions', 'search', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
+  if (['sessions', 'search', 'boost', 'usage', 'proofs', 'plugins', 'settings'].includes(tab) && tab !== currentTab) switchTab(tab);
 });
 
-const initialTab = location.hash.slice(1);
+const initialTab = location.hash.slice(1) || new URLSearchParams(location.search).get('tab') || '';
 if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   load().then(() => select(sessionId));
-} else if (['search', 'usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
+} else if (['search', 'boost', 'usage', 'plugins', 'settings', 'proofs'].includes(initialTab)) {
   load();
   switchTab(initialTab);
 } else if (initialTab === 'sessions') {

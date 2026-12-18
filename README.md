@@ -26,7 +26,11 @@ Devin++ keeps those concerns in one local control plane instead of replacing Dev
 - **Experimental cache keep-alive**: an opt-in middleware plugin can queue one visible minimal `OK` prompt for explicitly enabled watched idle free-model sessions with meaningful context near the estimated prompt-cache TTL. It is off by default and per-session because warming itself consumes rate-limit capacity.
 - **Context maintenance**: the context guard uses the official `/compact` command at a configurable threshold and tracks whether work continues after compaction.
 - **Live lifecycle status**: official hook events expose waiting questions, permission requests, active tool use, completion, and stale session locks without blocking Devin.
-- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher. A native macOS menu bar app can show the same control-plane state outside Devin.
+- **PED continuity runtime**: optional hook-side continuity capsules preserve mission, decisions, touched files, verification state, and git evidence across compaction. Finish Gates can require a verification command at `Stop`; Safety Shield can warn on or block risky tool calls; doom-loop detection can warn or intervene after repeated failures or edit churn.
+- **Independent review and codemap**: fresh `--agent-type=review` and `--agent-type=codemap` sessions inspect a workspace without inheriting the author's context. Review reports carry severity counts and can be sent back to the source session as an explicit fix prompt.
+- **Worktree fleet and model arena**: one task can run in isolated git worktrees, including 2–4 model bakeoffs from the same base commit. Runs retain branch, patch, diffstat, verification output, and cleanup safety evidence.
+- **Storage hygiene and memory vault**: the console audits Devin's multi-GB local storage read-only, previews removal of only dead-PID lock files and aged regular log files, and inspects `memory/*.md` plus `parent_summaries/*.md` without following symlinks.
+- **Desktop integration**: a restrained status strip inside Devin Desktop shows context, quota, freshness-marked 24-hour cloud ACU burn, probe state, queue state, recovery progress, and cancellation for unsent recovery work when Devin is launched through the included launcher. `Cmd+Shift+K` / `Ctrl+Shift+K` opens a quick-action overlay for console navigation, independent review, fresh handoff, and active-session jumps. A native macOS menu bar app can show the same control-plane state outside Devin.
 - **Indexed history**: local sessions can be searched with FTS5, opened as readable transcripts with tool activity, and exported as Markdown or JSON.
 - **Local analytics**: project, model, tool, subagent, latency, finish-reason, and storage reports are available in the console and CLI, with CSV and Markdown export.
 - **Session control**: the console can create local sessions, choose a model for steering, answer interactive questions and permission requests, and release ownership when a turn closes.
@@ -80,6 +84,15 @@ devinpp install-menubar          # install native menu bar app
 devinpp search devinpp --limit=5 # search local session history
 devinpp export <session-id>      # export a readable transcript
 devinpp analytics --storage      # inspect local index storage
+devinpp ped                      # inspect PED policy and capsules
+devinpp gate list                # list finish gates
+devinpp chain <session-id> ...   # append one ordered chain step
+devinpp handoff <session-id>     # print a fresh-session handoff brief
+devinpp review .                 # run a synchronous independent review
+devinpp codemap .                # build an independent codemap
+devinpp fleet list               # inspect worktree fleet runs
+devinpp hygiene                  # read-only Devin storage audit
+devinpp memory list              # list Devin memory vault files
 devinpp new --cwd=. --prompt=x   # dry-run local session creation
 devinpp remote status            # inspect remote companion state
 ```
@@ -103,7 +116,10 @@ Desktop integration is runtime-only. Devin++ does not patch Devin Desktop for it
 - Official billable ACU can be zero for free or unsettled sessions. Devin++ labels that value as billable ACU rather than treating it as total usage.
 - Token-pressure alerts are product heuristics: warning at 100k total or 4k output tokens in 10 minutes, critical at 250k total or 10k output. They are not vendor-published quota limits.
 - The remote companion is off by default. It binds only to Tailscale or RFC1918 private addresses, uses expiring one-time pairing offers, stores only token hashes, enforces scoped routes, and limits remote creation to approved workspaces. The remote bridge speaks HTTP; Tailscale encrypts it end-to-end with WireGuard, while LAN HTTP is cleartext, so prefer Tailscale on shared networks. Mobile service-worker registration requires HTTPS or localhost, but the responsive web app works directly over Tailscale or LAN HTTP.
-- The mobile companion can answer supported question and permission prompts. It is not a general remote administration interface.
+- The mobile companion can answer supported question and permission prompts. It can read PED, review, and fleet status within paired scopes, but it cannot use storage hygiene, memory vault, policy/gate administration, or worktree mutation routes. It is not a general remote administration interface.
+- Finish Gate commands are user-configured local validation commands. They are powerful by design and are never writable through the remote bridge.
+- Storage cleanup defaults to dry run. Actual cleanup removes only dead numeric-PID lock files and aged regular non-symlink log files; it never deletes `sessions.db`, WAL/SHM, summaries, versions, memory, or credentials.
+- Fleet cleanup refuses dirty or unmerged worktrees unless force is explicit. Verification commands are local administrative commands and are not remote-bridge capabilities.
 - There is no honest import, fork-from-turn, or turn-rewind API in the official client today, so Devin++ does not offer one.
 
 ## Development

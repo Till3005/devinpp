@@ -4,7 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, nextDispatchableChainItem, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents } from './ledger.ts';
 import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
 import { detectAlerts } from './detectors.ts';
@@ -40,10 +40,11 @@ import { InteractionBroker } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { releaseSessionOwnership } from './actions.ts';
 import { discoverPrivateInterfaces, isAllowedBindAddress, loadRemoteConfig, RemoteBridgeStore, requiredRemoteScope, resolveBindAddress, saveRemoteConfig, type RemoteBridgeConfig } from './remote-bridge.ts';
-import { loadPedPolicy } from './ped-policy.ts';
-import { buildFreshHandoffPrompt, readCapsule } from './ped-runtime.ts';
-import { ReviewEngine } from './review-engine.ts';
+import { loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
+import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, updateCapsuleMission } from './ped-runtime.ts';
+import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
+import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -69,6 +70,7 @@ let activeInjector: CdpInjector | null = null;
 let interactionBroker: InteractionBroker | null = null;
 let turnRunner: TurnRunner | null = null;
 let reviewEngine: ReviewEngine | null = null;
+let worktreeFleet: WorktreeFleet | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
 function readUiRegistry() {
@@ -258,9 +260,10 @@ function reusableProbeAvailability() {
 }
 
 function startQueueDispatch(id: string, queuePath: string) {
-  const pending = readQueue(queuePath).filter((q) => q.sessionId === id && q.state === 'pending');
+  const sessionItems = readQueue(queuePath).filter((q) => q.sessionId === id);
+  const pending = sessionItems.filter((q) => q.state === 'pending');
   if (!pending.length) throw new Error('no pending queue item');
-  const item = nextDispatchableQueueItem(pending);
+  const item = nextDispatchableChainItem(sessionItems, id) ?? nextDispatchableQueueItem(pending);
   if (!item) throw new Error('no dispatchable queue item');
   const running = liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
@@ -581,7 +584,7 @@ async function state() {
   const doomLoopSessions = visibleLocals.filter((local) => local.liveHook?.doomLoop?.active === true).length;
   const shieldBlocks = visibleLocals.reduce((total, local) => total + Math.max(0, Number(local.liveHook?.shieldBlocks ?? 0) || 0), 0);
   const activeGateCount = visibleLocals.filter((local) => ['blocked', 'circuit_broken'].includes(String(local.liveHook?.gateStatus?.status ?? ''))).length;
-  const fleetRunning = new WorktreeFleet().list({ limit: 100 }).filter((run) => ['creating', 'running', 'verifying'].includes(run.status)).length;
+  const fleetRunning = (worktreeFleet?.list({ limit: 100 }) ?? []).filter((run) => ['creating', 'running', 'verifying'].includes(run.status)).length;
   const cacheWarm = visibleLocals
     .map((local) => {
       const lastAt = Number(local.last_node_at ?? local.last_activity_at ?? 0);
@@ -592,6 +595,10 @@ async function state() {
     .sort((a, b) => b.remaining - a.remaining)[0] ?? null;
   const ped = {
     shieldMode: pedPolicy.safetyShield,
+    doomLoopMode: pedPolicy.doomLoop,
+    continuityCapsule: pedPolicy.continuityCapsule,
+    finishGateCount: pedPolicy.finishGates.filter((gate) => gate.enabled).length,
+    refusalFallback: pedPolicy.refusalFallback,
     shieldBlocks,
     activeGateCount,
     doomLoopSessions,
@@ -1135,6 +1142,20 @@ export function serve() {
   reviewEngine = new ReviewEngine({
     onChange: (report) => publishSse('change', { kind: 'review', report }),
   });
+  worktreeFleet = new WorktreeFleet({
+    turnExecutor: async ({ cwd, prompt, modelId }) => {
+      if (!turnRunner) throw new Error('turn runner unavailable');
+      const turn = await turnRunner.startCreate({ cwd, prompt, modelId, interactive: false, wait: true });
+      return {
+        turnId: turn.turnId,
+        sessionId: turn.sessionId,
+        status: turn.status === 'completed' ? 'completed' : turn.status === 'cancelled' ? 'cancelled' : 'failed',
+        lastSnippet: turn.lastSnippet,
+        error: turn.error,
+      };
+    },
+    onChange: (run) => publishSse('change', { kind: 'fleet', run }),
+  });
   const remoteStore = new RemoteBridgeStore();
   let remoteServer: ReturnType<typeof createServer> | null = null;
   let remoteRunning = false;
@@ -1269,6 +1290,42 @@ export function serve() {
       if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/live-hooks') return jsonFor(req, res, { hooks: [...readLiveHookStatuses().values()] });
+      if (url.pathname === '/api/ped/status' && req.method === 'GET') {
+        return jsonFor(req, res, { policy: loadPedPolicy(), capsules: listCapsules(), shieldAudit: readShieldAudit(50) });
+      }
+      if (url.pathname === '/api/reviews' && req.method === 'GET') {
+        return jsonFor(req, res, { reviews: reviewEngine?.list(30) ?? listReviewReports() });
+      }
+      if (url.pathname === '/api/review' && req.method === 'GET') {
+        const id = String(url.searchParams.get('id') ?? '');
+        const review = reviewEngine?.get(id) ?? readReviewReport(id);
+        if (!review) return jsonFor(req, res, { error: 'review not found' }, 404);
+        return jsonFor(req, res, { review });
+      }
+      if (url.pathname === '/api/fleet' && req.method === 'GET') {
+        return jsonFor(req, res, { runs: worktreeFleet?.list({ includeRemoved: url.searchParams.get('all') === '1', groupId: url.searchParams.get('groupId') ?? undefined }) ?? [] });
+      }
+      if (url.pathname === '/api/fleet/patch' && req.method === 'GET') {
+        const id = String(url.searchParams.get('id') ?? '');
+        if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
+        return jsonFor(req, res, { id, patch: worktreeFleet.patch(id) });
+      }
+      if (url.pathname === '/api/hygiene' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        return jsonFor(req, res, auditDevinStorage({ logRetentionDays: Number(url.searchParams.get('days') ?? undefined) }));
+      }
+      if (url.pathname === '/api/memory' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const source = url.searchParams.get('source');
+        const name = url.searchParams.get('name');
+        if (source != null || name != null) {
+          if ((source !== 'memory' && source !== 'parent_summary') || !name) return jsonFor(req, res, { error: 'memory file not found' }, 404);
+          const file = readMemoryVaultFile(source, name);
+          if (!file) return jsonFor(req, res, { error: 'memory file not found' }, 404);
+          return jsonFor(req, res, file);
+        }
+        return jsonFor(req, res, { entries: listMemoryVault() });
+      }
       if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
       if (url.pathname === '/api/search') {
         const role = url.searchParams.get('role');
@@ -1663,6 +1720,146 @@ export function serve() {
         }
       }
 
+      if (url.pathname === '/api/ped/policy' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        const policy = savePedPolicy(patch);
+        publishSse('change', { kind: 'ped-policy' });
+        return jsonFor(req, res, { ok: true, policy });
+      }
+      if (url.pathname === '/api/ped/gate' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (patch.action === 'remove') {
+          const id = String(patch.id ?? '');
+          if (!removeFinishGate(id)) return jsonFor(req, res, { error: 'finish gate not found' }, 404);
+          publishSse('change', { kind: 'ped-policy' });
+          return jsonFor(req, res, { ok: true, removed: id, policy: loadPedPolicy() });
+        }
+        const scope = patch.scope === 'session' || patch.scope === 'cwd' ? patch.scope : null;
+        const target = String(patch.target ?? '').trim();
+        const command = String(patch.command ?? '').trim();
+        if (!scope || !target || !command) return jsonFor(req, res, { error: 'finish gate requires scope, target, and command' }, 400);
+        const gate = upsertFinishGate({
+          scope,
+          target,
+          command,
+          maxLoops: patch.maxLoops,
+          timeoutSec: patch.timeoutSec,
+          enabled: patch.enabled !== false,
+        });
+        publishSse('change', { kind: 'ped-policy' });
+        return jsonFor(req, res, { ok: true, gate, policy: loadPedPolicy() });
+      }
+      if (url.pathname === '/api/ped/mission' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        const sessionId = validApiSessionId(patch.sessionId);
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        const capsulePatch: { mission?: string | null; decisions?: string[]; doNotTouch?: string[]; projectDir?: string | null } = {};
+        if (Object.hasOwn(patch, 'mission')) capsulePatch.mission = patch.mission;
+        if (Array.isArray(patch.decisions)) capsulePatch.decisions = patch.decisions;
+        if (Array.isArray(patch.doNotTouch)) capsulePatch.doNotTouch = patch.doNotTouch;
+        if (Object.hasOwn(patch, 'projectDir')) capsulePatch.projectDir = patch.projectDir;
+        const capsule = updateCapsuleMission(sessionId, capsulePatch);
+        publishSse('change', { kind: 'ped-capsule', sessionId });
+        return jsonFor(req, res, { ok: true, capsule });
+      }
+      if (url.pathname === '/api/chain/add' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        const sessionId = validApiSessionId(patch.sessionId);
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
+        const text = String(patch.text ?? '').trim();
+        if (!text) return jsonFor(req, res, { error: 'missing text' }, 400);
+        if (text.length > 8000) return jsonFor(req, res, { error: 'text too long' }, 400);
+        const item = addChainStep(join(ledgerDir, 'queue.json'), sessionId, text, {
+          priority: patch.priority != null ? Number(patch.priority) : undefined,
+          reason: typeof patch.reason === 'string' ? patch.reason : 'manual-chain',
+        });
+        publishSse('change', { kind: 'queue' });
+        return jsonFor(req, res, { ok: true, item }, 201);
+      }
+      if (url.pathname === '/api/review/apply-fixes' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
+        const reviewId = String(patch.reviewId ?? '');
+        const report = reviewEngine?.get(reviewId) ?? readReviewReport(reviewId);
+        if (!report) return jsonFor(req, res, { error: 'review not found' }, 404);
+        const sessionId = validApiSessionId(String(patch.sessionId ?? report.sourceSessionId ?? ''));
+        if (!sessionId) return jsonFor(req, res, { error: 'target session not found' }, 400);
+        let cwd: string;
+        try {
+          cwd = validateWorkspacePath(report.cwd, discoverWorkspaces(), channel === 'local');
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        const modelId = typeof patch.modelId === 'string' && patch.modelId.trim() ? patch.modelId.trim() : null;
+        const turn = await turnRunner.startSteer({ sessionId, cwd, prompt: buildFixPromptFromReview(report), modelId, wait: patch.wait === true });
+        publishSse('change', { kind: 'review-fixes', reviewId, sessionId });
+        return jsonFor(req, res, { ok: true, turn }, patch.wait === true ? 200 : 202);
+      }
+      if (url.pathname === '/api/fleet/spawn' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
+        const repoPath = String(patch.repoPath ?? '').trim();
+        const prompt = String(patch.prompt ?? '').trim();
+        if (!repoPath || !prompt) return jsonFor(req, res, { error: 'repoPath and prompt are required' }, 400);
+        const run = await worktreeFleet.spawn({
+          repoPath,
+          name: typeof patch.name === 'string' ? patch.name : null,
+          baseRef: typeof patch.baseRef === 'string' ? patch.baseRef : null,
+          modelId: typeof patch.modelId === 'string' ? patch.modelId : null,
+          prompt,
+          verifyCommand: typeof patch.verifyCommand === 'string' ? patch.verifyCommand : null,
+          wait: patch.async === false,
+        });
+        return jsonFor(req, res, { ok: true, run }, patch.async === false ? 200 : 202);
+      }
+      if (url.pathname === '/api/fleet/arena' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
+        const repoPath = String(patch.repoPath ?? '').trim();
+        const prompt = String(patch.prompt ?? '').trim();
+        const models = Array.isArray(patch.models) ? patch.models.map((model: unknown) => String(model)) : [];
+        if (!repoPath || !prompt || !models.length) return jsonFor(req, res, { error: 'repoPath, models, and prompt are required' }, 400);
+        const result = await worktreeFleet.spawnArena({
+          repoPath,
+          name: typeof patch.name === 'string' ? patch.name : null,
+          baseRef: typeof patch.baseRef === 'string' ? patch.baseRef : null,
+          models,
+          prompt,
+          verifyCommand: typeof patch.verifyCommand === 'string' ? patch.verifyCommand : null,
+          wait: patch.async === false,
+        });
+        return jsonFor(req, res, { ok: true, ...result }, patch.async === false ? 200 : 202);
+      }
+      if (url.pathname === '/api/fleet/verify' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
+        const run = worktreeFleet.verify(String(patch.id ?? ''), typeof patch.command === 'string' ? patch.command : undefined);
+        publishSse('change', { kind: 'fleet', run });
+        return jsonFor(req, res, { ok: true, run });
+      }
+      if (url.pathname === '/api/fleet/remove' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (!worktreeFleet) return jsonFor(req, res, { error: 'fleet unavailable' }, 500);
+        const run = worktreeFleet.remove(String(patch.id ?? ''), { force: patch.force === true, deleteBranch: patch.deleteBranch === true });
+        publishSse('change', { kind: 'fleet', run });
+        return jsonFor(req, res, { ok: true, run });
+      }
+      if (url.pathname === '/api/hygiene/clean' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        return jsonFor(req, res, cleanSafeArtifacts({
+          cleanDeadLocks: patch.cleanDeadLocks !== false,
+          cleanOldLogs: patch.cleanOldLogs !== false,
+          logRetentionDays: patch.logRetentionDays,
+          dryRun: patch.dryRun !== false,
+        }));
+      }
       if (url.pathname === '/api/session/create' && req.method === 'POST') {
         const patch = await readJsonBody(req);
         if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
@@ -1972,10 +2169,23 @@ export function serve() {
   middlewareTicker.unref();
   const rescueScanMs = Math.max(200, Number(process.env.DEVINPP_RESCUE_SCAN_MS ?? 10_000));
   let probeInFlight = false;
+  const chainItemReady = (item: ReturnType<typeof nextDispatchableChainItem>) => {
+    if (!item) return false;
+    if (turnRunner?.list().some((turn) => turn.sessionId === item.sessionId && ['starting', 'running', 'awaiting_input'].includes(turn.status))) return false;
+    const hook = readLiveHookStatuses().get(item.sessionId);
+    if (hook && ['starting', 'working', 'waiting_question', 'waiting_permission'].includes(hook.state)) return false;
+    if (hook?.gateStatus && ['blocked', 'circuit_broken'].includes(String(hook.gateStatus.status))) return false;
+    return true;
+  };
+  const chooseAutoDispatchItem = (items: ReturnType<typeof readQueue>) => {
+    const chain = nextDispatchableChainItem(items);
+    if (chainItemReady(chain)) return chain;
+    return nextDispatchableQueueItem(items);
+  };
   const rescueScheduler = setInterval(() => {
     if (anyLiveDispatch()) return;
     const queuePath = join(ledgerDir, 'queue.json');
-    const item = nextDispatchableQueueItem(readQueue(queuePath));
+    const item = chooseAutoDispatchItem(readQueue(queuePath));
     if (item && !probeInFlight) {
       probeInFlight = true;
       void (async () => {
@@ -1994,7 +2204,7 @@ export function serve() {
             console.error(`auto-rescue probe failed; rescheduled ${item.id}: ${probe.error}`);
             return;
           }
-          const currentItem = nextDispatchableQueueItem(readQueue(queuePath));
+          const currentItem = chooseAutoDispatchItem(readQueue(queuePath));
           if (currentItem) startQueueDispatch(currentItem.sessionId, queuePath);
         } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
         finally { probeInFlight = false; }

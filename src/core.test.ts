@@ -3704,6 +3704,143 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
 });
 
 
+
+test('phase 12 API exposes PED chain review fleet hygiene and memory boundaries', { timeout: 25_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-phase12-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const shareDir = join(dir, 'devin-share');
+  const lockDir = join(shareDir, 'cli', 'session_locks');
+  const logDir = join(shareDir, 'cli', 'logs');
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(lockDir, { recursive: true });
+  mkdirSync(logDir, { recursive: true });
+  mkdirSync(join(shareDir, 'memory'), { recursive: true });
+  mkdirSync(join(shareDir, 'parent_summaries'), { recursive: true });
+  writeFileSync(join(lockDir, 'dead-session.lock'), '99999999');
+  const oldLog = join(logDir, 'old.log');
+  writeFileSync(oldLog, 'old log bytes');
+  const oldTime = new Date(Date.now() - 30 * 86_400_000);
+  utimesSync(oldLog, oldTime, oldTime);
+  writeFileSync(join(logDir, 'fresh.log'), 'fresh');
+  writeFileSync(join(shareDir, 'memory', 'note.md'), '# Memory\nremember this\n');
+  writeFileSync(join(shareDir, 'parent_summaries', 'parent.md'), '# Parent\nsummary\n');
+  const { dir: repoTemp, repo } = initFleetTestRepo('devinpp-phase12-repo-');
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_DEVIN_SHARE_DIR: shareDir,
+      DEVINPP_FLEET_DIR: join(dir, 'fleet-state'),
+      DEVINPP_WORKTREES_DIR: join(dir, 'worktrees'),
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19996',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: fakeDevinBin,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const base = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init);
+  const post = (path: string, body: any) => base(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    let ready = false;
+    for (let i = 0; i < 160 && !ready; i++) {
+      try { ready = (await base('/api/identity', { signal: AbortSignal.timeout(300) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(ready, true, output);
+
+    const pedStatus = await (await base('/api/ped/status')).json() as any;
+    assert.equal(pedStatus.policy.safetyShield, 'protect');
+    assert.equal(Array.isArray(pedStatus.capsules), true);
+    assert.equal(Array.isArray(pedStatus.shieldAudit), true);
+    const policySave = await post('/api/ped/policy', { safetyShield: 'warn', doomLoop: 'warn', refusalFallback: ['swe-2-high'] });
+    assert.equal(policySave.status, 200, await policySave.text());
+    const gateSave = await post('/api/ped/gate', { scope: 'cwd', target: repo, command: 'true', maxLoops: 2, timeoutSec: 10 });
+    assert.equal(gateSave.status, 200, await gateSave.clone().text());
+    const gateBody = await gateSave.json() as any;
+    assert.equal(gateBody.gate.scope, 'cwd');
+    const mission = await post('/api/ped/mission', { sessionId: 'sess_test', mission: 'finish safely', decisions: ['preserve API'], doNotTouch: ['generated files'] });
+    assert.equal(mission.status, 200, await mission.clone().text());
+    assert.equal((await mission.json() as any).capsule.mission, 'finish safely');
+    const chain = await post('/api/chain/add', { sessionId: 'sess_test', text: 'second step' });
+    assert.equal(chain.status, 201, await chain.clone().text());
+    const chainBody = await chain.json() as any;
+    assert.equal(chainBody.item.mode, 'chain');
+    assert.equal(chainBody.item.stepIndex, 1);
+
+    const reviewStart = await post('/api/review', { cwd: repo, kind: 'review', sourceSessionId: 'sess_test', wait: true });
+    assert.equal(reviewStart.status, 200, await reviewStart.clone().text());
+    const report = (await reviewStart.json() as any).report;
+    assert.equal(report.status, 'completed');
+    const reviews = await (await base('/api/reviews')).json() as any;
+    assert.equal(reviews.reviews.some((row: any) => row.id === report.id), true);
+    const reviewGet = await base('/api/review?id=' + encodeURIComponent(report.id));
+    assert.equal(reviewGet.status, 200);
+    assert.equal((await reviewGet.json() as any).review.id, report.id);
+    const applyFixes = await post('/api/review/apply-fixes', { reviewId: report.id });
+    assert.equal(applyFixes.status, 202, await applyFixes.text());
+
+    const spawnRun = await post('/api/fleet/spawn', { repoPath: repo, prompt: 'make a small change', async: false });
+    assert.equal(spawnRun.status, 200, await spawnRun.clone().text());
+    const fleetRun = (await spawnRun.json() as any).run;
+    assert.match(fleetRun.id, /^flt_/);
+    writeFileSync(join(fleetRun.worktreePath, 'dirty.txt'), 'dirty\n');
+    const fleetList = await (await base('/api/fleet')).json() as any;
+    assert.equal(fleetList.runs.some((row: any) => row.id === fleetRun.id), true);
+    const patch = await base('/api/fleet/patch?id=' + encodeURIComponent(fleetRun.id));
+    assert.equal(patch.status, 200);
+    assert.match((await patch.json() as any).patch, /dirty\.txt/);
+    const dirtyRemove = await post('/api/fleet/remove', { id: fleetRun.id });
+    assert.equal(dirtyRemove.status, 409, await dirtyRemove.text());
+    const forcedRemove = await post('/api/fleet/remove', { id: fleetRun.id, force: true, deleteBranch: true });
+    assert.equal(forcedRemove.status, 200, await forcedRemove.text());
+    assert.equal(existsSync(fleetRun.worktreePath), false);
+
+    const arena = await post('/api/fleet/arena', { repoPath: repo, prompt: 'compare implementations', models: ['swe-2', 'swe-2-high'], async: false });
+    assert.equal(arena.status, 200, await arena.clone().text());
+    const arenaBody = await arena.json() as any;
+    assert.equal(arenaBody.runs.length, 2);
+    assert.equal(new Set(arenaBody.runs.map((run: any) => run.baseSha)).size, 1);
+    for (const run of arenaBody.runs) await post('/api/fleet/remove', { id: run.id, force: true, deleteBranch: true });
+
+    const hygiene = await base('/api/hygiene?days=14');
+    assert.equal(hygiene.status, 200);
+    const hygieneBody = await hygiene.json() as any;
+    assert.equal(hygieneBody.oldLogFiles.count, 1);
+    assert.equal(hygieneBody.staleLocks.length, 1);
+    const dryClean = await post('/api/hygiene/clean', {});
+    assert.equal(dryClean.status, 200);
+    assert.equal((await dryClean.json() as any).dryRun, true);
+    assert.equal(existsSync(oldLog), true);
+    assert.equal(existsSync(join(lockDir, 'dead-session.lock')), true);
+
+    const memoryList = await base('/api/memory');
+    assert.equal(memoryList.status, 200);
+    const memoryEntries = (await memoryList.json() as any).entries;
+    assert.equal(memoryEntries.some((entry: any) => entry.source === 'memory' && entry.name === 'note.md'), true);
+    assert.equal(memoryEntries.some((entry: any) => entry.source === 'parent_summary' && entry.name === 'parent.md'), true);
+    const memoryRead = await base('/api/memory?source=memory&name=note.md');
+    assert.equal(memoryRead.status, 200);
+    assert.match((await memoryRead.json() as any).content, /remember this/);
+    assert.equal((await base('/api/memory?source=memory&name=..%2Fnote.md')).status, 404);
+    assert.equal((await base('/api/memory?source=memory&name=%2Fetc%2Fpasswd')).status, 404);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(repoTemp, { recursive: true, force: true });
+  }
+});
+
 test('QR encoder covers byte-mode versions renders opaque SVG and rejects invalid input', () => {
   const boundaries: Array<[number, number]> = [[1, 1], [17, 1], [18, 2], [32, 2], [33, 3], [53, 3], [54, 4], [78, 4], [79, 5], [106, 5], [107, 6], [134, 6], [135, 7], [154, 7], [155, 8], [192, 8], [193, 9], [230, 9], [231, 10], [271, 10]];
   for (const [length, version] of boundaries) {
@@ -3755,10 +3892,21 @@ test('remote private IP classification and fail-closed route scopes match securi
   assert.equal(requiredRemoteScope('POST', '/api/steer'), 'steer');
   assert.equal(requiredRemoteScope('DELETE', '/api/bookmarks'), 'steer');
   assert.equal(requiredRemoteScope('POST', '/api/session/create'), 'create');
+  assert.equal(requiredRemoteScope('POST', '/api/session/handoff'), 'create');
+  assert.equal(requiredRemoteScope('GET', '/api/ped/status'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/reviews'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/review'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/fleet'), 'read');
+  assert.equal(requiredRemoteScope('GET', '/api/fleet/patch'), 'read');
+  assert.equal(requiredRemoteScope('POST', '/api/chain/add'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/ped/mission'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/review'), 'steer');
+  assert.equal(requiredRemoteScope('POST', '/api/review/apply-fixes'), 'steer');
   assert.equal(requiredRemoteScope('POST', '/api/interactions/respond'), 'approve');
   assert.equal(requiredRemoteScope('POST', '/api/remote/pair/redeem'), 'public_pair');
   assert.equal(requiredRemoteScope('GET', '/manifest.webmanifest'), 'public_pair');
-  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
+  for (const denied of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/remote/status', '/api/cloud-actions', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean']) assert.equal(requiredRemoteScope('POST', denied), 'deny', denied);
+  for (const denied of ['/api/hygiene', '/api/memory']) assert.equal(requiredRemoteScope('GET', denied), 'deny', denied);
 });
 
 test('remote bridge store pairs once stores only token hashes revokes and rate limits', () => {
@@ -3883,9 +4031,14 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
 
     const fullPair = await pairDevice(['read', 'steer', 'create', 'approve'], 'Full Phone');
     const fullToken = fullPair.redeemed.token;
-    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config']) {
+    for (const path of ['/api/session/delete', '/api/policy', '/api/plugins', '/api/remote/config', '/api/ped/policy', '/api/ped/gate', '/api/fleet/spawn', '/api/fleet/arena', '/api/fleet/verify', '/api/fleet/remove', '/api/hygiene/clean']) {
       assert.equal((await postJson(remote, path, {}, fullToken)).status, 403, path);
     }
+    for (const path of ['/api/hygiene', '/api/memory']) {
+      assert.equal((await remote(path, { headers: { authorization: `Bearer ${fullToken}` } })).status, 403, path);
+    }
+    assert.equal((await remote('/api/reviews', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
+    assert.equal((await remote('/api/fleet', { headers: { authorization: `Bearer ${readToken}` } })).status, 200);
     const unapprovedCreate = await postJson(remote, '/api/session/create', { cwd: unapproved, prompt: 'test' }, fullToken);
     assert.equal(unapprovedCreate.status, 400, await unapprovedCreate.text());
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop } from './desktop.ts';
-import { addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, connectAuthed, interruptActiveTurn, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -24,6 +24,14 @@ import { readSessionTranscript, searchSessions } from './history.ts';
 import { readLocalAnalytics } from './analytics.ts';
 import { renderTranscriptMarkdown } from './export.ts';
 import { findModelCatalogEntry, readModelCatalog } from './model-catalog.ts';
+import { loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
+import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, updateCapsuleMission } from './ped-runtime.ts';
+import { ReviewEngine } from './review-engine.ts';
+import { WorktreeFleet } from './worktree-fleet.ts';
+import { auditDevinStorage, cleanSafeArtifacts, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
+import { readLocalSessions } from './local-sessions.ts';
+import { TurnRunner } from './turn-runner.ts';
+import { InteractionBroker } from './interaction.ts';
 
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EPIPE') process.exit(0);
@@ -74,6 +82,27 @@ function flag(name: string) {
   return args.find((a) => a.startsWith(prefix))?.slice(prefix.length);
 }
 
+function flagValue(name: string) {
+  const inline = flag(name);
+  if (inline != null) return inline;
+  const index = args.indexOf(`--${name}`);
+  return index >= 0 && index + 1 < args.length ? args[index + 1] : undefined;
+}
+
+function positionalsAfter(index: number, valuedFlags: string[] = []) {
+  const out: string[] = [];
+  for (let i = index; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg.startsWith('--')) {
+      const name = arg.slice(2).split('=', 1)[0];
+      if (!arg.includes('=') && valuedFlags.includes(name)) i += 1;
+      continue;
+    }
+    out.push(arg);
+  }
+  return out;
+}
+
 function printUsage() {
   console.log(`devinpp ${VERSION} — local rescue plane for Devin ACP sessions
 
@@ -99,6 +128,17 @@ usage:
   devinpp queue list [--queue=.devinpp/queue.json]
   devinpp queue cancel (--id=QUEUE_ID|--session=SESSION_ID|--all) [--queue=.devinpp/queue.json]
   devinpp queue dispatch <sessionId> [--cwd=DIR] [--yes] [--force]
+  devinpp ped
+  devinpp shield [off|warn|protect|audit]
+  devinpp gate [list|set|rm] [--session <id>|--cwd <path>] [--cmd <cmd>] [--max-loops <n>] [--timeout <sec>]
+  devinpp mission <sessionId> [--set <mission>] [--decision <text>] [--no-touch <text>]
+  devinpp chain <sessionId> <prompt...>
+  devinpp handoff <sessionId> [--run] [--model <id>] [--note <text>]
+  devinpp review [cwd] [--base <ref>] [--model <id>] [--focus <text>] [--staged]
+  devinpp codemap [cwd] [--model <id>] [--focus <text>]
+  devinpp fleet [list|spawn|arena|patch|verify|rm]
+  devinpp hygiene [--days <n>] [--clean] [--yes]
+  devinpp memory [list|show <memory|parent_summary> <name>]
   devinpp smoke [--cwd=DIR] [--yes]
   devinpp policy [--mode=off|warn|enforce]
   devinpp remote status
@@ -223,6 +263,36 @@ async function daemonJson(path: string, method = 'GET', body?: any) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((data as any)?.error ?? `daemon returned ${response.status}`);
   return data as any;
+}
+
+function bytesText(bytes: number) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function localSessionsDbPath() {
+  return join(homedir(), '.local/share/devin/cli/sessions.db');
+}
+
+function cliTurnRunner() {
+  return new TurnRunner({ ledgerDir: process.env.DEVINPP_LEDGER_DIR ?? '.devinpp', broker: new InteractionBroker() });
+}
+
+function cliFleet() {
+  return new WorktreeFleet({
+    turnExecutor: async ({ cwd: worktreeCwd, prompt, modelId }) => {
+      const turn = await cliTurnRunner().startCreate({ cwd: worktreeCwd, prompt, modelId, interactive: false, wait: true });
+      return {
+        turnId: turn.turnId,
+        sessionId: turn.sessionId,
+        status: turn.status === 'completed' ? 'completed' : turn.status === 'cancelled' ? 'cancelled' : 'failed',
+        lastSnippet: turn.lastSnippet,
+        error: turn.error,
+      };
+    },
+  });
 }
 
 async function main() {
@@ -594,8 +664,9 @@ async function main() {
     if (sub === 'dispatch') {
       const sessionId = args[2];
       if (!sessionId) throw new Error('usage: queue dispatch <sessionId> [--yes]');
-      const pending = readQueue(queuePath).filter((q) => q.sessionId === sessionId && q.state === 'pending');
-      const item = nextDispatchableQueueItem(pending);
+      const sessionItems = readQueue(queuePath).filter((q) => q.sessionId === sessionId);
+      const pending = sessionItems.filter((q) => q.state === 'pending');
+      const item = nextDispatchableChainItem(sessionItems, sessionId) ?? nextDispatchableQueueItem(pending);
       if (!item) {
         const future = pending.filter((q) => q.dueAt).sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!))[0];
         if (future) console.log(`queue item ${future.id} is not due until ${future.dueAt}; refusing to spend a rescue prompt before the cooldown reset`);
@@ -761,6 +832,244 @@ async function main() {
       client.dispose();
     }
     return;
+  }
+
+  if (cmd === 'ped') {
+    const policy = loadPedPolicy();
+    const capsules = listCapsules();
+    const audit = readShieldAudit(10);
+    console.log(`continuity capsule: ${policy.continuityCapsule ? 'on' : 'off'}`);
+    console.log(`safety shield: ${policy.safetyShield}`);
+    console.log(`doom loop: ${policy.doomLoop} (repeat>=${policy.doomLoopRepeatThreshold}, churn>=${policy.doomLoopEditChurnThreshold})`);
+    console.log(`refusal fallback: ${policy.refusalFallback.length ? policy.refusalFallback.join(', ') : '(none)'}`);
+    console.log(`finish gates: ${policy.finishGates.filter((gate) => gate.enabled).length}/${policy.finishGates.length} enabled`);
+    console.log(`capsules: ${capsules.length}`);
+    console.log(`recent shield audit entries: ${audit.length}`);
+    for (const entry of audit.slice(-5)) console.log(`${entry.at}	${entry.action}	${entry.ruleId ?? '-'}	${entry.reason ?? ''}`);
+    return;
+  }
+
+  if (cmd === 'shield') {
+    const mode = args[1];
+    if (!mode) {
+      console.log(loadPedPolicy().safetyShield);
+      return;
+    }
+    if (mode === 'audit') {
+      for (const entry of readShieldAudit(50)) console.log(`${entry.at}	${entry.action}	${entry.sessionId ?? '-'}	${entry.toolName ?? '-'}	${entry.reason ?? ''}`);
+      return;
+    }
+    if (!['off', 'warn', 'protect'].includes(mode)) throw new Error('usage: shield [off|warn|protect|audit]');
+    const policy = savePedPolicy({ safetyShield: mode as 'off' | 'warn' | 'protect' });
+    console.log(`safety shield: ${policy.safetyShield}`);
+    return;
+  }
+
+  if (cmd === 'gate') {
+    const sub = args[1] ?? 'list';
+    if (sub === 'list') {
+      const gates = loadPedPolicy().finishGates;
+      if (!gates.length) console.log('no finish gates configured');
+      for (const gate of gates) console.log(`${gate.enabled ? 'on' : 'off'}	${gate.id}	loops=${gate.maxLoops}	timeout=${gate.timeoutSec}s	${gate.command}`);
+      return;
+    }
+    if (sub === 'rm') {
+      const id = args[2] ?? flagValue('id');
+      if (!id) throw new Error('usage: gate rm <id>');
+      if (!removeFinishGate(id)) throw new Error(`finish gate not found: ${id}`);
+      console.log(`removed finish gate ${id}`);
+      return;
+    }
+    if (sub === 'set') {
+      const session = flagValue('session');
+      const targetCwd = flagValue('cwd');
+      if ((session ? 1 : 0) + (targetCwd ? 1 : 0) !== 1) throw new Error('gate set requires exactly one of --session <id> or --cwd <path>');
+      const command = flagValue('cmd') ?? flagValue('command');
+      if (!command) throw new Error('gate set requires --cmd <command>');
+      const gate = upsertFinishGate({
+        scope: session ? 'session' : 'cwd',
+        target: session ?? targetCwd!,
+        command,
+        maxLoops: Number(flagValue('max-loops') ?? 3),
+        timeoutSec: Number(flagValue('timeout') ?? flagValue('timeout-sec') ?? 30),
+        enabled: !args.includes('--disabled'),
+      });
+      console.log(`${gate.id}	${gate.command}`);
+      return;
+    }
+    throw new Error('usage: gate list|set|rm');
+  }
+
+  if (cmd === 'mission') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: mission <sessionId> [--set <mission>] [--decision <text>] [--no-touch <text>]');
+    const mission = flagValue('set') ?? flagValue('mission');
+    const decision = flagValue('decision');
+    const noTouch = flagValue('no-touch') ?? flagValue('do-not-touch');
+    if (mission == null && decision == null && noTouch == null) {
+      const capsule = readCapsule(sessionId);
+      if (!capsule) {
+        console.log('no continuity capsule for session');
+        return;
+      }
+      console.log(`mission: ${capsule.mission ?? '(none)'}`);
+      console.log(`decisions: ${capsule.decisions.length}`);
+      for (const item of capsule.decisions) console.log(`  - ${item}`);
+      console.log(`do not touch: ${capsule.doNotTouch.length}`);
+      for (const item of capsule.doNotTouch) console.log(`  - ${item}`);
+      return;
+    }
+    const existing = readCapsule(sessionId);
+    const capsule = updateCapsuleMission(sessionId, {
+      ...(mission != null ? { mission } : {}),
+      ...(decision ? { decisions: [...(existing?.decisions ?? []), decision] } : {}),
+      ...(noTouch ? { doNotTouch: [...(existing?.doNotTouch ?? []), noTouch] } : {}),
+    });
+    console.log(`mission updated for ${sessionId}: ${capsule.mission ?? '(none)'}`);
+    return;
+  }
+
+  if (cmd === 'chain') {
+    const sessionId = args[1];
+    const text = args.slice(2).filter((arg) => !arg.startsWith('--queue=')).join(' ').trim();
+    if (!sessionId || !text) throw new Error('usage: chain <sessionId> <prompt...>');
+    const queuePath = flag('queue') ?? '.devinpp/queue.json';
+    const item = addChainStep(queuePath, sessionId, text, { priority: sessionPriority(sessionId), reason: 'cli-chain' });
+    console.log(`chain step ${item.stepIndex} queued as ${item.id} for ${sessionId}`);
+    return;
+  }
+
+  if (cmd === 'handoff') {
+    const sessionId = args[1];
+    if (!sessionId) throw new Error('usage: handoff <sessionId> [--run] [--model <id>] [--note <text>]');
+    const dbPath = localSessionsDbPath();
+    const local = existsSync(dbPath) ? readLocalSessions(dbPath, 500).find((row) => row.id === sessionId) : null;
+    const targetCwd = flagValue('cwd') ?? local?.working_directory;
+    if (!targetCwd) throw new Error('session workspace not found; pass --cwd <path>');
+    const transcript = existsSync(dbPath) ? readSessionTranscript(dbPath, sessionId, { limit: 12 }) : null;
+    const prompt = buildFreshHandoffPrompt({
+      sessionId,
+      cwd: targetCwd,
+      capsule: readCapsule(sessionId),
+      recentMessages: (transcript?.messages ?? []).map((message) => ({ role: message.role, text: message.text })),
+      extraNote: flagValue('note') ?? null,
+    });
+    if (!args.includes('--run')) {
+      process.stdout.write(prompt + '\n');
+      return;
+    }
+    const turn = await cliTurnRunner().startCreate({ cwd: targetCwd, prompt, modelId: flagValue('model') ?? null, interactive: false, wait: true });
+    console.log(`handoff session ${turn.sessionId ?? '(none)'} · status=${turn.status} · outputTokens=${turn.outputTokens ?? 0}`);
+    if (turn.error) console.log(`error: ${turn.error}`);
+    return;
+  }
+
+  if (cmd === 'review' || cmd === 'codemap') {
+    const kind = cmd === 'codemap' ? 'codemap' : 'review';
+    const targetCwd = args[1] && !args[1].startsWith('--') ? args[1] : cwd;
+    const engine = new ReviewEngine();
+    const report = await engine.start({
+      cwd: targetCwd,
+      kind,
+      baseRef: flagValue('base') ?? null,
+      focus: flagValue('focus') ?? null,
+      modelId: flagValue('model') ?? null,
+      stagedOnly: args.includes('--staged'),
+      wait: true,
+    });
+    console.log(`${report.id}	${report.kind}	${report.status}	critical=${report.severity.critical} high=${report.severity.high} medium=${report.severity.medium} low=${report.severity.low}`);
+    if (report.error) console.log(`error: ${report.error}`);
+    if (report.markdown.trim()) process.stdout.write(`\n${report.markdown.trim()}\n`);
+    if (report.status !== 'completed') process.exitCode = 1;
+    return;
+  }
+
+  if (cmd === 'fleet') {
+    const sub = args[1] ?? 'list';
+    const fleet = cliFleet();
+    if (sub === 'list') {
+      const runs = fleet.list({ includeRemoved: args.includes('--all'), groupId: flagValue('group') });
+      if (!runs.length) console.log('no fleet runs');
+      for (const run of runs) console.log(`${run.status}	${run.id}	${run.modelId ?? '-'}	${run.name}	+${run.diff.insertions}/-${run.diff.deletions} ${run.diff.filesChanged} files${run.groupId ? `	${run.groupId}` : ''}`);
+      return;
+    }
+    if (sub === 'patch') {
+      const id = args[2];
+      if (!id) throw new Error('usage: fleet patch <id>');
+      process.stdout.write(fleet.patch(id) + '\n');
+      return;
+    }
+    if (sub === 'verify') {
+      const id = args[2];
+      if (!id) throw new Error('usage: fleet verify <id> [command...]');
+      const command = args.slice(3).join(' ').trim() || undefined;
+      const run = fleet.verify(id, command);
+      console.log(`${run.id}	verify=${run.verify?.ok ? 'pass' : 'fail'}	exit=${run.verify?.exitCode ?? '?'}`);
+      if (run.verify?.outputTail) process.stdout.write(run.verify.outputTail + '\n');
+      return;
+    }
+    if (sub === 'rm' || sub === 'remove') {
+      const id = args[2];
+      if (!id) throw new Error('usage: fleet rm <id> [--force] [--delete-branch]');
+      const run = fleet.remove(id, { force: args.includes('--force'), deleteBranch: args.includes('--delete-branch') });
+      console.log(`removed ${run.id} (${run.branch})`);
+      return;
+    }
+    if (sub === 'spawn') {
+      const repoPath = args[2];
+      const prompt = positionalsAfter(3, ['model', 'name', 'base', 'verify']).join(' ').trim();
+      if (!repoPath || !prompt) throw new Error('usage: fleet spawn <repoPath> <prompt...> [--model <id>] [--verify <cmd>] [--wait]');
+      const run = await fleet.spawn({ repoPath, prompt, modelId: flagValue('model') ?? null, name: flagValue('name') ?? null, baseRef: flagValue('base') ?? null, verifyCommand: flagValue('verify') ?? null, wait: args.includes('--wait') });
+      console.log(`${run.status}	${run.id}	${run.branch}	${run.worktreePath}`);
+      return;
+    }
+    if (sub === 'arena') {
+      const repoPath = args[2];
+      const prompt = positionalsAfter(3, ['models', 'name', 'base', 'verify']).join(' ').trim();
+      const models = String(flagValue('models') ?? '').split(',').map((model) => model.trim()).filter(Boolean);
+      if (!repoPath || !prompt || !models.length) throw new Error('usage: fleet arena <repoPath> <prompt...> --models=a,b[,c,d] [--verify <cmd>] [--wait]');
+      const result = await fleet.spawnArena({ repoPath, prompt, models, name: flagValue('name') ?? null, baseRef: flagValue('base') ?? null, verifyCommand: flagValue('verify') ?? null, wait: args.includes('--wait') });
+      console.log(`arena ${result.groupId}`);
+      for (const run of result.runs) console.log(`${run.status}	${run.id}	${run.modelId}	${run.branch}`);
+      return;
+    }
+    throw new Error('usage: fleet list|spawn|arena|patch|verify|rm');
+  }
+
+  if (cmd === 'hygiene') {
+    const days = Number(flagValue('days') ?? 14);
+    const report = auditDevinStorage({ logRetentionDays: days });
+    console.log(`total: ${bytesText(report.totalBytes)} · reclaimable: ${bytesText(report.reclaimableBytes)}`);
+    console.log(`sessions.db: ${bytesText(report.sqlite.dbBytes)} · wal: ${bytesText(report.sqlite.walBytes)} · freelist: ${bytesText(report.sqlite.freelistBytes)}`);
+    console.log(`locks: ${report.staleLocks.length} (${report.staleLocks.filter((lock) => lock.pid != null && !lock.alive).length} dead)`);
+    console.log(`old logs: ${report.oldLogFiles.count} files · ${bytesText(report.oldLogFiles.bytes)} · older than ${report.oldLogFiles.olderThanDays} days`);
+    for (const bucket of report.buckets) console.log(`${bytesText(bucket.bytes)}	${bucket.name}	${bucket.files} files${bucket.reclaimableBytes ? `	reclaimable ${bytesText(bucket.reclaimableBytes)}` : ''}`);
+    if (args.includes('--clean')) {
+      const result = cleanSafeArtifacts({ logRetentionDays: days, dryRun: !args.includes('--yes') });
+      console.log(`${result.dryRun ? 'dry run' : 'cleanup'}: locks=${result.removedLocks.length} logs=${result.removedLogs.length} reclaimable=${bytesText(result.reclaimedBytes)} skipped-active-locks=${result.skippedActiveLocks.length}`);
+      if (result.dryRun) console.log('rerun with --clean --yes to remove only dead-PID locks and aged regular log files');
+    }
+    return;
+  }
+
+  if (cmd === 'memory') {
+    const sub = args[1] ?? 'list';
+    if (sub === 'list') {
+      const entries = listMemoryVault();
+      if (!entries.length) console.log('no memory vault files');
+      for (const entry of entries) console.log(`${entry.source}	${entry.name}	${bytesText(entry.bytes)}	${entry.updatedAt}	${entry.preview}`);
+      return;
+    }
+    if (sub === 'show') {
+      const source = args[2];
+      const name = args[3];
+      if ((source !== 'memory' && source !== 'parent_summary') || !name) throw new Error('usage: memory show <memory|parent_summary> <name>');
+      const file = readMemoryVaultFile(source, name);
+      if (!file) throw new Error('memory file not found or invalid');
+      process.stdout.write(file.content + '\n');
+      return;
+    }
+    throw new Error('usage: memory list|show');
   }
 
   if (cmd === 'plugins') {
