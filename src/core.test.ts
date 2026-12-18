@@ -12,7 +12,7 @@ import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } fro
 import { readLocalSessions } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,7 @@ import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinish
 import { appendShieldAudit, buildFreshHandoffPrompt, detectDoomLoop, evaluateFinishGate, evaluateSafetyShield, listCapsules, processHookEvent, readCapsule, readShieldAudit, updateCapsuleMission, writeCapsule, type SessionCapsule, type ToolTraceEntry } from './ped-runtime.ts';
 import { buildFixPromptFromReview, buildReviewPrompt, listReviewReports, readReviewReport, ReviewEngine, summarizeReviewSeverity } from './review-engine.ts';
 import { fleetDir, fleetWorktreesRoot, inspectWorktreeDiff, readWorktreePatch, resolveGitRepoRoot, runWorktreeVerify, WorktreeFleet, type FleetRun } from './worktree-fleet.ts';
+import { auditDevinStorage, cleanSafeArtifacts, devinShareRoot, listMemoryVault, readMemoryVaultFile } from './hygiene.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
 
@@ -795,10 +796,19 @@ test('hud payload executes cleanly with interactive waiting and working sessions
     queue: [],
     dispatching: [],
     pendingInteractions: [{ id: 'inter_0123456789abcdef01234567', sessionId: 'sq', kind: 'question', title: 'Pick', createdAt: '', expiresAt: '' }],
+    ped: {
+      shieldMode: 'protect',
+      shieldBlocks: 2,
+      activeGateCount: 1,
+      doomLoopSessions: 1,
+      fleetRunning: 2,
+      cacheWarmthSec: 145,
+      cacheWarmthSessionId: 'sw',
+    },
     locals: [
       { id: 'sq', title: 'question', assessment: { status: 'waiting_question', label: '等你回答' }, liveHook: null },
       { id: 'sp', title: 'permission', assessment: { status: 'waiting_permission', label: '等你授权' }, liveHook: null },
-      { id: 'sw', title: 'working', assessment: { status: 'working', label: '运行中 · exec' }, liveHook: { toolName: 'exec', state: 'working' } },
+      { id: 'sw', title: 'working', assessment: { status: 'working', label: '运行中 · exec' }, liveHook: { toolName: 'exec', state: 'working', doomLoop: { active: true, kind: 'repeat', detail: 'same command' } }, tokens: 130000, contextWindow: 262000 },
     ],
   };
   const localStorageMock = { getItem: () => null, setItem() {} };
@@ -3631,6 +3641,8 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
       try { ready = (await fetch(`http://127.0.0.1:${port}/api/identity`, { signal: AbortSignal.timeout(500) })).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 50)); }
     }
     assert.equal(ready, true, output);
+    assert.equal((await post('/api/review', {})).status, 400);
+    assert.equal((await post('/api/session/handoff', {})).status, 400);
     const options = await (await fetch(`http://127.0.0.1:${port}/api/create-options`)).json() as any;
     assert.equal(options.workspaces.some((choice: any) => choice.path === realpathSync(workspace)), true);
     assert.equal(options.models.some((model: any) => model.uid === 'swe-2-high' && model.free === true), true);
@@ -3677,6 +3689,12 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
     const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json() as any;
     assert.equal(Array.isArray(state.pendingInteractions), true);
     assert.equal(Array.isArray(state.activeTurns), true);
+    assert.equal(typeof state.ped?.shieldMode, 'string');
+    assert.equal(typeof state.ped?.shieldBlocks, 'number');
+    assert.equal(typeof state.ped?.activeGateCount, 'number');
+    assert.equal(typeof state.ped?.doomLoopSessions, 'number');
+    assert.equal(typeof state.ped?.fleetRunning, 'number');
+    assert.equal(typeof state.ped?.cacheWarmthSec, 'number');
     for (let i = 0; i < 100 && !existsSync(files.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(readFileSync(files.close, 'utf8'), 'fake-interactive-session');
   } finally {
@@ -4629,5 +4647,235 @@ test('worktree arena spawns concurrent model contenders from identical base sha 
     if (priorWorktrees == null) delete process.env.DEVINPP_WORKTREES_DIR;
     else process.env.DEVINPP_WORKTREES_DIR = priorWorktrees;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createHygieneFixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-hygiene-'));
+  const share = join(dir, 'share');
+  const cli = join(share, 'cli');
+  const logs = join(cli, 'logs');
+  const locks = join(cli, 'session_locks');
+  const summaries = join(cli, 'summaries');
+  const versions = join(cli, '_versions');
+  const memory = join(share, 'memory');
+  const parent = join(share, 'parent_summaries');
+  for (const path of [logs, locks, summaries, versions, memory, parent]) mkdirSync(path, { recursive: true });
+  const dbPath = join(cli, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    PRAGMA journal_mode=WAL;
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT, title TEXT, created_at INTEGER, last_activity_at INTEGER);
+    CREATE TABLE message_nodes (row_id INTEGER PRIMARY KEY, session_id TEXT, node_id INTEGER, chat_message TEXT, created_at INTEGER);
+  `);
+  const insertSession = db.prepare('INSERT INTO sessions (id, working_directory, title, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?)');
+  const insertMessage = db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message, created_at) VALUES (?, ?, ?, ?)');
+  insertSession.run('big-session', '/tmp/big', 'Big Session', 1000, 2000);
+  insertSession.run('small-session', '/tmp/small', 'Small Session', 1100, 1900);
+  insertMessage.run('big-session', 1, 'x'.repeat(400), 1000);
+  insertMessage.run('big-session', 2, 'y'.repeat(200), 1001);
+  insertMessage.run('small-session', 1, 'z'.repeat(100), 1000);
+  return { dir, share, cli, logs, locks, summaries, versions, memory, parent, dbPath, db };
+}
+
+function footprintForTest(path: string): number {
+  const stat = statSync(path, { throwIfNoEntry: false } as any);
+  if (!stat) return 0;
+  return stat.size;
+}
+
+test('storage audit inspects sqlite wal locks logs versions and memory vaults with exact accounting', () => {
+  const fixture = createHygieneFixture();
+  const nowMs = Date.now();
+  try {
+    writeFileSync(join(fixture.locks, 'big-session.lock'), '123\n');
+    writeFileSync(join(fixture.locks, 'dead-session.lock'), '999\n');
+    writeFileSync(join(fixture.logs, 'fresh.log'), 'fresh-log');
+    writeFileSync(join(fixture.logs, 'old.log'), 'old-log-content');
+    utimesSync(join(fixture.logs, 'fresh.log'), new Date(nowMs - 1000), new Date(nowMs - 1000));
+    utimesSync(join(fixture.logs, 'old.log'), new Date(nowMs - 30 * 86_400_000), new Date(nowMs - 30 * 86_400_000));
+    writeFileSync(join(fixture.summaries, 'sum.json'), 'summary');
+    mkdirSync(join(fixture.versions, 'v1'), { recursive: true });
+    writeFileSync(join(fixture.versions, 'v1', 'payload.bin'), 'version-payload');
+    writeFileSync(join(fixture.memory, 'note.md'), '# Memory\nremember this');
+    writeFileSync(join(fixture.parent, 'parent.md'), '# Parent\nsummary');
+
+    const report = auditDevinStorage({ shareDir: fixture.share, nowMs, logRetentionDays: 14, isPidAlive: (pid) => pid === 123 });
+    assert.equal(report.rootDir, fixture.share);
+    assert.equal(report.sqlite.dbBytes, statSync(fixture.dbPath).size);
+    assert.equal(report.sqlite.walBytes, footprintForTest(`${fixture.dbPath}-wal`));
+    assert.equal(report.sqlite.shmBytes, footprintForTest(`${fixture.dbPath}-shm`));
+    assert.equal(typeof report.sqlite.pageSize, 'number');
+    assert.equal(typeof report.sqlite.pageCount, 'number');
+    assert.equal(typeof report.sqlite.freelistCount, 'number');
+    assert.equal(report.sqlite.freelistBytes, (report.sqlite.pageSize ?? 0) * (report.sqlite.freelistCount ?? 0));
+    assert.equal(report.totalBytes > 0, true);
+
+    assert.equal(report.staleLocks.length, 2);
+    assert.equal(report.staleLocks[0].sessionId, 'big-session');
+    assert.equal(report.staleLocks[0].alive, true);
+    assert.equal(report.staleLocks[1].sessionId, 'dead-session');
+    assert.equal(report.staleLocks[1].alive, false);
+    assert.deepEqual(report.oldLogFiles, { count: 1, bytes: 'old-log-content'.length, olderThanDays: 14 });
+    assert.equal(report.reclaimableBytes, '999\n'.length + 'old-log-content'.length);
+
+    const buckets = new Map(report.buckets.map((bucket) => [bucket.name, bucket]));
+    assert.equal(buckets.get('logs')?.bytes, 'fresh-log'.length + 'old-log-content'.length);
+    assert.equal(buckets.get('logs')?.reclaimableBytes, 'old-log-content'.length);
+    assert.equal(buckets.get('session_locks')?.reclaimableBytes, '999\n'.length);
+    assert.equal(buckets.get('_versions')?.reclaimableBytes, 0);
+    assert.equal(buckets.get('memory')?.bytes, '# Memory\nremember this'.length);
+    assert.deepEqual(report.versions, [{ name: 'v1', bytes: 'version-payload'.length }]);
+
+    assert.equal(report.topSessions[0].id, 'big-session');
+    assert.equal(report.topSessions[0].bytes, 600);
+    assert.equal(report.topSessions[0].messageCount, 2);
+    assert.equal(report.topSessions[0].title, 'Big Session');
+    assert.equal(report.topSessions[0].workingDirectory, '/tmp/big');
+    assert.equal(report.topSessions[0].lastActivityAt, 2000);
+    assert.equal(report.topSessions[0].locked, true);
+    assert.equal(report.topSessions[1].id, 'small-session');
+    assert.equal(report.topSessions[1].bytes, 100);
+    assert.equal(report.topSessions[1].locked, false);
+  } finally {
+    fixture.db.close();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('safe cleanup defaults to dry run and removes only dead locks and aged regular logs', () => {
+  const fixture = createHygieneFixture();
+  const nowMs = Date.now();
+  try {
+    const liveLock = join(fixture.locks, 'big-session.lock');
+    const deadLock = join(fixture.locks, 'dead-session.lock');
+    const freshLog = join(fixture.logs, 'fresh.log');
+    const oldLog = join(fixture.logs, 'old.log');
+    writeFileSync(liveLock, '123\n');
+    writeFileSync(deadLock, '999\n');
+    writeFileSync(freshLog, 'fresh-log');
+    writeFileSync(oldLog, 'old-log-content');
+    utimesSync(freshLog, new Date(nowMs - 1000), new Date(nowMs - 1000));
+    utimesSync(oldLog, new Date(nowMs - 30 * 86_400_000), new Date(nowMs - 30 * 86_400_000));
+    writeFileSync(join(fixture.memory, 'keep.md'), 'keep me');
+
+    const dry = cleanSafeArtifacts({ shareDir: fixture.share, nowMs, isPidAlive: (pid) => pid === 123 });
+    assert.equal(dry.dryRun, true);
+    assert.equal(existsSync(deadLock), true);
+    assert.equal(existsSync(oldLog), true);
+    assert.equal(dry.removedLocks.includes(deadLock), true);
+    assert.equal(dry.removedLogs.includes(oldLog), true);
+    assert.equal(dry.reclaimedBytes, '999\n'.length + 'old-log-content'.length);
+
+    const actual = cleanSafeArtifacts({ shareDir: fixture.share, nowMs, dryRun: false, isPidAlive: (pid) => pid === 123 });
+    assert.equal(actual.dryRun, false);
+    assert.deepEqual(actual.removedLocks, [deadLock]);
+    assert.deepEqual(actual.removedLogs, [oldLog]);
+    assert.deepEqual(actual.skippedActiveLocks, ['big-session.lock']);
+    assert.equal(actual.reclaimedBytes, '999\n'.length + 'old-log-content'.length);
+    assert.equal(existsSync(deadLock), false);
+    assert.equal(existsSync(oldLog), false);
+    assert.equal(existsSync(liveLock), true);
+    assert.equal(existsSync(freshLog), true);
+    assert.equal(existsSync(fixture.dbPath), true);
+    assert.equal(existsSync(join(fixture.memory, 'keep.md')), true);
+  } finally {
+    fixture.db.close();
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test('safe cleanup preserves malformed locks and accurately reports zero-byte removals', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-hygiene-zero-'));
+  const share = join(dir, 'share');
+  const locks = join(share, 'cli', 'session_locks');
+  const logs = join(share, 'cli', 'logs');
+  mkdirSync(locks, { recursive: true });
+  mkdirSync(logs, { recursive: true });
+  const nowMs = Date.now();
+  try {
+    const malformedLock = join(locks, 'malformed.lock');
+    const zeroLock = join(locks, 'zero.lock');
+    const zeroLog = join(logs, 'zero.log');
+    writeFileSync(malformedLock, 'not-a-pid');
+    writeFileSync(zeroLock, '998');
+    writeFileSync(zeroLog, '');
+    utimesSync(zeroLog, new Date(nowMs - 30 * 86_400_000), new Date(nowMs - 30 * 86_400_000));
+    const audit = auditDevinStorage({ shareDir: share, nowMs, isPidAlive: () => false });
+    assert.equal(audit.staleLocks.find((lock) => lock.sessionId === 'malformed')?.pid, null);
+    assert.equal(audit.reclaimableBytes, 3);
+    const result = cleanSafeArtifacts({ shareDir: share, nowMs, dryRun: false, isPidAlive: () => false });
+    assert.deepEqual(result.removedLocks, [zeroLock]);
+    assert.deepEqual(result.removedLogs, [zeroLog]);
+    assert.equal(result.reclaimedBytes, 3);
+    assert.equal(existsSync(malformedLock), true);
+    assert.equal(existsSync(zeroLock), false);
+    assert.equal(existsSync(zeroLog), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('memory vault lists previews reads bounded markdown and rejects traversal', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-memory-vault-'));
+  const share = join(dir, 'share');
+  const memory = join(share, 'memory');
+  const parent = join(share, 'parent_summaries');
+  mkdirSync(memory, { recursive: true });
+  mkdirSync(parent, { recursive: true });
+  try {
+    writeFileSync(join(memory, 'alpha.md'), '# Alpha\nfirst memory line\nsecond line');
+    writeFileSync(join(parent, 'beta.md'), '# Beta\nparent summary line');
+    writeFileSync(join(memory, 'ignored.txt'), 'not markdown');
+    utimesSync(join(memory, 'alpha.md'), new Date(2000), new Date(2000));
+    utimesSync(join(parent, 'beta.md'), new Date(3000), new Date(3000));
+    const entries = listMemoryVault({ shareDir: share });
+    assert.equal(entries.length, 2);
+    assert.equal(entries[0].name, 'beta.md');
+    assert.equal(entries[0].source, 'parent_summary');
+    assert.equal(entries[1].name, 'alpha.md');
+    assert.equal(entries[1].source, 'memory');
+    assert.equal(entries[1].preview, '# Alpha first memory line second line');
+    assert.equal(entries[1].bytes, '# Alpha\nfirst memory line\nsecond line'.length);
+
+    const read = readMemoryVaultFile('memory', 'alpha.md', { shareDir: share });
+    assert.equal(read?.entry.id, 'memory:alpha.md');
+    assert.equal(read?.content, '# Alpha\nfirst memory line\nsecond line');
+    assert.equal(readMemoryVaultFile('memory', 'alpha.md', { shareDir: share, maxChars: 8 })?.content, '# Alpha\n');
+    assert.equal(readMemoryVaultFile('parent_summary', 'beta.md', { shareDir: share })?.content, '# Beta\nparent summary line');
+    for (const bad of ['../x.md', '/etc/passwd', 'a/b.md', 'x.txt', '..md', '']) {
+      assert.equal(readMemoryVaultFile('memory', bad, { shareDir: share }), null, bad);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('desktop HUD exposes PED badges and quick command palette without breaking payload parsing', () => {
+  assert.doesNotThrow(() => new Function('state', HUD_PAYLOAD));
+  assert.match(HUD_PAYLOAD, /#devinpp-cmd-palette/);
+  assert.match(HUD_PAYLOAD, /devinpp-cmd-btn/);
+  assert.match(HUD_PAYLOAD, /__devinppCmdPaletteInstalled/);
+  assert.match(HUD_PAYLOAD, /metaKey \|\| event\.ctrlKey/);
+  assert.match(HUD_PAYLOAD, /state && state\.ped/);
+  assert.match(HUD_PAYLOAD, /doomLoopSessions/);
+  assert.match(HUD_PAYLOAD, /cacheWarmthSec/);
+  assert.match(HUD_PAYLOAD, /fleetRunning/);
+  assert.match(HUD_PAYLOAD, /activeGateCount/);
+  assert.match(HUD_PAYLOAD, /\/api\/review/);
+  assert.match(HUD_PAYLOAD, /\/api\/session\/handoff/);
+  assert.match(HUD_PAYLOAD, /\?tab=boost/);
+  assert.match(HUD_PAYLOAD, /textContent = title/);
+  assert.match(HUD_PAYLOAD, /Escape/);
+});
+
+test('devin share root honors test isolation override', () => {
+  const prior = process.env.DEVINPP_DEVIN_SHARE_DIR;
+  process.env.DEVINPP_DEVIN_SHARE_DIR = '/tmp/devinpp-share-test';
+  try {
+    assert.equal(devinShareRoot(), '/tmp/devinpp-share-test');
+  } finally {
+    if (prior == null) delete process.env.DEVINPP_DEVIN_SHARE_DIR;
+    else process.env.DEVINPP_DEVIN_SHARE_DIR = prior;
   }
 });

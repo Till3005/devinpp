@@ -27,7 +27,7 @@ import { buildProofs } from './proofs.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
 import { readLocalSessions } from './local-sessions.ts';
-import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
+import { CACHE_KEEPALIVE_PROMPT, CACHE_KEEPALIVE_TTL_SEC, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
@@ -40,6 +40,10 @@ import { InteractionBroker } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
 import { releaseSessionOwnership } from './actions.ts';
 import { discoverPrivateInterfaces, isAllowedBindAddress, loadRemoteConfig, RemoteBridgeStore, requiredRemoteScope, resolveBindAddress, saveRemoteConfig, type RemoteBridgeConfig } from './remote-bridge.ts';
+import { loadPedPolicy } from './ped-policy.ts';
+import { buildFreshHandoffPrompt, readCapsule } from './ped-runtime.ts';
+import { ReviewEngine } from './review-engine.ts';
+import { WorktreeFleet } from './worktree-fleet.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -64,6 +68,7 @@ let officialCloudStatus: { lastAt?: string; lastError?: string; orgId?: string }
 let activeInjector: CdpInjector | null = null;
 let interactionBroker: InteractionBroker | null = null;
 let turnRunner: TurnRunner | null = null;
+let reviewEngine: ReviewEngine | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(process.env.HOME ?? '', '.config', 'devinpp', 'ui-registry.json');
 function readUiRegistry() {
@@ -572,7 +577,29 @@ async function state() {
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
   const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
-  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)) };
+  const pedPolicy = loadPedPolicy();
+  const doomLoopSessions = visibleLocals.filter((local) => local.liveHook?.doomLoop?.active === true).length;
+  const shieldBlocks = visibleLocals.reduce((total, local) => total + Math.max(0, Number(local.liveHook?.shieldBlocks ?? 0) || 0), 0);
+  const activeGateCount = visibleLocals.filter((local) => ['blocked', 'circuit_broken'].includes(String(local.liveHook?.gateStatus?.status ?? ''))).length;
+  const fleetRunning = new WorktreeFleet().list({ limit: 100 }).filter((run) => ['creating', 'running', 'verifying'].includes(run.status)).length;
+  const cacheWarm = visibleLocals
+    .map((local) => {
+      const lastAt = Number(local.last_node_at ?? local.last_activity_at ?? 0);
+      const remaining = lastAt ? Math.min(CACHE_KEEPALIVE_TTL_SEC, Math.max(0, CACHE_KEEPALIVE_TTL_SEC - (nowSec - lastAt))) : 0;
+      return { id: local.id, remaining };
+    })
+    .filter((entry) => entry.remaining > 0)
+    .sort((a, b) => b.remaining - a.remaining)[0] ?? null;
+  const ped = {
+    shieldMode: pedPolicy.safetyShield,
+    shieldBlocks,
+    activeGateCount,
+    doomLoopSessions,
+    fleetRunning,
+    cacheWarmthSec: cacheWarm?.remaining ?? 0,
+    cacheWarmthSessionId: cacheWarm?.id ?? null,
+  };
+  return { sessions, locals: visibleLocals, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)), ped };
 }
 
 
@@ -1104,6 +1131,9 @@ export function serve() {
     ledgerDir,
     broker: interactionBroker,
     onChange: (turn) => publishSse('change', { kind: 'turn', turn }),
+  });
+  reviewEngine = new ReviewEngine({
+    onChange: (report) => publishSse('change', { kind: 'review', report }),
   });
   const remoteStore = new RemoteBridgeStore();
   let remoteServer: ReturnType<typeof createServer> | null = null;
@@ -1650,6 +1680,59 @@ export function serve() {
         const turn = await turnRunner.startCreate({ cwd, prompt, modelId, wait: patch.async === false });
         publishSse('change', { kind: 'session-create', sessionId: turn.sessionId });
         return jsonFor(req, res, { ok: true, turn }, patch.async === false ? 200 : 202);
+      }
+      if (url.pathname === '/api/review' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (!reviewEngine) return jsonFor(req, res, { error: 'review engine unavailable' }, 500);
+        const kind = patch.kind == null || patch.kind === 'review' ? 'review' : patch.kind === 'codemap' ? 'codemap' : null;
+        if (!kind) return jsonFor(req, res, { error: 'kind must be review or codemap' }, 400);
+        let cwd: string;
+        try {
+          cwd = validateWorkspacePath(String(patch.cwd ?? ''), discoverWorkspaces(), channel === 'local');
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        const report = await reviewEngine.start({
+          cwd,
+          kind,
+          baseRef: typeof patch.baseRef === 'string' ? patch.baseRef : null,
+          focus: typeof patch.focus === 'string' ? patch.focus : null,
+          sourceSessionId: typeof patch.sourceSessionId === 'string' ? patch.sourceSessionId : null,
+          modelId: typeof patch.modelId === 'string' && patch.modelId.trim() ? patch.modelId.trim() : null,
+          stagedOnly: patch.stagedOnly === true,
+          wait: patch.wait === true,
+        });
+        publishSse('change', { kind: 'review', report });
+        return jsonFor(req, res, { ok: true, report }, patch.wait === true ? 200 : 202);
+      }
+      if (url.pathname === '/api/session/handoff' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
+        const sessionId = validApiSessionId(String(patch.sessionId ?? ''));
+        if (!sessionId) return jsonFor(req, res, { error: 'invalid session' }, 400);
+        const local = localSessions().find((row) => row.id === sessionId) ?? null;
+        const rawCwd = typeof patch.cwd === 'string' && patch.cwd.trim() ? patch.cwd : local?.working_directory;
+        if (typeof rawCwd !== 'string' || !rawCwd.trim()) return jsonFor(req, res, { error: 'session workspace not found' }, 404);
+        let cwd: string;
+        try {
+          cwd = validateWorkspacePath(rawCwd, discoverWorkspaces(), channel === 'local');
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        const transcript = readSessionTranscript(localSessionsDbPath(), sessionId, { limit: 12 });
+        const recentMessages = (transcript?.messages ?? []).map((message) => ({ role: message.role, text: message.text })).filter((message) => message.text.trim());
+        const prompt = buildFreshHandoffPrompt({
+          sessionId,
+          cwd,
+          capsule: readCapsule(sessionId),
+          recentMessages,
+          verifyCommand: typeof patch.verifyCommand === 'string' ? patch.verifyCommand : null,
+          extraNote: typeof patch.extraNote === 'string' ? patch.extraNote : null,
+        });
+        const modelId = typeof patch.modelId === 'string' && patch.modelId.trim() ? patch.modelId.trim() : null;
+        const turn = await turnRunner.startCreate({ cwd, prompt, modelId, wait: patch.wait === true });
+        publishSse('change', { kind: 'session-handoff', sessionId: turn.sessionId, sourceSessionId: sessionId });
+        return jsonFor(req, res, { ok: true, turn, handoff: { sourceSessionId: sessionId, promptChars: prompt.length } }, patch.wait === true ? 200 : 202);
       }
       if (url.pathname === '/api/interactions/respond' && req.method === 'POST') {
         const patch = await readJsonBody(req);

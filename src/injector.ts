@@ -68,9 +68,17 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (off) off.remove();
     const offStrip = document.getElementById('devinpp-status-strip');
     if (offStrip) offStrip.remove();
+    const offPalette = document.querySelector('#devinpp-cmd-palette');
+    if (offPalette) offPalette.remove();
+    if (window.__devinppCmdPaletteHandler) {
+      if (typeof window.removeEventListener === 'function') window.removeEventListener('keydown', window.__devinppCmdPaletteHandler, true);
+      window.__devinppCmdPaletteHandler = null;
+      window.__devinppCmdPaletteInstalled = false;
+    }
     return 'devinpp-hud-disabled';
   }
   window.__devinppPasteFixState = state;
+  window.__devinppCmdPaletteState = state;
   if (!window.__devinppPasteFixInstalled) {
     window.__devinppPasteFixInstalled = true;
     document.addEventListener('paste', (event) => {
@@ -633,12 +641,246 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const probeTitle = (probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')) + (probe.policy && probe.policy.model ? '\\nprobe 配置回读: ' + probe.policy.model + '/' + (probe.policy.speed || 'unknown') : '') + (probe.probesInSession ? '\\nprobe session 已探测 ' + probe.probesInSession + ' 次' : '');
       strip.appendChild(stripChip(probeText, probeColor, probeTitle));
     }
+    const ped = (state && state.ped) || {};
+    const openConsolePage = (suffix) => {
+      window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/' + (suffix || ''), '_blank');
+    };
+    if (Number(ped.doomLoopSessions) > 0) {
+      const doom = stripChip('⚠ 循环 ' + Number(ped.doomLoopSessions), '#f53b3a', 'PED doom-loop detection is active in ' + Number(ped.doomLoopSessions) + ' session(s). Click to open Mission Control.');
+      doom.style.cursor = 'pointer';
+      doom.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
+      strip.appendChild(doom);
+    }
+    if (Number(ped.shieldBlocks) > 0) {
+      const shield = stripChip('盾 ' + Number(ped.shieldBlocks), '#d9a13c', 'Safety Shield mode: ' + String(ped.shieldMode || 'protect') + '\\nBlocked actions recorded: ' + Number(ped.shieldBlocks));
+      shield.style.cursor = 'pointer';
+      shield.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
+      strip.appendChild(shield);
+    }
+    if (Number(ped.activeGateCount) > 0) {
+      const gate = stripChip('门禁 ' + Number(ped.activeGateCount), '#d9a13c', 'Active Devin++ finish gates: ' + Number(ped.activeGateCount));
+      gate.style.cursor = 'pointer';
+      gate.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
+      strip.appendChild(gate);
+    }
+    if (Number(ped.cacheWarmthSec) > 0 && Number(ped.cacheWarmthSec) <= 300) {
+      const warmSec = Math.max(0, Math.round(Number(ped.cacheWarmthSec)));
+      const warmText = '缓存 ' + Math.floor(warmSec / 60) + 'm' + (warmSec % 60) + 's';
+      strip.appendChild(stripChip(warmText, '#00ec7e', 'Prompt cache is probably still warm' + (ped.cacheWarmthSessionId ? '\\nsession: ' + ped.cacheWarmthSessionId : '')));
+    }
+    if (Number(ped.fleetRunning) > 0) {
+      const fleet = stripChip('Fleet ' + Number(ped.fleetRunning), '#00ec7e', 'Devin++ isolated worktree fleet runs active. Click to open Boost/Fleet.');
+      fleet.style.cursor = 'pointer';
+      fleet.onclick = (event) => { event.stopPropagation(); openConsolePage('?tab=boost'); };
+      strip.appendChild(fleet);
+    }
+    const cmdButton = stripAction('⚡', 'Devin++ 快捷命令 (⌘⇧K)', () => toggleCommandPalette());
+    cmdButton.id = 'devinpp-cmd-btn';
+    strip.appendChild(cmdButton);
     for (const item of mwItems.slice(0, 4)) {
       const el = stripChip(item.text, null, item.title || 'middleware status item');
       strip.appendChild(el);
     }
     strip.onclick = () => { window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
   }
+  const CMD_PALETTE_SELECTOR = '#devinpp-cmd-palette';
+  function commandPort() {
+    return (window.__devinppCmdPaletteState && window.__devinppCmdPaletteState.port) || (state && state.port) || 3426;
+  }
+  function commandFeedback(text, color) {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    const statusEl = palette ? palette.querySelector('[data-role="status"]') : null;
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.style.color = color || 'rgba(255,255,255,0.52)';
+  }
+  function postPaletteCommand(path, payload, label) {
+    commandFeedback(label + ' 触发中…', '#d9a13c');
+    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
+      .then(async (response) => {
+        const text = await response.text();
+        if (!response.ok) throw new Error(text.slice(0, 180) || ('HTTP ' + response.status));
+        commandFeedback(label + ' 已触发', '#00ec7e');
+      })
+      .catch((error) => {
+        commandFeedback(label + ' 失败: ' + String(error && error.message || error).slice(0, 180), '#f53b3a');
+      });
+  }
+  function ensureCommandPalette() {
+    let palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (palette) return palette;
+    palette = document.createElement('div');
+    palette.id = 'devinpp-cmd-palette';
+    palette.setAttribute('role', 'dialog');
+    palette.setAttribute('aria-label', 'Devin++ quick commands');
+    palette.style.cssText = 'display:none;position:fixed;top:78px;left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 40px));max-height:min(620px,calc(100vh - 110px));z-index:100000;box-sizing:border-box;padding:12px;border:1px solid rgba(255,255,255,0.11);border-radius:14px;background:rgba(22,22,22,0.98);box-shadow:0 18px 70px rgba(0,0,0,0.52);color:rgba(255,255,255,0.88);font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;flex-direction:column;gap:9px;';
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.placeholder = '过滤命令或 session…  (⌘⇧K / Ctrl+Shift+K, Escape 关闭)';
+    input.setAttribute('data-role', 'filter');
+    input.style.cssText = 'width:100%;box-sizing:border-box;height:34px;padding:0 10px;border:1px solid rgba(255,255,255,0.1);border-radius:9px;outline:none;background:rgba(255,255,255,0.055);color:rgba(255,255,255,0.9);font:13px/34px Inter,-apple-system,system-ui,sans-serif;';
+    input.addEventListener('input', () => renderCommandPalette());
+    const list = document.createElement('div');
+    list.setAttribute('data-role', 'list');
+    list.style.cssText = 'overflow-y:auto;min-height:80px;display:flex;flex-direction:column;gap:4px;';
+    const status = document.createElement('div');
+    status.setAttribute('data-role', 'status');
+    status.style.cssText = 'min-height:16px;font-size:11px;color:rgba(255,255,255,0.52);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    palette.appendChild(input);
+    palette.appendChild(list);
+    palette.appendChild(status);
+    document.body.appendChild(palette);
+    return palette;
+  }
+  function commandPaletteOpen() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    return Boolean(palette && palette.style.display !== 'none');
+  }
+  function openCommandPalette() {
+    const palette = ensureCommandPalette();
+    palette.style.display = 'flex';
+    renderCommandPalette();
+    const input = palette.querySelector('[data-role="filter"]');
+    if (input) setTimeout(() => { input.focus(); input.select(); }, 0);
+  }
+  function closeCommandPalette() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (palette) palette.style.display = 'none';
+  }
+  function toggleCommandPalette() {
+    if (commandPaletteOpen()) closeCommandPalette();
+    else openCommandPalette();
+  }
+  function installCommandPaletteHotkey() {
+    if (window.__devinppCmdPaletteInstalled) return;
+    window.__devinppCmdPaletteInstalled = true;
+    window.__devinppCmdPaletteHandler = (event) => {
+      const key = String(event.key || '').toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleCommandPalette();
+      } else if (key === 'escape' && commandPaletteOpen()) {
+        event.preventDefault();
+        closeCommandPalette();
+      }
+    };
+    if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
+  }
+  function paletteRow(title, detail, onClick, accent) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,0.84);font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
+    row.onmouseenter = () => { row.style.background = 'rgba(255,255,255,0.065)'; };
+    row.onmouseleave = () => { row.style.background = 'transparent'; };
+    const dot = document.createElement('span');
+    dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (accent || 'rgba(255,255,255,0.34)') + ';';
+    const body = document.createElement('span');
+    body.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
+    const titleEl = document.createElement('span');
+    titleEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;';
+    titleEl.textContent = title;
+    const detailEl = document.createElement('span');
+    detailEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,0.43);font-size:11px;';
+    detailEl.textContent = detail || '';
+    body.appendChild(titleEl);
+    body.appendChild(detailEl);
+    row.appendChild(dot);
+    row.appendChild(body);
+    row.onclick = (event) => { event.stopPropagation(); onClick(); };
+    return row;
+  }
+  function paletteSection(text) {
+    const el = document.createElement('div');
+    el.style.cssText = 'padding:7px 8px 2px;font-size:10px;letter-spacing:0.08em;color:rgba(255,255,255,0.36);font-weight:650;';
+    el.textContent = text;
+    return el;
+  }
+  function renderCommandPalette() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (!palette) return;
+    const list = palette.querySelector('[data-role="list"]');
+    const input = palette.querySelector('[data-role="filter"]');
+    if (!list) return;
+    const current = window.__devinppCmdPaletteState || state || {};
+    const filter = String(input && input.value || '').trim().toLowerCase();
+    const port = current.port || 3426;
+    const locals = Array.isArray(current.locals) ? current.locals : [];
+    let selectedId = null;
+    try { selectedId = localStorage.getItem('devinpp.hud.local.selected'); } catch (e) {}
+    const interesting = locals.filter((l) => {
+      const status = l && l.assessment && l.assessment.status;
+      return status === 'working' || status === 'possibly_active' || status === 'waiting_question' || status === 'waiting_permission' || status === 'needs_rescue' || (l && l.liveHook && l.liveHook.doomLoop && l.liveHook.doomLoop.active);
+    });
+    const topLocal = locals.find((l) => l && l.id === selectedId) || interesting[0] || locals[0] || null;
+    const workspace = topLocal ? String(topLocal.working_directory || topLocal.cwd || '') : '';
+    const matches = (parts) => !filter || parts.join(' ').toLowerCase().indexOf(filter) >= 0;
+    const openPage = (suffix) => {
+      window.open('http://127.0.0.1:' + port + '/' + (suffix || ''), '_blank');
+      closeCommandPalette();
+    };
+    const actions = [
+      { title: 'Open Mission Control', detail: 'Devin++ console home', keywords: 'mission control console home', run: () => openPage('') },
+      { title: 'Open Boost / Fleet / Hygiene', detail: 'parallel fleet, boost controls, storage hygiene', keywords: 'boost fleet hygiene storage worktree arena', run: () => openPage('?tab=boost') },
+      { title: 'Open Global Search', detail: 'search local session history', keywords: 'search global transcript fts', run: () => openPage('?tab=search') },
+      {
+        title: 'Trigger Independent Diff Review',
+        detail: workspace ? 'workspace: ' + workspace : 'no local workspace available',
+        keywords: 'review independent diff code review workspace ' + workspace,
+        run: () => {
+          if (!workspace) { commandFeedback('没有可用本地 workspace，无法触发 review', '#f53b3a'); return; }
+          postPaletteCommand('/api/review', { cwd: workspace, kind: 'review', sourceSessionId: topLocal && topLocal.id || null }, 'Independent Diff Review');
+        },
+      },
+      {
+        title: 'Trigger Fresh Handoff Brief',
+        detail: topLocal ? 'session: ' + (topLocal.title || topLocal.id) : 'no local session available',
+        keywords: 'fresh handoff brief continue session ' + (topLocal ? topLocal.id : ''),
+        run: () => {
+          if (!topLocal || !topLocal.id) { commandFeedback('没有可用本地 session，无法触发 handoff', '#f53b3a'); return; }
+          postPaletteCommand('/api/session/handoff', { sessionId: topLocal.id }, 'Fresh Handoff Brief');
+        },
+      },
+    ].filter((action) => matches([action.title, action.detail, action.keywords]));
+    list.textContent = '';
+    if (actions.length) {
+      list.appendChild(paletteSection('QUICK ACTIONS'));
+      for (const action of actions) list.appendChild(paletteRow(action.title, action.detail, action.run, '#00ec7e'));
+    }
+    const sessionRows = interesting.filter((l) => matches([
+      l.id || '',
+      l.title || '',
+      l.assessment && l.assessment.label || '',
+      l.liveHook && l.liveHook.toolName || '',
+      l.liveHook && l.liveHook.toolSummary || '',
+    ])).slice(0, 8);
+    if (sessionRows.length) {
+      list.appendChild(paletteSection('ACTIVE / WAITING LOCAL SESSIONS'));
+      for (const l of sessionRows) {
+        const assessment = l.assessment || {};
+        const liveHook = l.liveHook || {};
+        const doom = liveHook.doomLoop && liveHook.doomLoop.active;
+        const ctxPct = l.contextWindow && l.tokens ? Math.min(999, Math.round((l.tokens / l.contextWindow) * 100)) : null;
+        const stateText = assessment.label || assessment.status || 'unknown';
+        const hookStateText = liveHook.state ? 'hook ' + liveHook.state : '';
+        const toolText = [liveHook.toolName, liveHook.toolSummary].filter(Boolean).join(' · ');
+        const detail = stateText + (hookStateText ? ' · ' + hookStateText : '') + (toolText ? ' · ' + toolText : '') + (ctxPct != null ? ' · ctx ' + ctxPct + '%' : '') + (doom ? ' · doom-loop' : '');
+        list.appendChild(paletteRow(l.title || l.id, detail, () => {
+          const anchor = document.querySelector('a[href*="' + l.id + '"]');
+          if (anchor) anchor.click();
+          else window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(l.id), '_blank');
+          closeCommandPalette();
+        }, doom ? '#f53b3a' : assessment.status === 'waiting_question' || assessment.status === 'waiting_permission' || assessment.status === 'needs_rescue' ? '#d9a13c' : '#00ec7e'));
+      }
+    }
+    if (!actions.length && !sessionRows.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'padding:18px;text-align:center;color:rgba(255,255,255,0.4);font-size:12px;';
+      empty.textContent = '没有匹配的命令或 session';
+      list.appendChild(empty);
+    }
+  }
+  installCommandPaletteHotkey();
   function fmtStatusNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); }
   renderStatusStrip();
 
