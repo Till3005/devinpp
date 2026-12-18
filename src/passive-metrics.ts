@@ -207,7 +207,7 @@ export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowS
     if (path === 'recent') return path;
     try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
   }).join('|') + `:${ids.join(',')}:${Math.floor(nowSec / 10)}`;
-  if (recentBurnCache && recentBurnCache.key === key && Date.now() - recentBurnCache.at < 10_000) return recentBurnCache.metrics;
+  if (recentBurnCache && recentBurnCache.key === key && Date.now() - recentBurnCache.at < 15_000) return recentBurnCache.metrics;
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
     const sessionColumns = passiveTableColumns(db, 'sessions');

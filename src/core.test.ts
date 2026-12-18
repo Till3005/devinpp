@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { readEvents, replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, findWorkbenchTarget } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, buildDeltaExpression, compactHudState, HUD_RUNTIME_VERSION, findWorkbenchTarget } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -11,9 +11,9 @@ import { aggregateUsageEvents, aggregateUsageEventsByModel, mergeDailyUsage } fr
 import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
 import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
-import { expandPromptTemplate, upsertPromptPreset, listPromptPresets, deletePromptPreset } from './prompt-presets.ts';
+import { expandPromptTemplate, expandPromptPreset, upsertPromptPreset, listPromptPresets, deletePromptPreset, resetPromptPreset } from './prompt-presets.ts';
 import { createTask, listTasks, updateTask, deleteTask, formatTaskPrompt } from './task-board.ts';
-import { readDevinConfig, updateDevinConfig, discoverDevinBinaries, readCliBridgeSnapshot } from './cli-bridge.ts';
+import { readDevinConfig, updateDevinConfig, discoverDevinBinaries, readCliBridgeSnapshot, resetCliBridgeCacheForTest, peekCliBridgeSnapshot, warmCliBridgeSnapshot } from './cli-bridge.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -267,7 +267,8 @@ test('desktop hud exposes local model usage without weakening read boundaries', 
   assert.match(HUD_PAYLOAD, /localReadInit\(\)/);
   assert.match(HUD_PAYLOAD, /usageRows = .*filter\(\(row\) => row && Number\(row\.input/);
   assert.ok(HUD_PAYLOAD.includes('调用\\ninput'));
-  assert.ok(HUD_PAYLOAD.indexOf("stripAction('停止本轮'") < HUD_PAYLOAD.indexOf('if (topUsage) {'));
+  assert.ok(HUD_PAYLOAD.includes('devinpp-dock'), 'native dock replaces the legacy strip');
+  assert.ok(!HUD_PAYLOAD.includes('devinpp-status-strip'), 'legacy 18-pill status strip is gone');
 });
 
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
@@ -786,6 +787,45 @@ test('web console exposes phase 6 mobile interaction and analytics surfaces with
 });
 
 test('hud payload executes cleanly with interactive waiting and working sessions', () => {
+  function miniMatchOne(node: any, simple: string): boolean {
+    simple = simple.trim();
+    if (!simple) return false;
+    if (simple.startsWith('#')) return (node._attrs?.id ?? node.id) === simple.slice(1);
+    const attrEq = /^\[([a-zA-Z-]+)(?:([*^]?)="?([^"\]]+)"?)?\]$/.exec(simple);
+    if (attrEq) {
+      const val = node.getAttribute ? node.getAttribute(attrEq[1]) : null;
+      if (attrEq[2] === undefined && attrEq[3] === undefined) return val !== null;
+      if (attrEq[2] === '*') return typeof val === 'string' && val.includes(attrEq[3]);
+      return val === attrEq[3];
+    }
+    if (simple.startsWith('.')) return String(node.className || '').split(/\s+/).includes(simple.slice(1));
+    return String(node.tagName || '').toLowerCase() === simple.toLowerCase();
+  }
+  function miniQuery(root: any, selector: string, all: boolean): any[] {
+    const out: any[] = [];
+    for (const alt of selector.split(',')) {
+      const parts = alt.trim().split(/\s+/).filter(Boolean);
+      const walk = (node: any, depth: number) => {
+        for (const child of (node.children || [])) {
+          if (miniMatchOne(child, parts[0])) {
+            if (parts.length === 1) {
+              out.push(child);
+              if (!all) return true;
+            } else {
+              const sub = miniQuery(child, parts.slice(1).join(' '), all);
+              out.push(...sub);
+              if (!all && out.length) return true;
+            }
+          }
+          if (walk(child, depth + 1)) return true;
+        }
+        return false;
+      };
+      walk(root, 0);
+      if (!all && out.length) break;
+    }
+    return out;
+  }
   function fakeElement(tag = 'div'): any {
     const el: any = {
       tagName: tag.toUpperCase(),
@@ -801,8 +841,14 @@ test('hud payload executes cleanly with interactive waiting and working sessions
       appendChild(child: any) { child.parentElement = el; el.children.push(child); el.childNodes.push(child); return child; },
       insertBefore(child: any) { child.parentElement = el; el.children.unshift(child); el.childNodes.unshift(child); return child; },
       remove() { if (el.parentElement) el.parentElement.children = el.parentElement.children.filter((x: any) => x !== el); el.parentElement = null; },
-      setAttribute() {}, getAttribute: () => null, addEventListener() {}, removeEventListener() {},
-      querySelector: () => null, querySelectorAll: () => [], closest: () => null, matches: () => false,
+      _attrs: {} as Record<string, string>,
+      setAttribute(name: string, value: string) { el._attrs[name] = String(value); },
+      getAttribute(name: string) { return el._attrs[name] ?? null; },
+      hasAttribute(name: string) { return name in el._attrs; },
+      addEventListener() {}, removeEventListener() {},
+      querySelector(sel: string) { return miniQuery(el, sel, false)[0] ?? null; },
+      querySelectorAll(sel: string) { return miniQuery(el, sel, true); },
+      closest: () => null, matches: () => false,
       compareDocumentPosition: () => 0, click() {}, focus() {},
       getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }),
       getClientRects: () => [],
@@ -816,13 +862,23 @@ test('hud payload executes cleanly with interactive waiting and working sessions
     documentElement: fakeElement('html'),
     createElement: (tag: string) => fakeElement(tag),
     createElementNS: (_ns: string, tag: string) => fakeElement(tag),
-    getElementById: () => null,
-    querySelector: () => null,
-    querySelectorAll: () => [],
+    getElementById: (id: string) => {
+      const walk = (node: any): any => {
+        if ((node._attrs?.id ?? node.id) === id) return node;
+        for (const child of (node.children || [])) {
+          const found = walk(child);
+          if (found) return found;
+        }
+        return null;
+      };
+      return walk(body);
+    },
+    querySelector: (sel: string) => miniQuery(body, sel, false)[0] ?? null,
+    querySelectorAll: (sel: string) => miniQuery(body, sel, true),
     addEventListener() {},
     execCommand: () => true,
   };
-  const windowMock = { innerWidth: 1280, open() {} };
+  const windowMock: any = { innerWidth: 1280, open() {}, addEventListener() {}, removeEventListener() {} };
   const state = {
     port: 3426,
     features: {},
@@ -839,6 +895,7 @@ test('hud payload executes cleanly with interactive waiting and working sessions
       cacheWarmthSec: 145,
       cacheWarmthSessionId: 'sw',
     },
+    runtimeHealth: { devinApp: { status: 'ram_warning', ramWarning: true, rssMb: 2800 } },
     diagnosticsSummary: {
       totalRssBytes: 3 * 1024 * 1024 * 1024,
       acpRssBytes: 512 * 1024 * 1024,
@@ -857,6 +914,12 @@ test('hud payload executes cleanly with interactive waiting and working sessions
   const nodeConstants = { DOCUMENT_POSITION_PRECEDING: 2 };
   const result = new Function('document', 'window', 'localStorage', 'Node', `return (${buildExpression(state)})`)(documentMock, windowMock, localStorageMock, nodeConstants);
   assert.equal(result, 'devinpp-hud-ok');
+  assert.ok(windowMock.__devinppRuntime, 'versioned runtime installed');
+  assert.equal(windowMock.__devinppRuntime.version, HUD_RUNTIME_VERSION);
+  const dock = documentMock.getElementById('devinpp-dock');
+  assert.ok(dock, 'native dock mounts');
+  // open the status popover through the runtime api, then verify its content
+  windowMock.__devinppRuntime.openPopover('status');
   const deepText = (node: any): string => [node.textContent || '', ...(node.children || []).map((child: any) => deepText(child))].join(' ');
   const hudText = deepText(body);
   assert.ok(hudText.includes('devinpp@feat/desktop-companion-v2'), 'repo/branch pill renders in the runtime HUD');
@@ -869,6 +932,248 @@ test('hud payload executes cleanly with interactive waiting and working sessions
     '/api/chain/add',
     '?tab=boost&sub=diagnostics',
   ]) assert.ok(HUD_PAYLOAD.includes(expected), `missing HUD payload feature ${expected}`);
+});
+
+test('dock geometry never overlaps macos titlebar', () => {
+  // the top 0-40px of devin desktop is traffic lights + tabs; the dock must sit below 42px
+  const topMatch = /#devinpp-dock\{position:fixed;top:(\d+)px/.exec(HUD_PAYLOAD);
+  assert.ok(topMatch, 'dock uses fixed positioning with explicit top');
+  assert.ok(Number(topMatch![1]) >= 42, `dock top ${topMatch![1]}px must be >= 42px`);
+  assert.equal(HUD_PAYLOAD.includes('innerHTML'), false, 'zero innerHTML anywhere in payload');
+});
+
+test('click-outside dismissal closes the popover but inside clicks keep it open', () => {
+  const listeners: Array<{ type: string; fn: any }> = [];
+  const mkEl = (tag = 'div'): any => {
+    const el: any = {
+      tagName: tag.toUpperCase(), children: [], style: {}, dataset: {}, className: '', textContent: '',
+      _attrs: {} as Record<string, string>,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(c: any) { el.children.push(c); return c; },
+      insertBefore(c: any) { el.children.unshift(c); return c; },
+      remove() {}, setAttribute(n: string, v: string) { el._attrs[n] = String(v); },
+      getAttribute(n: string) { return el._attrs[n] ?? null; },
+      addEventListener() {}, focus() {}, click() {},
+      querySelector: (sel: string) => {
+        const walk = (node: any): any => {
+          for (const child of node.children || []) {
+            const role = child._attrs?.['data-role'];
+            if (sel === '[data-role="list"]' && role === 'list') return child;
+            if (sel === '[data-role="status"]' && role === 'status') return child;
+            if (sel === '[data-role="dot"]' && role === 'dot') return child;
+            if (sel === '[data-role="quota"]' && role === 'quota') return child;
+            if (sel === '[data-role="badge"]' && role === 'badge') return child;
+            if (sel === '[data-role="cache"]' && role === 'cache') return child;
+            const found = walk(child);
+            if (found) return found;
+          }
+          return null;
+        };
+        return walk(el);
+      },
+      querySelectorAll: () => [],
+      contains: (n: any) => {
+        const walk = (node: any): boolean => (node.children || []).some((c: any) => c === n || walk(c));
+        return walk(el);
+      },
+    };
+    Object.defineProperty(el, 'id', {
+      get: () => el._attrs.id ?? el._id ?? '',
+      set: (v: string) => { el._id = v; el._attrs.id = v; },
+    });
+    return el;
+  };
+  const body = mkEl('body');
+  const documentMock: any = {
+    body,
+    documentElement: mkEl('html'),
+    createElement: (t: string) => mkEl(t),
+    createElementNS: (_ns: string, t: string) => mkEl(t),
+    getElementById(id: string) {
+      const walk = (node: any): any => {
+        if ((node._attrs?.id ?? '') === id) return node;
+        for (const child of node.children || []) {
+          const f = walk(child);
+          if (f) return f;
+        }
+        return null;
+      };
+      return walk(body);
+    },
+    querySelector(sel: string) {
+      if (sel === '#devinpp-cmd-palette') return this.getElementById('devinpp-cmd-palette');
+      if (sel === '#devinpp-dock') return this.getElementById('devinpp-dock');
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const windowMock: any = {
+    innerWidth: 1280, open() {},
+    addEventListener(type: string, fn: any) { listeners.push({ type, fn }); },
+    removeEventListener() {},
+  };
+  const state = { port: 3426, features: {}, locals: [], sessions: [], queue: [], dispatching: [] };
+  const result = new Function('document', 'window', 'localStorage', 'Node', `return (${buildExpression(state)})`)(documentMock, windowMock, { getItem: () => null, setItem() {} }, {});
+  assert.equal(result, 'devinpp-hud-ok');
+  windowMock.__devinppRuntime.openPopover('status');
+  const palette = documentMock.getElementById('devinpp-cmd-palette');
+  assert.ok(palette, 'palette exists');
+  assert.equal(palette.style.display, 'flex', 'popover open');
+  const pointerdowns = listeners.filter((l) => l.type === 'pointerdown');
+  assert.ok(pointerdowns.length >= 1, 'pointerdown capture listener installed');
+  // inside click: composedPath contains the palette -> stays open
+  const insideEv = { target: palette, composedPath: () => [palette, body] };
+  pointerdowns[0].fn(insideEv);
+  assert.equal(palette.style.display, 'flex', 'inside click keeps popover open');
+  // outside click: path has neither palette nor dock -> closes
+  const outside = mkEl('div');
+  const outsideEv = { target: outside, composedPath: () => [outside, body] };
+  pointerdowns[0].fn(outsideEv);
+  assert.equal(palette.style.display, 'none', 'outside click closes popover');
+  // reopen then mousedown outside also closes
+  windowMock.__devinppRuntime.openPopover('status');
+  assert.equal(palette.style.display, 'flex');
+  const mousedowns = listeners.filter((l) => l.type === 'mousedown');
+  assert.ok(mousedowns.length >= 1, 'mousedown capture listener installed');
+  mousedowns[0].fn({ target: outside, composedPath: () => [outside, body] });
+  assert.equal(palette.style.display, 'none', 'mousedown outside closes popover');
+});
+
+test('runtime delta protocol installs once and applies state deltas', () => {
+  const windowMock: any = { __devinppRuntime: null };
+  const delta = buildDeltaExpression({ port: 3426 });
+  // before install: expression evaluates to the need-install sentinel
+  const preInstall = new Function('window', `return (${delta})`)(windowMock);
+  assert.equal(preInstall, 'devinpp-need-install');
+  // after install: delta calls applyState and returns its result
+  let applied: any = null;
+  windowMock.__devinppRuntime = {
+    version: HUD_RUNTIME_VERSION,
+    applyState(s: any) { applied = s; return 'devinpp-hud-ok'; },
+  };
+  const postInstall = new Function('window', `return (${delta})`)(windowMock);
+  assert.equal(postInstall, 'devinpp-hud-ok');
+  assert.deepEqual(applied, { port: 3426 });
+  // version mismatch triggers reinstall sentinel
+  windowMock.__devinppRuntime.version = 'stale-version';
+  assert.equal(new Function('window', `return (${delta})`)(windowMock), 'devinpp-need-install');
+  // compact projection strips heavy fields
+  const compact = compactHudState({
+    port: 3426,
+    locals: [{ id: 'x', title: 't', transcript: 'x'.repeat(50000), hugeField: 'y'.repeat(10000), assessment: { status: 'working', label: 'l', extra: 'z'.repeat(5000) } }],
+    sessions: [], queue: [], dispatching: [],
+  }) as any;
+  assert.ok(JSON.stringify(compact).length < 3000, 'compact projection stays small');
+  assert.equal(compact.locals[0].transcript, undefined);
+  assert.equal(compact.locals[0].hugeField, undefined);
+  assert.equal(compact.locals[0].assessment.status, 'working');
+});
+
+test('slate composer insertion uses paste transactions and never wipes contenteditable', () => {
+  // behavioral proof: inserting into a slate-style composer dispatches a paste
+  // ClipboardEvent carrying the text, never wipes textContent directly.
+  const pasteEvents: any[] = [];
+  const composer: any = {
+    tagName: 'DIV', children: [], style: {}, className: '', textContent: 'existing slate text',
+    _attrs: { 'data-devin-input-box': 'true', contenteditable: 'true' } as Record<string, string>,
+    parentNode: null,
+    setAttribute(n: string, v: string) { composer._attrs[n] = String(v); },
+    getAttribute(n: string) { return composer._attrs[n] ?? null; },
+    hasAttribute(n: string) { return n in composer._attrs; },
+    addEventListener() {},
+    appendChild(c: any) { composer.children.push(c); return c; },
+    focus() {},
+    contains: () => false,
+    closest: () => null,
+    getBoundingClientRect: () => ({ left: 10, right: 500, top: 600, bottom: 640, width: 490, height: 40 }),
+    dispatchEvent(ev: any) { pasteEvents.push(ev); return true; },
+    querySelector: () => null, querySelectorAll: () => [],
+  };
+  const container: any = {
+    tagName: 'DIV', children: [composer], style: {}, className: '', textContent: '',
+    _attrs: { 'data-input-container': 'true' } as Record<string, string>,
+    setAttribute() {}, getAttribute(n: string) { return container._attrs[n] ?? null; }, hasAttribute(n: string) { return n in container._attrs; },
+    addEventListener() {}, appendChild(c: any) { container.children.push(c); return c; }, focus() {},
+    contains: () => false, closest: () => null,
+    getBoundingClientRect: () => ({ left: 0, right: 500, top: 590, bottom: 650, width: 500, height: 60 }),
+    dispatchEvent: () => true, querySelector: () => null, querySelectorAll: () => [],
+  };
+  composer.parentNode = container;
+  const body: any = {
+    tagName: 'BODY', children: [container], style: {}, className: '', textContent: '',
+    _attrs: {} as Record<string, string>,
+    setAttribute() {}, getAttribute: () => null, hasAttribute: () => false,
+    addEventListener() {}, appendChild(c: any) { body.children.push(c); return c; }, focus() {},
+    insertBefore(c: any) { body.children.unshift(c); return c; },
+    contains: () => false, closest: () => null,
+    getBoundingClientRect: () => ({ left: 0, right: 1280, top: 0, bottom: 800, width: 1280, height: 800 }),
+    dispatchEvent: () => true, querySelector: () => null, querySelectorAll: () => [],
+  };
+  const deepWalk = (node: any, pred: (n: any) => boolean, out: any[]) => {
+    for (const child of node.children || []) {
+      if (pred(child)) out.push(child);
+      deepWalk(child, pred, out);
+    }
+    return out;
+  };
+  const documentMock: any = {
+    body,
+    documentElement: { setAttribute() {}, appendChild(c: any) { return c; }, style: {} },
+    createElement: (t: string) => ({ tagName: t.toUpperCase(), children: [], style: {}, className: '', textContent: '', _attrs: {}, setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, appendChild(c: any) { (this as any).children.push(c); return c; }, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, focus() {} }),
+    createElementNS: (_ns: string, t: string) => documentMock.createElement(t),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: (sel: string) => {
+      if (sel.includes('data-devin-input-box')) {
+        return deepWalk(body, (n) => n.getAttribute && n.getAttribute('data-devin-input-box') === 'true' && n.getAttribute('contenteditable') === 'true', []);
+      }
+      return [];
+    },
+    addEventListener() {},
+    execCommand: () => false,
+    createRange: () => ({ selectNodeContents() {}, collapse() {}, setStart() {} }),
+    createTreeWalker: () => ({ nextNode: () => null, currentNode: null }),
+  };
+  const windowMock: any = { innerWidth: 1280, innerHeight: 800, open() {}, addEventListener() {}, removeEventListener() {}, getSelection: () => null };
+  // shim the paste primitives node lacks
+  const prevDT = (globalThis as any).DataTransfer;
+  const prevCE = (globalThis as any).ClipboardEvent;
+  (globalThis as any).DataTransfer = class { data = new Map<string, string>(); setData(t: string, v: string) { this.data.set(t, v); } getData(t: string) { return this.data.get(t) ?? ''; } };
+  (globalThis as any).ClipboardEvent = class { type: string; clipboardData: any; defaultPrevented = false; constructor(type: string, init: any) { this.type = type; this.clipboardData = init?.clipboardData; } };
+  try {
+    const state = { port: 3426, features: {}, locals: [], sessions: [], queue: [], dispatching: [] };
+    const result = new Function('document', 'window', 'localStorage', 'Node', `return (${buildExpression(state)})`)(documentMock, windowMock, { getItem: () => null, setItem() {} }, {});
+    assert.equal(result, 'devinpp-hud-ok');
+    const rt = windowMock.__devinppRuntime;
+    assert.ok(rt, 'runtime installed');
+    const before = composer.textContent;
+    rt.insertIntoComposer('INSERTED_PROMPT_TEXT');
+    assert.ok(pasteEvents.length >= 1, 'paste ClipboardEvent dispatched to composer');
+    assert.equal(pasteEvents[0].type, 'paste');
+    assert.equal(pasteEvents[0].clipboardData.getData('text/plain'), 'INSERTED_PROMPT_TEXT');
+    assert.equal(composer.textContent, before, 'composer textContent never wiped by direct assignment');
+    // and inputs inside devinpp UI are ignored: a contenteditable inside the palette must never win
+    assert.equal(typeof rt.findDevinComposer, 'function');
+  } finally {
+    if (prevDT === undefined) delete (globalThis as any).DataTransfer; else (globalThis as any).DataTransfer = prevDT;
+    if (prevCE === undefined) delete (globalThis as any).ClipboardEvent; else (globalThis as any).ClipboardEvent = prevCE;
+  }
+  // static contracts
+  assert.match(HUD_PAYLOAD, /data-devin-input-box/);
+  assert.match(HUD_PAYLOAD, /data-input-container/);
+  assert.match(HUD_PAYLOAD, /new ClipboardEvent\('paste'/);
+  assert.match(HUD_PAYLOAD, /DataTransfer/);
+  assert.match(HUD_PAYLOAD, /selectNodeContents/);
+  assert.match(HUD_PAYLOAD, /data-slate-string/);
+  assert.ok(!HUD_PAYLOAD.includes('composer.textContent ='), 'never assigns textContent on the composer');
+  assert.ok(!HUD_PAYLOAD.includes('el.textContent = text'), 'never wholesale-assigns contenteditable text');
+  // behaviorally: findDevinComposer/insertIntoComposer are exposed on the runtime api
+  assert.match(HUD_PAYLOAD, /insertIntoComposer,/);
+  assert.match(HUD_PAYLOAD, /findDevinComposer,/);
+  // and inputs inside devinpp's own UI are strictly excluded from composer search
+  assert.match(HUD_PAYLOAD, /insideDevinppUi/);
+  assert.match(HUD_PAYLOAD, /devinpp-cmd-palette/);
 });
 
 test('cooldown detector uses exact UTC reset evidence when official error includes one', () => {
@@ -6243,6 +6548,9 @@ test('doctor and desktop routes enforce remote fail-closed scope', () => {
   assert.equal(requiredRemoteScope('GET', '/api/prompts'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/prompts'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/prompts/expand'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/prompts/reset'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/cli-bridge/launch-session'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/api/hud-state'), 'deny');
   assert.equal(requiredRemoteScope('GET', '/api/tasks'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/tasks'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/tasks/start'), 'deny');
@@ -6362,15 +6670,67 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
     const promptsRes = await local('/api/prompts');
     assert.equal(promptsRes.status, 200);
     const promptsBody = await promptsRes.json() as any;
-    assert.equal(promptsBody.presets.length, 5);
+    assert.equal(promptsBody.presets.length, 9);
     assert.ok(promptsBody.presets.every((p: any) => p.builtin === true));
+    assert.ok(promptsBody.presets.every((p: any) => p.customized === false));
 
-    const expandRes = await postJson('/api/prompts/expand', { preset: 'root-cause', args: '登录按钮失效' });
+    const expandRes = await postJson('/api/prompts/expand', { preset: 'restate', args: '登录按钮失效' });
     assert.equal(expandRes.status, 200);
     const expandBody = await expandRes.json() as any;
     assert.equal(expandBody.ok, true);
     assert.match(expandBody.text, /登录按钮失效/);
-    assert.match(expandBody.text, /根因/);
+    assert.match(expandBody.text, /Restate in your own words/);
+
+    const expandEmpty = await postJson('/api/prompts/expand', { preset: 'restate', args: '' });
+    assert.equal(expandEmpty.status, 200);
+    const emptyBody = await expandEmpty.json() as any;
+    assert.equal(emptyBody.ok, true);
+    assert.ok(!emptyBody.text.includes('$ARGUMENTS'));
+
+    const overrideRes = await postJson('/api/prompts', { slug: 'empirical', title: '我的实证', body: 'custom $ARGUMENTS' });
+    assert.equal(overrideRes.status, 200);
+    const afterOverride = await local('/api/prompts');
+    const overridden = ((await afterOverride.json() as any).presets as any[]).find((p) => p.slug === 'empirical');
+    assert.equal(overridden.customized, true);
+    assert.equal(overridden.body, 'custom $ARGUMENTS');
+    const resetRes = await postJson('/api/prompts/reset', { slug: 'empirical' });
+    assert.equal(resetRes.status, 200);
+    const afterReset = await local('/api/prompts');
+    const reverted = ((await afterReset.json() as any).presets as any[]).find((p) => p.slug === 'empirical');
+    assert.equal(reverted.customized, false);
+    assert.match(reverted.body, /Be empirical/);
+
+    const hudRes = await local('/api/hud-state');
+    assert.equal(hudRes.status, 200);
+    const hudBody = await hudRes.json() as any;
+    assert.equal(hudBody.ok, true);
+    assert.equal(typeof hudBody.port, 'number');
+    assert.equal(typeof hudBody.activeTurnsCount, 'number');
+    assert.equal(typeof hudBody.runningCount, 'number');
+    assert.equal(typeof hudBody.waitingCount, 'number');
+    assert.ok('weeklyQuotaPct' in hudBody);
+    assert.ok('cliSkew' in hudBody);
+    assert.ok('primeSession' in hudBody);
+    assert.ok(JSON.stringify(hudBody).length < 4096, 'hud-state stays compact');
+
+    const launchBad = await postJson('/api/cli-bridge/launch-session', { prompt: '' });
+    assert.equal(launchBad.status, 400);
+    const launchBadMode = await postJson('/api/cli-bridge/launch-session', { prompt: 'x', permissionMode: 'yolo' });
+    assert.equal(launchBadMode.status, 400);
+    const launchBadCwd = await postJson('/api/cli-bridge/launch-session', { prompt: 'x', cwd: '/no/such/dir-xyz' });
+    assert.equal(launchBadCwd.status, 400);
+    const launchBadModel = await postJson('/api/cli-bridge/launch-session', { prompt: 'x', model: 'bad model!' });
+    assert.equal(launchBadModel.status, 400);
+    const launchOk = await postJson('/api/cli-bridge/launch-session', { prompt: 'test prompt', cwd: process.cwd(), permissionMode: 'smart', sandbox: true });
+    assert.equal(launchOk.status, 200);
+    const launchBody = await launchOk.json() as any;
+    assert.equal(launchBody.ok, true);
+    assert.equal(typeof launchBody.pid, 'number');
+    assert.ok(launchBody.command[0].endsWith('fake-devin-cli.mjs'));
+    assert.ok(launchBody.command.includes('--print'));
+    assert.ok(launchBody.command.includes('--sandbox'));
+    assert.ok(launchBody.command.includes('--permission-mode'));
+    assert.ok(!launchBody.command.includes('test prompt'), 'prompt never exposed verbatim in command echo');
 
     const newPreset = await postJson('/api/prompts', { slug: 'my-test', title: '测试预设', body: 'do $1 now', tags: ['x'] });
     assert.equal(newPreset.status, 200);
@@ -6486,26 +6846,82 @@ test('expandPromptTemplate handles positional, quoted, named, $ARGUMENTS and $$ 
   assert.deepEqual(r9, { ok: true, text: 'abcdefghi' });
 });
 
-test('prompt preset store seeds builtins and supports crud lifecycle', () => {
+test('prompt preset store seeds lauren builtins and supports crud lifecycle', () => {
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-presets-'));
   process.env.DEVINPP_PROMPTS_PATH = join(dir, 'presets.json');
   try {
     const initial = listPromptPresets();
-    assert.equal(initial.length, 5);
+    assert.equal(initial.length, 9);
     assert.ok(initial.every((p) => p.builtin === true));
-    assert.equal(initial[0].slug, 'root-cause');
+    assert.equal(initial[0].slug, 'restate');
+    assert.ok(initial.every((p) => p.customized === false));
+    const slugs = initial.map((p) => p.slug);
+    for (const expected of ['restate', 'delusional', 'empirical', 'audit-docs', 'reframe', 'invariants', 'demo-first', 'prune-comments', 'catchup']) {
+      assert.ok(slugs.includes(expected), `builtin ${expected} present`);
+    }
+    assert.match(initial[0].body, /Restate in your own words/);
     const custom = upsertPromptPreset({ slug: 'my-slug', title: '自定义', body: 'run $ARGUMENTS', tags: ['t'] });
     assert.equal(custom.slug, 'my-slug');
-    assert.equal(listPromptPresets().length, 6);
+    assert.equal(listPromptPresets().length, 10);
     const updated = upsertPromptPreset({ slug: 'my-slug', title: '自定义v2', body: 'v2 body' });
     assert.equal(updated.id, custom.id);
     assert.equal(updated.body, 'v2 body');
-    assert.equal(listPromptPresets().length, 6);
-    assert.throws(() => upsertPromptPreset({ slug: 'root-cause', title: 'x', body: 'y' }), /slug already exists/);
+    assert.equal(listPromptPresets().length, 10);
     assert.equal(deletePromptPreset(custom.id), true);
-    assert.equal(listPromptPresets().length, 5);
+    assert.equal(listPromptPresets().length, 9);
     assert.throws(() => deletePromptPreset(initial[0].id), /builtin/);
     assert.throws(() => upsertPromptPreset({ slug: 'BAD SLUG', title: 'x', body: 'y' }), /slug/);
+  } finally {
+    delete process.env.DEVINPP_PROMPTS_PATH;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('builtin prompt presets can be overridden and reset cleanly', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-presets-'));
+  process.env.DEVINPP_PROMPTS_PATH = join(dir, 'presets.json');
+  try {
+    const original = listPromptPresets().find((p) => p.slug === 'restate');
+    assert.ok(original);
+    const override = upsertPromptPreset({ slug: 'restate', title: '我的复述', body: 'custom body $ARGUMENTS' });
+    assert.equal(override.builtin, true);
+    assert.equal(override.customized, true);
+    const listed = listPromptPresets().find((p) => p.slug === 'restate');
+    assert.equal(listed?.body, 'custom body $ARGUMENTS');
+    assert.equal(listed?.customized, true);
+    assert.equal(listed?.originalBody, original.body);
+    assert.equal(listPromptPresets().length, 9, 'override must not duplicate the builtin');
+    assert.throws(() => deletePromptPreset('restate'), /reset/);
+    const reset = resetPromptPreset('restate');
+    assert.equal(reset.ok, true);
+    const reverted = listPromptPresets().find((p) => p.slug === 'restate');
+    assert.equal(reverted?.body, original.body);
+    assert.equal(reverted?.customized, false);
+    const resetAgain = resetPromptPreset('restate');
+    assert.equal(resetAgain.ok, true, 'reset on unmodified builtin is a no-op success');
+    const resetBogus = resetPromptPreset('no-such-slug');
+    assert.equal(resetBogus.ok, false);
+  } finally {
+    delete process.env.DEVINPP_PROMPTS_PATH;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('expand with empty args leaves no placeholder and trims trailing blank lines', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-presets-'));
+  process.env.DEVINPP_PROMPTS_PATH = join(dir, 'presets.json');
+  try {
+    const result = expandPromptPreset('restate', '');
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.ok(!result.text.includes('$ARGUMENTS'), 'no leftover placeholder');
+      assert.match(result.text, /Restate in your own words/);
+      assert.equal(result.text, result.text.trimEnd(), 'no trailing whitespace');
+      assert.match(result.text, /Context:$/, 'context label retained, blank tail trimmed');
+    }
+    const direct = expandPromptTemplate('line1\n\n\n\n$ARGUMENTS\n', '');
+    assert.ok(direct.ok);
+    if (direct.ok) assert.equal(direct.text, 'line1');
   } finally {
     delete process.env.DEVINPP_PROMPTS_PATH;
     rmSync(dir, { recursive: true, force: true });
@@ -6541,6 +6957,39 @@ test('task board uses monotonic T-N numbering that survives deletes', () => {
   } finally {
     delete process.env.DEVINPP_TASKS_PATH;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cli-bridge snapshot uses stale-while-revalidate cache for instant warm reads', async () => {
+  process.env.DEVIN_CLI_BIN = join(process.cwd(), 'fixtures', 'fake-devin-cli.mjs');
+  try {
+    resetCliBridgeCacheForTest();
+    const coldStart = Date.now();
+    const first = await readCliBridgeSnapshot();
+    const coldMs = Date.now() - coldStart;
+    assert.equal(first.daemon.pid, 4242);
+    assert.ok(peekCliBridgeSnapshot(), 'warm cache populated');
+    const warmStart = Date.now();
+    const second = await readCliBridgeSnapshot();
+    const warmMs = Date.now() - warmStart;
+    assert.equal(second.daemon.pid, 4242);
+    assert.ok(warmMs < 50, `warm read ${warmMs}ms must be near-instant (cold was ${coldMs}ms)`);
+    assert.ok(warmMs < Math.max(coldMs / 2, 5) || coldMs < 50, 'warm read significantly faster than cold');
+    // concurrent cold callers share one in-flight computation (reset then race)
+    resetCliBridgeCacheForTest();
+    const [a, b] = await Promise.all([readCliBridgeSnapshot({ force: true }), readCliBridgeSnapshot({ force: true })]);
+    assert.equal(a.daemon.pid, 4242);
+    assert.equal(b.daemon.pid, 4242);
+    // stale-while-revalidate: even with a stale cache the read returns instantly
+    resetCliBridgeCacheForTest();
+    warmCliBridgeSnapshot();
+    await readCliBridgeSnapshot();
+    const swrStart = Date.now();
+    for (let i = 0; i < 5; i++) await readCliBridgeSnapshot();
+    assert.ok((Date.now() - swrStart) / 5 < 20, 'repeated warm reads stay instant');
+  } finally {
+    delete process.env.DEVIN_CLI_BIN;
+    resetCliBridgeCacheForTest();
   }
 });
 

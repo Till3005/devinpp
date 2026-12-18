@@ -27,8 +27,8 @@ import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.
 import { AutoTakeoverController } from './auto-takeover.ts';
 import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
 import { buildProofs } from './proofs.ts';
-import { readCliBridgeSnapshot, updateDevinConfig, toggleMcpServer, addMcpServer, removeMcpServer, controlDevinDaemon, runPluginsOp, startCloudForward, stopCloudForward, stopAllCloudForwards } from './cli-bridge.ts';
-import { listPromptPresets, upsertPromptPreset, deletePromptPreset, expandPromptPreset } from './prompt-presets.ts';
+import { readCliBridgeSnapshot, warmCliBridgeSnapshot, peekCliBridgeSnapshot, launchSandboxedCliSession, updateDevinConfig, toggleMcpServer, addMcpServer, removeMcpServer, controlDevinDaemon, runPluginsOp, startCloudForward, stopCloudForward, stopAllCloudForwards } from './cli-bridge.ts';
+import { listPromptPresets, upsertPromptPreset, deletePromptPreset, expandPromptPreset, resetPromptPreset } from './prompt-presets.ts';
 import { listTasks, createTask, updateTask, deleteTask, formatTaskPrompt } from './task-board.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
@@ -531,7 +531,7 @@ function ledgerStateSignature() {
 
 async function state() {
   const key = ledgerStateSignature();
-  if (stateCache && stateCache.key === key && Date.now() - stateCache.at < 1500) return stateCache.value;
+  if (stateCache && stateCache.key === key && Date.now() - stateCache.at < 4000) return stateCache.value;
   if (stateInFlight) return stateInFlight;
   const promise = buildState().then((value) => {
     stateCache = { at: Date.now(), key: ledgerStateSignature(), value };
@@ -1185,8 +1185,11 @@ function trustedBrowserOrigin(req: IncomingMessage) {
   const origin = req.headers.origin;
   if (!origin) return null;
   if (req.headers['x-devinpp-token'] === LOCAL_WRITE_TOKEN) return origin;
+  // devin desktop injects into a vscode-file:// origin; never trust Origin: null
+  // without the local token (sandboxed iframes on untrusted sites emit Origin: null).
   try {
     const parsed = new URL(origin);
+    if (parsed.protocol === 'vscode-file:' || parsed.protocol === 'devinpp:') return origin;
     const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
     if (loopback && Number(parsed.port || (parsed.protocol === 'https:' ? 443 : 80)) === PORT) return origin;
   } catch {
@@ -1431,6 +1434,58 @@ export function serve(opts: StartServerOpts = {}) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(trayHtml);
       }
+      // ---- ultra-light hud-state: never blocks on subprocesses; reads caches only ----
+      if (url.pathname === '/api/hud-state' && req.method === 'GET') {
+        if (!stateCache) void state();
+        const current = stateCache?.value ?? null;
+        const localsList = Array.isArray(current?.locals) ? current.locals : [];
+        const attentionStatuses = new Set(['waiting_question', 'waiting_permission', 'needs_rescue']);
+        const waitingCount = localsList.filter((l: any) => attentionStatuses.has(l?.assessment?.status)).length
+          + (Array.isArray(current?.pendingInteractions) ? current.pendingInteractions.length : 0);
+        const runningIds = new Set();
+        for (const l of localsList) if (l?.assessment?.status === 'working' && l?.id) runningIds.add(l.id);
+        for (const t of Array.isArray(current?.activeTurns) ? current.activeTurns : []) {
+          if (t?.sessionId) runningIds.add(t.sessionId);
+        }
+        const runningCount = runningIds.size;
+        const rh = current?.runtimeHealth ?? sharedRuntimeHealth ?? {};
+        const activeTurnsCount = Number(rh?.devinApp?.activeTurnsCount ?? (Array.isArray(current?.activeTurns) ? current.activeTurns.length : 0)) || 0;
+        const prime = localsList.find((l: any) => l?.assessment?.status === 'working') ?? localsList[0] ?? null;
+        let cacheHotSec: number | null = null;
+        if (prime) {
+          const nowSecHud = Math.floor(Date.now() / 1000);
+          const lastAt = Number(prime.last_node_at ?? prime.last_activity_at ?? 0);
+          if (lastAt) {
+            const remaining = CACHE_KEEPALIVE_TTL_SEC - (nowSecHud - lastAt);
+            cacheHotSec = remaining > 0 ? remaining : 0;
+          }
+        }
+        let cliSkew = false;
+        let cliSelectedVersion: string | null = null;
+        try {
+          const cachedBridge = peekCliBridgeSnapshot();
+          cliSkew = cachedBridge?.binaries?.hasVersionSkew === true;
+          const preferred = cachedBridge?.binaries?.preferredBinary;
+          cliSelectedVersion = cachedBridge?.binaries?.binaries?.find((b: any) => b.path === preferred)?.version ?? null;
+        } catch {
+        }
+        return jsonFor(req, res, {
+          ok: true,
+          port: PORT,
+          injectorState: activeInjector?.state ?? 'detached',
+          devinAppStatus: rh?.devinApp?.status ?? null,
+          activeTurnsCount,
+          pendingInteractionsCount: Array.isArray(current?.pendingInteractions) ? current.pendingInteractions.length : 0,
+          runningCount,
+          waitingCount,
+          weeklyQuotaPct: typeof cloudSnapshot?.quota?.weekly_percentage === 'number' ? cloudSnapshot.quota.weekly_percentage : null,
+          weeklyResetLabel: cloudSnapshot?.quota?.weekly_reset_label ?? cloudSnapshot?.quota?.reset_label ?? null,
+          cacheHotSec,
+          cliSkew,
+          cliSelectedVersion,
+          primeSession: prime ? { id: prime.id, title: prime.title ?? null, cwd: prime.working_directory ?? null, branch: prime.git_branch ?? null, model: prime.model ?? null, status: prime.assessment?.status ?? null } : null,
+        });
+      }
       // ---- phase F1: cli-bridge / prompt presets / task board (strictly local-only, fail-closed on remote) ----
       if (url.pathname.startsWith('/api/cli-bridge') || url.pathname.startsWith('/api/prompts') || url.pathname.startsWith('/api/tasks')) {
         if (remoteDevice) return jsonFor(req, res, { error: 'forbidden' }, 403);
@@ -1556,6 +1611,28 @@ export function serve(opts: StartServerOpts = {}) {
         const expanded = expandPromptPreset(patch.preset, typeof patch.args === 'string' ? patch.args : '');
         if (!expanded.ok) return jsonFor(req, res, { ok: false, error: expanded.error ?? null, missing: expanded.missing ?? null }, expanded.error ? 404 : 400);
         return jsonFor(req, res, { ok: true, text: expanded.text, preset: { id: expanded.preset.id, slug: expanded.preset.slug, title: expanded.preset.title } });
+      }
+      if (url.pathname === '/api/prompts/reset' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (typeof patch?.slug !== 'string') return jsonFor(req, res, { error: 'slug required' }, 400);
+        const result = resetPromptPreset(patch.slug);
+        if (!result.ok) return jsonFor(req, res, result, 400);
+        return jsonFor(req, res, result);
+      }
+      if (url.pathname === '/api/cli-bridge/launch-session' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          const result = await launchSandboxedCliSession({
+            prompt: String(patch?.prompt ?? ''),
+            ...(typeof patch?.cwd === 'string' ? { cwd: patch.cwd } : {}),
+            ...(typeof patch?.permissionMode === 'string' ? { permissionMode: patch.permissionMode } : {}),
+            ...(typeof patch?.sandbox === 'boolean' ? { sandbox: patch.sandbox } : {}),
+            ...(typeof patch?.model === 'string' ? { model: patch.model } : {}),
+          });
+          return jsonFor(req, res, result, result.ok ? 200 : 400);
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
       }
       if (url.pathname === '/api/tasks' && req.method === 'GET') {
         return jsonFor(req, res, { tasks: listTasks() });
@@ -2921,6 +2998,17 @@ export function serve(opts: StartServerOpts = {}) {
     try { stopAllCloudForwards(); } catch {
     }
   });
-  server.listen(PORT, '127.0.0.1', () => console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`));
+  let bridgeWarmTimer: ReturnType<typeof setTimeout> | null = null;
+  server.on('close', () => {
+    if (bridgeWarmTimer) clearTimeout(bridgeWarmTimer);
+  });
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`);
+    bridgeWarmTimer = setTimeout(() => {
+      try { warmCliBridgeSnapshot(); } catch {
+      }
+    }, 1200);
+    bridgeWarmTimer.unref?.();
+  });
   return server;
 }

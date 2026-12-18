@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // CDP injector: pushes daemon state into the real Devin Desktop workbench.
 // Design: the payload is idempotent, so the poll loop re-evaluating it IS the
 // re-injection mechanism — no lifecycle event subscription needed.
@@ -59,29 +61,12 @@ function parseRateLimitNotificationText(text, nowMs) {
 }
 `;
 
-export const HUD_PAYLOAD = `
-(function hud(state) {
-${RATE_LIMIT_NOTIFICATION_PARSER}
-  const ID = 'devinpp-hud';
-  if (state && state.features && state.features.hud === false) {
-    const off = document.getElementById(ID);
-    if (off) off.remove();
-    const offStrip = document.getElementById('devinpp-status-strip');
-    if (offStrip) offStrip.remove();
-    const offPalette = document.querySelector('#devinpp-cmd-palette');
-    if (offPalette) offPalette.remove();
-    if (window.__devinppCmdPaletteHandler) {
-      if (typeof window.removeEventListener === 'function') window.removeEventListener('keydown', window.__devinppCmdPaletteHandler, true);
-      window.__devinppCmdPaletteHandler = null;
-      window.__devinppCmdPaletteInstalled = false;
-    }
-    return 'devinpp-hud-disabled';
-  }
-  window.__devinppPasteFixState = state;
-  window.__devinppCmdPaletteState = state;
-  // ---- adaptive codex++-grade theme engine --------------------------------
-  // detects devin desktop's real theme from body background luminance and
-  // re-renders with matching neutral tokens; re-evaluated on every inject tick.
+const HUD_PAYLOAD_RAW = `
+// section 1: bootstrap wrapper, theme, css, dom helpers
+(function devinppBootstrap(state) {
+  var VERSION = '__DPP_VERSION__';
+  function installRuntime() {
+  // ---- adaptive theme engine: devin desktop native css vars with fallbacks --
   function dppTheme() {
     let light = false;
     try {
@@ -119,33 +104,89 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     }
     const t = dppTheme();
     document.documentElement.setAttribute('data-dpp-theme', t.light ? 'light' : 'dark');
+    const darkFallbacks = ':root[data-dpp-theme="dark"]{--dpp-fbg:#1c1c1e;--dpp-fbg2:rgba(255,255,255,0.06);--dpp-finput:#141416;--dpp-fborder:rgba(255,255,255,0.10);--dpp-fborder2:rgba(255,255,255,0.18);--dpp-ffg:#ececef;--dpp-ffg2:rgba(236,236,239,0.72);--dpp-ffgm:rgba(236,236,239,0.48);--dpp-fshadow:0 12px 32px rgba(0,0,0,0.42);--dpp-fgreen:#22c55e;--dpp-famber:#f59e0b;--dpp-fred:#ef4444;--dpp-fblue:#3b82f6}';
+    const lightFallbacks = ':root[data-dpp-theme="light"]{--dpp-fbg:#ffffff;--dpp-fbg2:rgba(0,0,0,0.05);--dpp-finput:#f4f4f5;--dpp-fborder:rgba(0,0,0,0.10);--dpp-fborder2:rgba(0,0,0,0.18);--dpp-ffg:#18181a;--dpp-ffg2:rgba(24,24,26,0.72);--dpp-ffgm:rgba(24,24,26,0.48);--dpp-fshadow:0 12px 32px rgba(0,0,0,0.16);--dpp-fgreen:#12a150;--dpp-famber:#b07d1e;--dpp-fred:#d92d20;--dpp-fblue:#2563eb}';
+    const tokens = ':root{--dpp-surface:var(--bg-elevated,var(--dpp-fbg));--dpp-surface-hover:var(--bg-elevated-2,var(--dpp-fbg2));--dpp-input-bg:var(--bg-ground,var(--bg-page,var(--dpp-finput)));--dpp-border:var(--border-primary,var(--dpp-fborder));--dpp-border-strong:var(--border-strong,var(--dpp-fborder2));--dpp-fg:var(--text-primary,var(--dpp-ffg));--dpp-fg-2:var(--text-secondary,var(--dpp-ffg2));--dpp-fg-muted:var(--text-muted,var(--dpp-ffgm));--dpp-shadow:var(--shadow-L3,var(--dpp-fshadow));--dpp-green:var(--accent-green,var(--dpp-fgreen));--dpp-amber:var(--accent-orange,var(--dpp-famber));--dpp-red:var(--accent-red,var(--dpp-fred));--dpp-blue:var(--accent-blue,var(--dpp-fblue))}';
+    const dock = '#devinpp-dock{position:fixed;top:45px;right:112px;z-index:9990;display:flex;align-items:stretch;height:28px;border-radius:8px;border:1px solid var(--dpp-border);background:var(--dpp-surface);box-shadow:0 1px 2px rgba(0,0,0,0.08);font:500 12px/1 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden;user-select:none}'
+      + '#devinpp-dock *{box-sizing:border-box;margin:0;padding:0}'
+      + '#devinpp-dock .dpp-seg{display:flex;align-items:center;gap:5px;padding:0 9px;border:none;background:transparent;color:var(--dpp-fg-2);font:inherit;cursor:pointer;border-left:1px solid var(--dpp-border)}'
+      + '#devinpp-dock .dpp-seg:first-child{border-left:none}'
+      + '#devinpp-dock .dpp-seg:hover{background:var(--dpp-surface-hover);color:var(--dpp-fg)}'
+      + '#devinpp-dock .dpp-seg.on{color:var(--dpp-fg);background:var(--dpp-surface-hover)}'
+      + '#devinpp-dock .dpp-dot{width:6px;height:6px;border-radius:50%;background:var(--dpp-green);flex-shrink:0}'
+      + '#devinpp-dock .dpp-dot.amber{background:var(--dpp-amber)}#devinpp-dock .dpp-dot.red{background:var(--dpp-red)}'
+      + '#devinpp-dock .dpp-quota{font-variant-numeric:tabular-nums;color:var(--dpp-fg)}'
+      + '#devinpp-dock .dpp-badge{min-width:15px;height:15px;border-radius:99px;background:var(--dpp-amber);color:#fff;font-size:9.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}'
+      + '#devinpp-dock .dpp-cache{font-size:10px;color:var(--dpp-amber);font-variant-numeric:tabular-nums}'
+      + '#devinpp-dock.collapsed{width:28px;justify-content:center;border-radius:8px}'
+      + '#devinpp-dock.collapsed .dpp-seg{display:none}'
+      + '#devinpp-dock.collapsed .dpp-collapse-only{display:flex!important;border-left:none;padding:0;width:28px;justify-content:center}';
+    const popover = '#devinpp-cmd-palette{position:fixed;top:80px;right:16px;width:min(460px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 104px));z-index:100000;display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--dpp-border);background:var(--dpp-surface);box-shadow:var(--dpp-shadow);font:13px/1.5 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden}'
+      + '#devinpp-cmd-palette *{box-sizing:border-box;margin:0;padding:0}'
+      + '#devinpp-cmd-palette .dpp-p-head{display:flex;align-items:center;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-p-tab{flex:1;height:30px;border:none;background:transparent;color:var(--dpp-fg-muted);font:500 12px -apple-system,Inter;cursor:pointer;border-radius:7px 7px 0 0;border-bottom:2px solid transparent}'
+      + '#devinpp-cmd-palette .dpp-p-tab:hover{color:var(--dpp-fg-2)}'
+      + '#devinpp-cmd-palette .dpp-p-tab.on{color:var(--dpp-fg);border-bottom-color:var(--dpp-fg);font-weight:600}'
+      + '#devinpp-cmd-palette .dpp-p-close{width:24px;height:24px;border:none;background:transparent;color:var(--dpp-fg-muted);cursor:pointer;font-size:14px;border-radius:6px;margin-bottom:2px}'
+      + '#devinpp-cmd-palette .dpp-p-close:hover{background:var(--dpp-surface-hover);color:var(--dpp-fg)}'
+      + '#devinpp-cmd-palette .dpp-p-body{flex:1;overflow-y:auto;padding:10px 12px 14px;min-height:0}'
+      + '#devinpp-cmd-palette .dpp-card{border:1px solid var(--dpp-border);border-radius:9px;padding:9px 10px;margin-bottom:8px;background:var(--dpp-input-bg)}'
+      + '#devinpp-cmd-palette .dpp-row{display:flex;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-row:last-child{border-bottom:none}'
+      + '#devinpp-cmd-palette .dpp-btn{height:26px;padding:0 10px;border-radius:7px;border:1px solid var(--dpp-border);background:var(--dpp-surface);color:var(--dpp-fg-2);font:500 11.5px -apple-system,Inter;cursor:pointer;display:inline-flex;align-items:center;gap:4px}'
+      + '#devinpp-cmd-palette .dpp-btn:hover{background:var(--dpp-surface-hover);color:var(--dpp-fg)}'
+      + '#devinpp-cmd-palette .dpp-btn.primary{background:var(--dpp-fg);color:var(--dpp-surface);border-color:transparent;font-weight:600}'
+      + '#devinpp-cmd-palette .dpp-btn.danger{color:var(--dpp-red)}'
+      + '#devinpp-cmd-palette .dpp-chip{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;border:1px solid var(--dpp-border);background:transparent;color:var(--dpp-fg-muted);font:500 11px -apple-system,Inter;cursor:pointer}'
+      + '#devinpp-cmd-palette .dpp-chip:hover{color:var(--dpp-fg);background:var(--dpp-surface-hover)}'
+      + '#devinpp-cmd-palette .dpp-chip.on{background:var(--dpp-fg);color:var(--dpp-surface);border-color:transparent;font-weight:600}'
+      + '#devinpp-cmd-palette input,#devinpp-cmd-palette textarea,#devinpp-cmd-palette select{border:1px solid var(--dpp-border);border-radius:7px;background:var(--dpp-input-bg);color:var(--dpp-fg);font:12px -apple-system,Inter;padding:6px 8px;outline:none;width:100%}'
+      + '#devinpp-cmd-palette input:focus,#devinpp-cmd-palette textarea:focus{border-color:var(--dpp-border-strong)}'
+      + '#devinpp-cmd-palette .dpp-label{font-size:10.5px;color:var(--dpp-fg-muted);margin-bottom:3px;display:block}'
+      + '#devinpp-cmd-palette .dpp-muted{color:var(--dpp-fg-muted);font-size:11px}'
+      + '#devinpp-cmd-palette .dpp-title{font-size:12.5px;font-weight:600;color:var(--dpp-fg)}'
+      + '#devinpp-cmd-palette .dpp-slug{font-size:10px;padding:1px 7px;border-radius:99px;background:var(--dpp-surface-hover);color:var(--dpp-fg-muted);font-weight:600}'
+      + '#devinpp-cmd-palette .dpp-toast{padding:6px 9px;border-radius:7px;font-size:11px;margin-top:6px}'
+      + '#devinpp-cmd-palette .dpp-alert{padding:8px 10px;border-radius:8px;border:1px solid var(--dpp-amber);color:var(--dpp-amber);font-size:11px;margin-bottom:8px;line-height:1.45}'
+      + '#devinpp-cmd-palette .dpp-quota-bar{height:4px;border-radius:99px;background:var(--dpp-surface-hover);overflow:hidden;margin-top:4px}'
+      + '#devinpp-cmd-palette .dpp-quota-fill{height:100%;border-radius:99px;background:var(--dpp-green)}'
+      + '#devinpp-cmd-palette .dpp-subtab{height:24px;padding:0 10px;border-radius:99px;border:1px solid var(--dpp-border);background:transparent;color:var(--dpp-fg-muted);font:500 11px -apple-system,Inter;cursor:pointer}'
+      + '#devinpp-cmd-palette .dpp-subtab.on{background:var(--dpp-fg);color:var(--dpp-surface);border-color:transparent;font-weight:600}'
+      + '#devinpp-cmd-palette ::-webkit-scrollbar{width:8px}#devinpp-cmd-palette ::-webkit-scrollbar-thumb{background:var(--dpp-surface-hover);border-radius:99px}';
     const sidebarLight = !t.light ? '' : '[data-dpp-theme="light"] #devinpp-hud{color:rgba(24,24,26,0.82)!important;border-color:rgba(0,0,0,0.12)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud *{color:rgba(24,24,26,0.72)!important;border-color:rgba(0,0,0,0.12)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37,37,37)"],[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37, 37, 37)"]{background:rgba(0,0,0,0.045)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(245, 59, 58)"]{color:#d92d20!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(217, 161, 60)"]{color:#b07d1e!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(0, 236, 126)"],[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(34, 197, 94)"]{color:#12a150!important}';
-    el.textContent = '#devinpp-status-strip button:hover{background:' + t.hover + '!important;color:' + t.fg + '!important}'
-      + '#devinpp-cmd-palette button[data-role=tab].on{background:' + t.primary + ';color:' + t.primaryFg + ';border-color:transparent}'
-      + '#devinpp-cmd-palette input:focus{border-color:' + t.faint + '}'
-      + '#devinpp-cmd-palette ::-webkit-scrollbar{width:8px}#devinpp-cmd-palette ::-webkit-scrollbar-thumb{background:' + t.inputBg + ';border-radius:99px}'
-      + sidebarLight;
+    el.textContent = darkFallbacks + lightFallbacks + tokens + dock + popover + sidebarLight;
     return t;
   }
-  window.__devinppTheme = dppTheme;
-  if (!window.__devinppPasteFixInstalled) {
-    window.__devinppPasteFixInstalled = true;
-    document.addEventListener('paste', (event) => {
-      const current = window.__devinppPasteFixState;
-      if (!current || !current.features || current.features.pasteFix === false) return;
-      if (event.clipboardData && ((event.clipboardData.files && event.clipboardData.files.length > 0) || Array.from(event.clipboardData.items || []).some((it) => it && it.kind === 'file'))) return;
-      const text = event.clipboardData && event.clipboardData.getData('text/plain');
-      if (typeof text !== 'string' || text.length === 0 || text.length > 20000) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      try { document.execCommand('insertText', false, text); } catch (e) {}
-    }, true);
+  // ---- tiny dom helpers (pure createElement/textContent everywhere) -------------
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
   }
+  function svgMark(size, color) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 128 128');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    const mk = (d) => {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('fill', color || 'currentColor');
+      svg.appendChild(p);
+    };
+    mk('M44 17 63.3 28V50L44 61 24.7 50V28Z');
+    mk('M44 67 63.3 78V100L44 111 24.7 100V78Z');
+    mk('M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z');
+    return svg;
+  }
+  function short(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+
   // ---- cloud data plane -------------------------------------------------
   // the renderer itself is authenticated: the shell's own telemetry URLs carry
   // the session token, and the same token authorizes app.devin.ai internal APIs
@@ -179,12 +220,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .catch(() => {});
   }
   function localReadInit() {
-    return { headers: { 'x-devinpp-token': String((state && state.localWriteToken) || '') } };
+    return { headers: { 'x-devinpp-token': String((cur && cur.localWriteToken) || '') } };
   }
   function localWriteInit(payload) {
     return {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-devinpp-token': String((state && state.localWriteToken) || '') },
+      headers: { 'content-type': 'application/json', 'x-devinpp-token': String((cur && cur.localWriteToken) || '') },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     };
   }
@@ -192,7 +233,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     let text = typeof prefill === 'string' ? prefill.trim() : '';
     if (!text) text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
     if (!text) return false;
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/chain/add', localWriteInit({ sessionId, prompt: text }))
+    fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/chain/add', localWriteInit({ sessionId, prompt: text }))
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
@@ -292,88 +333,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const m = last.match(/sessions\\/devin-([0-9a-f]{32})/);
     return m ? m[1] : null;
   }
-  // ---- fetch scheduling --------------------------------------------------
-  const rows = readSidebarSessions();
-  const openUuid = openSessionUuid();
-  const now = Date.now();
-  for (const r of rows.slice(0, 8)) {
-    const c = cloud.sessions[r.uuid];
-    if (!c || now - c.at > 60000) {
-      cloud.sessions[r.uuid] = { at: now, billing: c ? c.billing : null, detail: c ? c.detail : null };
-      cloudFetch('billing/usage/session/devin-' + r.uuid, (d) => { cloud.sessions[r.uuid].billing = d; });
-      if (r.uuid === openUuid) cloudFetch('sessions/devin-' + r.uuid, (d) => { cloud.sessions[r.uuid].detail = d; });
-    }
-  }
-  const orgEntry = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\\/api\\/org-[0-9a-f-]+\\//.test(n) || /\\/api\\/organizations\\/org-[0-9a-f-]+/.test(n));
-  const orgM = orgEntry ? orgEntry.match(/\\/(org-[0-9a-f-]+)\\//) : null;
-  const org = orgM ? orgM[1] : null;
-  if (org && now - cloud.quotaAt > 120000) {
-    cloud.quotaAt = now;
-    cloudFetch(org + '/billing/quota/usage', (d) => { cloud.quota = d; });
-  }
-  if (org && now - (cloud.automationsAt || 0) > 120000) {
-    cloud.automationsAt = now;
-    cloudFetch(org + '/automations', (d) => {
-      cloud.automations = (Array.isArray(d) ? d : []).map((a) => ({
-        id: a.automation_id,
-        name: a.name,
-        enabled: a.enabled,
-        kind: a.kind || null,
-        triggerTypes: (a.triggers || []).map((t) => t.event_type).filter(Boolean),
-        maxAcuLimit: a.max_acu_limit ?? null,
-        invocationLimit: a.invocation_limit ?? null,
-        invocationLimitWindowSeconds: a.invocation_limit_window_seconds ?? null,
-        maxConcurrentRuns: a.max_concurrent_runs ?? null,
-        lastInvocationAt: a.last_invocation_at ?? null,
-        lastInvocationSuccess: a.last_invocation_success ?? null,
-        canTurnOff: a.can_turn_off === true,
-      }));
-    });
-  }
-  if (!cloud.actionPollAt || now - cloud.actionPollAt > 5000) {
-    cloud.actionPollAt = now;
-    pollCloudActions(state && state.port || 3426, org);
-  }
-
-  if (!cloud.reportedAt || now - cloud.reportedAt > 30000) {
-    cloud.reportedAt = now;
-    const snapshot = {
-      at: new Date(now).toISOString(),
-      source: 'desktop-renderer',
-      orgId: org,
-      quota: cloud.quota,
-      automations: cloud.automations || [],
-      sessions: rows.slice(0, 8).map((r) => {
-        const c = cloud.sessions[r.uuid] || {};
-        const p = parseRow(r.rowText);
-        return {
-          uuid: r.uuid,
-          title: r.title || p.title,
-          sidebarStatus: r.status || p.status,
-          open: r.uuid === openUuid,
-          acuUsed: c.billing ? c.billing.acu_used : null,
-          acuUsedIncludingChildren: c.billing ? c.billing.acu_used_including_child_sessions : null,
-          acuSinceReset: c.billing ? c.billing.acu_used_since_last_reset : null,
-          acuLimit: c.billing ? c.billing.max_acu_limit : null,
-          childSessionCount: c.billing ? c.billing.child_session_count : null,
-          descendantSessions: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.length : null,
-          descendants: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.map((d) => ({
-            id: String(d.devin_id || '').replace(/^devin-/, ''),
-            parentId: String(d.parent_devin_id || '').replace(/^devin-/, ''),
-            title: d.title || null,
-            acuUsed: d.acu_used ?? null,
-            overageDollars: d.overage_dollars ?? null,
-          })) : [],
-          overageDollars: c.billing ? c.billing.overage_dollars : null,
-          overageIncludingChildren: c.billing ? c.billing.overage_dollars_including_child_sessions : null,
-        };
-      }),
-    };
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud', localWriteInit(snapshot)).catch(() => {});
-  }
   // ---- desktop rate-limit notification plane ---------------------------
   function scanDesktopRateLimitNotification() {
-    const port = state && state.port || 3426;
+    const port = (cur && cur.port) || 3426;
     const nodes = document.querySelectorAll('.notifications-toasts .notification-toast, .notifications-center .notification-list-item, [role="alert"], [class*="toast"], [class*="notification"]');
     const seenText = new Set();
     for (const node of nodes) {
@@ -381,54 +343,33 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       const visible = node.getClientRects && node.getClientRects().length > 0;
       if (!visible || !text || text.length > 1200 || seenText.has(text)) continue;
       seenText.add(text);
-      const parsed = parseRateLimitNotificationText(text, now);
+      const nowScan = Date.now();
+      const parsed = parseRateLimitNotificationText(text, nowScan);
       if (!parsed || !parsed.resetAt) continue;
       const signature = parsed.resetAt + '|' + parsed.text;
       const cache = window.__devinppRateLimitNotice = window.__devinppRateLimitNotice || {};
-      if (cache[signature] && now - cache[signature] < 60000) return;
-      cache[signature] = now;
-      for (const key of Object.keys(cache)) if (now - cache[key] > 3600000) delete cache[key];
+      if (cache[signature] && nowScan - cache[signature] < 60000) return;
+      cache[signature] = nowScan;
+      for (const key of Object.keys(cache)) if (nowScan - cache[key] > 3600000) delete cache[key];
       fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(parsed)).catch(() => {});
       return;
     }
   }
-  scanDesktopRateLimitNotification();
-
-  // ---- middleware UI contributions --------------------------------------
-  const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
-  if (!mwCache.at || now - mwCache.at > 30000) {
-    mwCache.at = now;
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/middleware', localReadInit())
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d) mwCache.data = d; })
-      .catch(() => {});
-  }
-  const mwItems = [];
-  for (const m of (((mwCache.data || {}).middleware) || [])) {
-    if (!m.enabled || !m.ui) continue;
-    for (const item of (m.ui.statusItems || [])) mwItems.push(item);
-  }
-  for (const item of (((mwCache.data || {}).uiStatusItems) || [])) mwItems.push(item);
-
   // ---- cloud burn attribution ---------------------------------------------
   const burnCache = window.__devinppCloudBurn = window.__devinppCloudBurn || { at: 0, triedAt: 0, data: null, busy: false };
   if (!Number.isFinite(burnCache.triedAt)) burnCache.triedAt = 0;
-  if (!burnCache.busy && (!burnCache.at || now - burnCache.at > 300000) && now - burnCache.triedAt > 30000) {
-    burnCache.busy = true;
-    burnCache.triedAt = now;
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cloud-usage', localReadInit())
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d) { burnCache.data = d; burnCache.at = now; } })
-      .catch(() => {})
-      .finally(() => { burnCache.busy = false; });
+    function getCloudBurn() { return burnCache.data || null; }
+  function burnByUuidMap() {
+    const out = {};
+    const cb = burnCache.data || null;
+    for (const burn of ((cb && cb.sessions) || [])) out[burn.uuid] = burn;
+    return out;
   }
-  const cloudBurn = burnCache.data || null;
-  const burnByUuid = {};
-  for (const burn of ((cloudBurn && cloudBurn.sessions) || [])) burnByUuid[burn.uuid] = burn;
   function fmtBurnAcu(n) {
-    return Number(n).toFixed(2).replace(/\.00$/, '');
+    return Number(n).toFixed(2).replace(/\\.00$/, '');
   }
   function burnSnapshotAge() {
+    const cloudBurn = getCloudBurn();
     const minutes = cloudBurn && cloudBurn.snapshotAgeMinutes != null ? Number(cloudBurn.snapshotAgeMinutes) : Number.NaN;
     if (!Number.isFinite(minutes)) return '快照时间未知';
     if (minutes < 1) return '快照刚更新';
@@ -438,9 +379,10 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   function fmtBurnHours(n) {
     if (!Number.isFinite(Number(n))) return '未知';
     if (n < 1) return (n === 0 ? 0 : Math.max(1, Math.round(n * 60))) + 'm';
-    return Number(n).toFixed(1).replace(/\.0$/, '') + 'h';
+    return Number(n).toFixed(1).replace(/\\.0$/, '') + 'h';
   }
   function quotaBurnInfo() {
+    const cloudBurn = getCloudBurn();
     const burn = cloudBurn && cloudBurn.quotaBurn;
     if (!burn) return null;
     if (burn.decreased) return { label: '', title: '24h周额度: 官方计数重置/修正，未推断' };
@@ -452,7 +394,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     };
   }
   function burnTitle(uuid) {
-    const burn = burnByUuid[uuid];
+    const burn = burnByUuidMap()[uuid];
     if (!burn) return '';
     if (burn.decreased) return '24h增量: 官方计数重置/修正，未推断';
     return '24h增量: +' + fmtBurnAcu(burn.deltaAcu) + ' ACU / 实观测 ' + burn.observedHours.toFixed(1) + 'h';
@@ -461,19 +403,11 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   // ---- local model usage ---------------------------------------------------
   const usageCache = window.__devinppLocalUsage = window.__devinppLocalUsage || { at: 0, triedAt: 0, data: null, busy: false };
   if (!Number.isFinite(usageCache.triedAt)) usageCache.triedAt = 0;
-  if (!usageCache.busy && (!usageCache.at || now - usageCache.at > 300000) && now - usageCache.triedAt > 30000) {
-    usageCache.busy = true;
-    usageCache.triedAt = now;
-    fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/usage', localReadInit())
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d) { usageCache.data = d; usageCache.at = now; } })
-      .catch(() => {})
-      .finally(() => { usageCache.busy = false; });
-  }
-  const usageRows = (((usageCache.data || {}).modelUsage24h) || []).filter((row) => row && Number(row.input || 0) + Number(row.cache || 0) > 0);
-  const allUsageRows = (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0);
-  const topUsage = usageRows[0] || null;
+    function getUsageRows() { const usageRows = (((usageCache.data || {}).modelUsage24h) || []).filter((row) => row && Number(row.input || 0) + Number(row.cache || 0) > 0); return usageRows; }
+  function getAllUsageRows() { return (((usageCache.data || {}).modelUsage) || []).filter((row) => row && row.model !== 'unknown' && row.model !== 'unattributed' && Number(row.input || 0) + Number(row.cache || 0) > 0); }
   function usageChipTitle() {
+    const usageRows = getUsageRows();
+    const topUsage = usageRows[0] || null;
     if (!topUsage) return '';
     const lines = ['24h本地模型调用级观测 token（不是账单）'];
     for (const row of usageRows.slice(0, 3)) {
@@ -486,510 +420,60 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   function zeroUsageChipTitle() {
     const lines = ['24h本地无模型调用（不是账单）'];
-    if (allUsageRows[0]) {
-      const row = allUsageRows[0];
+    const allRows = getAllUsageRows();
+    if (allRows[0]) {
+      const row = allRows[0];
       lines.push('历史累计最高: ' + row.label + ' · input+cache ' + fmtStatusNum(Number(row.input || 0) + Number(row.cache || 0)) + '；完整明细见控制台');
     }
     return lines.join('\\n');
   }
 
-  // ---- mount --------------------------------------------------------------
-  function findMount() {
-    const aside = [...document.querySelectorAll('aside')].find((e) => (e.className || '').toString().includes('group/sidebar'));
-    if (aside) {
-      const footer = aside.lastElementChild;
-      if (footer) return { el: footer, kind: 'sidebar-footer' };
-      return { el: aside, kind: 'sidebar' };
-    }
-    const sb = [...document.querySelectorAll('div')].find((e) => (e.className || '').toString().includes('group/sidebar'));
-    if (sb) return { el: sb, kind: 'sidebar' };
-    const bar = document.querySelector('.part.statusbar .left-items-container') || document.querySelector('.part.statusbar');
-    if (bar) return { el: bar, kind: 'statusbar' };
-    return null;
-  }
-  let panel = document.getElementById(ID);
-  const mount = findMount();
-  if (!panel) {
-    panel = document.createElement('div');
-    panel.id = ID;
-    if (mount) mount.el.appendChild(panel);
-    else { panel.style.cssText = 'position:fixed;left:8px;bottom:28px;z-index:99999;'; document.body.appendChild(panel); }
-  } else if (mount && mount.kind.startsWith('sidebar')) {
-    const siblings = [...mount.el.children].filter((c) => c !== panel);
-    const anchor = siblings[siblings.length - 1] || null;
-    const misplaced = panel.parentElement !== mount.el || (anchor && (panel.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_PRECEDING));
-    if (misplaced) { if (anchor) mount.el.insertBefore(panel, anchor); else mount.el.appendChild(panel); }
-  }
-  const inSidebar = mount && mount.kind.startsWith('sidebar') && panel.parentElement === mount.el;
-  panel.style.cssText = inSidebar
-    ? 'flex-shrink:0;border-top:1px solid rgba(255,255,255,0.04);padding:8px;font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.9);user-select:none;max-height:42vh;overflow-y:auto;'
-    : 'display:flex;align-items:center;height:22px;font:12px/22px Inter,-apple-system,system-ui,sans-serif;color:rgba(255,255,255,0.9);white-space:nowrap;';
-  panel.textContent = '';
-  function short(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
-  function acuColor(acu, limit) {
-    if (acu <= 0) return 'rgba(255,255,255,0.52)';
-    if (limit && acu / limit > 0.8) return '#f53b3a';
-    return '#d9a13c';
-  }
-  // Thin status strip is independent of the sidebar panel: this is the always-visible face.
-  const hudQueue = (state && state.queue) || [];
-  const hudDispatching = (state && state.dispatching) || [];
-  function rescueInfo(id) {
-    const items = hudQueue.filter((q) => q && q.sessionId === id);
-    if (!items.length) return null;
-    const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
-    const running = hudDispatching.indexOf(id) >= 0;
-    if (pending && pending.promptStartedAt) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: '恢复 prompt 已发送给模型，无法撤回；正在等待本轮完成。' };
-    if (pending) {
-      const dueMs = Date.parse(pending.dueAt || '');
-      const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
-      const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
-      const label = running ? '续跑准备中' : waitingProbe ? '续跑排队 ' + due : '待探测续跑';
-      return { kind: 'pending', label, color: '#d9a13c', title: '恢复 prompt 仍在持久队列；取消可阻止尚未发送的 prompt，已发送给模型的 prompt 无法撤回。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
-    }
-    if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。' };
-    const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
-    if (!terminal) return null;
-    const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
-    if (!Number.isFinite(atMs) || Date.now() - atMs > 120000) return null;
-    if (terminal.state === 'failed') return { kind: 'failed', label: '续跑失败', color: '#f53b3a', title: terminal.error || '恢复回合失败' };
-    return { kind: 'sent', label: '恢复回合完成', color: null, title: 'Devin++ 的恢复回合已完成；后续输出会直接出现在这个 session 里。' };
-  }
 
-  function renderStatusStrip() {
-    const topBar = document.body;
-    const bar = topBar || document.querySelector('.part.banner') || document.querySelector('.part.statusbar .left-items-container') || document.querySelector('.part.statusbar');
-    if (!bar) return;
-    let strip = document.getElementById('devinpp-status-strip');
-    if (!strip) {
-      strip = document.createElement('span');
-      strip.id = 'devinpp-status-strip';
-    }
-    if (strip.parentElement !== bar) bar.appendChild(strip);
-    const T = installHudStyle();
-    strip.setAttribute('data-devinpp-ext', 'status-strip');
-    strip.style.cssText = 'display:flex;align-items:center;box-sizing:border-box;position:fixed;z-index:99998;height:34px;padding:0 8px 0 11px;gap:9px;border-radius:999px;border:1px solid ' + T.border + ';background:' + T.bg + ';backdrop-filter:blur(18px) saturate(165%);-webkit-backdrop-filter:blur(18px) saturate(165%);box-shadow:' + T.shadow + ';overflow:hidden;font:12px/18px Inter,-apple-system,system-ui,sans-serif;color:' + T.dim + ';white-space:nowrap;letter-spacing:-0.01em;font-variant-numeric:tabular-nums;transition:box-shadow .18s ease;';
-    strip.textContent = '';
-    const sidebarEl = [...document.querySelectorAll('div')].find((e) => String(e.className || '').includes('group/sidebar-content'));
-    const sidebarRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : 0;
-    const stripLeft = Math.max(0, Math.round(sidebarRight)) + 12;
-    strip.style.left = stripLeft + 'px';
-    strip.style.top = '8px';
-    strip.style.right = 'auto';
-    strip.style.width = 'auto';
-    strip.style.maxWidth = Math.max(240, Math.round(window.innerWidth - stripLeft - 18)) + 'px';
-    let stripCollapsed = false;
-    try { stripCollapsed = localStorage.getItem('devinpp:strip-collapsed') === '1'; } catch (e) {}
-    const localsNow = (state && state.locals) || [];
-    const ledgersNow = (state && state.sessions) || [];
-    const ledgerMap = {};
-    for (const ls of ledgersNow) ledgerMap[ls.id || ''] = ls;
-    const canInterruptLocal = (l) => l && ((l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || l.lockOwner === 'external' || l.watching);
-    const prime = localsNow.find((l) => canInterruptLocal(l) && l.lockOwner === 'external') || localsNow.find((l) => l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || localsNow.find((l) => l.assessment && l.assessment.status === 'needs_rescue') || localsNow.find((l) => l.watching) || localsNow[0] || null;
-    const brand = document.createElement('span');
-    brand.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;color:' + T.dim + ';flex-shrink:0;margin-right:-4px;';
-    brand.appendChild(stripLogoMark(16));
-    strip.appendChild(brand);
-    function stripChip(text, dotColor, title) {
-      const el = document.createElement('span');
-      el.style.cssText = 'display:inline-flex;align-items:center;gap:5px;height:20px;padding:0;color:' + T.dim + ';font-size:11px;line-height:18px;flex-shrink:0;';
-      if (dotColor) {
-        const dot = document.createElement('span');
-        dot.style.cssText = 'width:5px;height:5px;border-radius:50%;background:' + dotColor + ';flex-shrink:0;';
-        el.appendChild(dot);
-      }
-      const tx = document.createElement('span');
-      tx.textContent = text;
-      el.appendChild(tx);
-      if (title) el.title = title;
-      return el;
-    }
-    function stripAction(label, title, onClick) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = label;
-      btn.title = title;
-      btn.style.cssText = 'height:22px;padding:0 7px;border:1px solid ' + T.border + ';border-radius:999px;background:transparent;color:' + T.dim + ';font:11px/18px Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;';
-      btn.onmouseenter = () => { btn.style.background = T.hover; btn.style.color = T.fg; };
-      btn.onmouseleave = () => { btn.style.background = 'transparent'; btn.style.color = T.dim; };
-      btn.onclick = (event) => { event.stopPropagation(); onClick(); };
-      return btn;
-    }
-    function stripLogoMark(size) {
-      const ns2 = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(ns2, 'svg');
-      svg.setAttribute('viewBox', '0 0 128 128');
-      svg.setAttribute('width', String(size));
-      svg.setAttribute('height', String(size));
-      svg.setAttribute('aria-hidden', 'true');
-      const mask = document.createElementNS(ns2, 'mask');
-      const maskId = 'dpp-strip-mask';
-      mask.setAttribute('id', maskId);
-      const mrect = document.createElementNS(ns2, 'rect');
-      mrect.setAttribute('width', '128'); mrect.setAttribute('height', '128'); mrect.setAttribute('fill', 'black');
-      mask.appendChild(mrect);
-      const hexes = ['M44 17 63.3 28V50L44 61 24.7 50V28Z', 'M44 67 63.3 78V100L44 111 24.7 100V78Z', 'M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z'];
-      for (const d of hexes) {
-        const p = document.createElementNS(ns2, 'path');
-        p.setAttribute('d', d); p.setAttribute('fill', 'white');
-        mask.appendChild(p);
-      }
-      for (const c of [[70.5, 38.2, 10.5], [57.2, 62.2, 7.8], [70.5, 89.8, 10.5]]) {
-        const cir = document.createElementNS(ns2, 'circle');
-        cir.setAttribute('cx', String(c[0])); cir.setAttribute('cy', String(c[1])); cir.setAttribute('r', String(c[2])); cir.setAttribute('fill', 'black');
-        mask.appendChild(cir);
-      }
-      for (const r of [[84.75, 55, 5.5, 18], [78.5, 61, 18, 5.5]]) {
-        const rect = document.createElementNS(ns2, 'rect');
-        rect.setAttribute('x', String(r[0])); rect.setAttribute('y', String(r[1])); rect.setAttribute('width', String(r[2])); rect.setAttribute('height', String(r[3])); rect.setAttribute('rx', '2.75'); rect.setAttribute('fill', 'black');
-        mask.appendChild(rect);
-      }
-      svg.appendChild(mask);
-      const group = document.createElementNS(ns2, 'g');
-      group.setAttribute('fill', 'currentColor');
-      group.setAttribute('mask', 'url(#' + maskId + ')');
-      for (const d of hexes) {
-        const p = document.createElementNS(ns2, 'path');
-        p.setAttribute('d', d);
-        group.appendChild(p);
-      }
-      svg.appendChild(group);
-      return svg;
-    }
-    if (stripCollapsed) {
-      const miniBrand = document.createElement('span');
-      miniBrand.style.cssText = 'display:inline-flex;align-items:center;color:' + T.dim + ';flex-shrink:0;';
-      miniBrand.appendChild(stripLogoMark(15));
-      strip.appendChild(miniBrand);
-      if (cloud.quota) {
-        strip.appendChild(stripChip('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#d9a13c' : '#00ec7e', 'Devin++ 已折叠 · 周额度 ' + cloud.quota.weekly_percentage + '%'));
-      } else {
-        strip.appendChild(stripChip('Devin++', '#00ec7e', 'Devin++ 已折叠'));
-      }
-      const expandBtn = stripAction('›', '展开 Devin++ 状态条', () => {
-        try { localStorage.setItem('devinpp:strip-collapsed', '0'); } catch (e) {}
-        renderStatusStrip();
-      });
-      strip.appendChild(expandBtn);
-      strip.title = 'Devin++ 已折叠 · 点击 › 展开';
-      strip.onclick = () => {
-        try { localStorage.setItem('devinpp:strip-collapsed', '0'); } catch (e) {}
-        renderStatusStrip();
-      };
-      return;
-    }
-    if (prime) {
-      const live = ledgerMap[prime.id] || {};
-      const a = prime.assessment || {};
-      const ctx = live.ctx && live.ctx.used != null ? ' · ctx ' + fmtStatusNum(live.ctx.used) + '/' + fmtStatusNum(live.ctx.size || prime.contextWindow || 262000) : '';
-      const perf = [];
-      if (live.turn && live.turn.tps != null) perf.push('TPS ' + fmtStatusNum(Math.round(live.turn.tps)));
-      if (live.usage && live.usage.input > 0) perf.push('cache ' + Math.round((live.usage.cache / live.usage.input) * 100) + '%');
-      const waiting = a.status === 'waiting_question' || a.status === 'waiting_permission';
-      const working = a.status === 'working';
-      const statusText = a.status === 'waiting_question' ? '等你回答' : a.status === 'waiting_permission' ? '等你授权' : working ? (prime.liveHook && prime.liveHook.toolName ? '运行·' + prime.liveHook.toolName : '运行中') : (a.label || '空闲');
-      const dotColor = waiting || a.status === 'needs_rescue' || a.status === 'at_risk' ? '#d9a13c' : working ? '#00ec7e' : a.status === 'possibly_active' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.28)';
-      strip.appendChild(stripChip(statusText + ctx + (perf.length ? ' · ' + perf.join(' · ') : '') + ' · ' + (prime.model || 'model?'), dotColor));
-      if (prime.repoName) strip.appendChild(stripChip(String(prime.repoName) + (prime.gitBranch ? '@' + String(prime.gitBranch) : ''), null, prime.working_directory || prime.repoRoot || 'local repository'));
-      const primeRescue = rescueInfo(prime.id);
-      if (primeRescue) strip.appendChild(stripChip(primeRescue.label, primeRescue.color, primeRescue.title));
-      if (prime.burn && prime.burn.level !== 'none') strip.appendChild(stripChip(prime.burn.label + ' ' + fmtStatusNum(prime.burnWindow && prime.burnWindow.totalTokens || 0), prime.burn.level === 'critical' ? '#f53b3a' : '#d9a13c', (prime.burn.reasons || []).join('\\n')));
-      strip.title = (prime.title || prime.id) + '\\n' + ((a.evidence || []).join('\\n')) + '\\n点击打开 Devin++ 控制台';
-      const port = state && state.port || 3426;
-      if (!prime.watching) {
-        strip.appendChild(stripAction('观察', '让 Devin++ 观察这个 session，记录用量并在上下文危险时自动压缩', () => {
-          if (!confirm('让 Devin++ watch ' + prime.id + '？这会接管本地 ACP 观察，不会发送新 prompt。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(prime.id), localWriteInit())
-            .then((r) => { if (!r.ok) throw new Error('watch failed'); })
-            .catch((e) => alert('watch 失败：' + (e && e.message || e)));
-        }));
-      }
-      const primeActiveForQueue = working || a.status === 'possibly_active' || prime.watching || prime.lockOwner === 'external';
-      if (primeActiveForQueue) {
-        strip.appendChild(stripAction('排队下轮', 'Desktop 正在占用输入时，把下一条 prompt 排入 FIFO chain；当前回合结束后自动续跑', () => {
-          queueNextPrompt(prime.id);
-        }));
-      }
-      if (canInterruptLocal(prime)) {
-        strip.appendChild(stripAction('停止本轮', '发送官方 session/cancel，尽量停止当前生成；已消耗 token 不会退回', () => {
-          if (!confirm('发送 session/cancel 给 ' + prime.id + '？已消耗 token 不会退回。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/interrupt', localWriteInit({ sessionId: prime.id, reason: 'desktop-hud' }))
-            .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'interrupt failed'); })
-            .catch((e) => alert('停止失败：' + (e && e.message || e)));
-        }));
-      }
-      if (a.status === 'needs_rescue') {
-        strip.appendChild(stripAction('排队救援', '把恢复 prompt 放进持久队列；不会立刻额外发送，daemon 到安全时间后统一处理', () => {
-          if (!confirm('把 ' + prime.id + ' 加入救援队列？daemon 会在安全时间发送恢复 prompt；这不是无损 turn 内 steering。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/queue', localWriteInit({ sessionId: prime.id }))
-            .then((r) => { if (!r.ok) throw new Error('queue failed'); window.open('http://127.0.0.1:' + port + '/', '_blank'); })
-            .catch((e) => alert('排队救援失败：' + (e && e.message || e)));
-        }));
-      }
-      strip.appendChild(stripAction('详情', '打开 Devin++ 控制台查看 session 明细和用量归因', () => {
-        window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(prime.id), '_blank');
-      }));
-      if (topUsage) {
-        const total = Number(topUsage.input || 0) + Number(topUsage.cache || 0);
-        strip.appendChild(stripChip('24h ' + short(topUsage.label || topUsage.model, 8) + ' ' + fmtStatusNum(total), topUsage.free === false || topUsage.model === 'unknown' || topUsage.model === 'unattributed' ? '#d9a13c' : null, usageChipTitle()));
-      } else if (allUsageRows.length) {
-        strip.appendChild(stripChip('24h 本地 0', null, zeroUsageChipTitle()));
-      }
-    } else {
-      const empty = document.createElement('span');
-      empty.textContent = '本地无 session';
-      strip.appendChild(empty);
-      strip.title = '点击打开 Devin++ 控制台';
-    }
-    const diagnostics = (state && state.diagnosticsSummary) || null;
-    const openDiagnostics = () => window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/?tab=boost&sub=diagnostics', '_blank');
-    if (diagnostics && Number(diagnostics.alertCount) > 0) {
-      const totalGb = (Number(diagnostics.totalRssBytes || 0) / (1024 * 1024 * 1024)).toFixed(1);
-      const critical = diagnostics.topAlert && diagnostics.topAlert.severity === 'critical';
-      const ram = stripChip('⚠ RAM ' + totalGb + 'GB · ' + Number(diagnostics.alertCount), critical ? '#f53b3a' : '#d9a13c', String((diagnostics.topAlert && diagnostics.topAlert.title) || 'process alert') + '\\n' + String((diagnostics.topAlert && diagnostics.topAlert.detail) || ''));
-      ram.style.cursor = 'pointer';
-      ram.onclick = (event) => { event.stopPropagation(); openDiagnostics(); };
-      strip.appendChild(ram);
-    } else if (diagnostics && Number(diagnostics.acpRssBytes || 0) >= 256 * 1024 * 1024) {
-      const mb = Math.round(Number(diagnostics.acpRssBytes || 0) / (1024 * 1024));
-      const title = 'ACP ' + mb + 'MB\\nRenderer ' + Math.round(Number(diagnostics.rendererRssBytes || 0) / (1024 * 1024)) + 'MB\\nTotal ' + (Number(diagnostics.totalRssBytes || 0) / (1024 * 1024 * 1024)).toFixed(2) + 'GB across ' + Number(diagnostics.processCount || 0) + ' processes';
-      const acp = stripChip('ACP ' + mb + 'MB', null, title);
-      acp.style.cursor = 'pointer';
-      acp.onclick = (event) => { event.stopPropagation(); openDiagnostics(); };
-      strip.appendChild(acp);
-    }
-    const pendingHud = ((state && state.pendingInteractions) || []);
-    const waitingQuestionCount = localsNow.filter((l) => l.assessment && l.assessment.status === 'waiting_question').length;
-    const waitingPermissionCount = localsNow.filter((l) => l.assessment && l.assessment.status === 'waiting_permission').length;
-    if (pendingHud.length || waitingQuestionCount || waitingPermissionCount) {
-      const chip = stripChip((pendingHud.length || waitingQuestionCount + waitingPermissionCount) + ' 条待交互', '#d9a13c', '等你回答 ' + waitingQuestionCount + ' · 等你授权 ' + waitingPermissionCount + '\\n点击打开 Devin++ 控制台处理');
-      chip.style.cursor = 'pointer';
-      chip.onclick = (event) => { event.stopPropagation(); window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
-      strip.appendChild(chip);
-    }
-    if (cloud.quota) {
-      const quotaBurn = quotaBurnInfo();
-      const pctNow = Number(cloud.quota.weekly_percentage) || 0;
-      const q = stripChip('周 ' + pctNow + '%' + (quotaBurn ? quotaBurn.label : ''), pctNow >= 80 ? '#d9a13c' : null, quotaBurn ? quotaBurn.title : '官方周额度');
-      const qbar = document.createElement('span');
-      qbar.style.cssText = 'display:inline-block;width:34px;height:4px;border-radius:99px;background:' + T.inputBg + ';overflow:hidden;margin-left:2px;flex-shrink:0;';
-      const qfill = document.createElement('span');
-      qfill.style.cssText = 'display:block;height:100%;border-radius:99px;width:' + Math.min(100, pctNow) + '%;background:' + (pctNow >= 85 ? '#f53b3a' : pctNow >= 65 ? '#d9a13c' : '#00ec7e') + ';';
-      qbar.appendChild(qfill);
-      q.appendChild(qbar);
-      strip.appendChild(q);
-    }
-    if (cloudBurn && cloudBurn.totalDeltaAcu > 0) {
-      const stale = cloudBurn.snapshotStale === true;
-      strip.appendChild(stripChip('24h +' + fmtBurnAcu(cloudBurn.totalDeltaAcu), stale ? '#8a8f98' : '#d9a13c', '可见 cloud session 官方 ACU 增量\\n实观测 ' + cloudBurn.observedHours.toFixed(1) + 'h · ' + burnSnapshotAge() + (stale ? '（已过期）' : '') + '\\n未覆盖隐藏/未曝光 session'));
-    }
-    const probe = (state && state.probe) || null;
-    if (probe && probe.state) {
-      const probeStale = probe.freshness === 'stale';
-      let probeText = probe.state === 'limited' ? '限流中' : probe.state === 'available' ? '探测可用' : '探针异常';
-      if (probeStale) probeText = probe.state === 'limited' ? '限流待重测' : probe.state === 'available' ? '探测需重测' : '探针需重测';
-      if (!probeStale && probe.state === 'limited') {
-        const resetMs = Date.parse(probe.resetAt || probe.nextProbeAt || '');
-        if (Number.isFinite(resetMs) && resetMs > now) {
-          const totalSec = Math.max(0, Math.round((resetMs - now) / 1000));
-          const mm = Math.floor(totalSec / 60);
-          const ss = String(totalSec % 60).padStart(2, '0');
-          probeText += ' · ' + mm + ':' + ss;
-        }
-      }
-      const probeColor = probeStale || probe.state === 'limited' || probe.state === 'error' ? '#d9a13c' : null;
-      const probeTitle = (probe.error || (probe.at ? '最近探测 ' + probe.at : 'rate-limit probe')) + (probe.policy && probe.policy.model ? '\\nprobe 配置回读: ' + probe.policy.model + '/' + (probe.policy.speed || 'unknown') : '') + (probe.probesInSession ? '\\nprobe session 已探测 ' + probe.probesInSession + ' 次' : '');
-      strip.appendChild(stripChip(probeText, probeColor, probeTitle));
-    }
-    const ped = (state && state.ped) || {};
-    const openConsolePage = (suffix) => {
-      window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/' + (suffix || ''), '_blank');
-    };
-    if (Number(ped.doomLoopSessions) > 0) {
-      const doom = stripChip('⚠ 循环 ' + Number(ped.doomLoopSessions), '#f53b3a', 'PED doom-loop detection is active in ' + Number(ped.doomLoopSessions) + ' session(s). Click to open Mission Control.');
-      doom.style.cursor = 'pointer';
-      doom.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
-      strip.appendChild(doom);
-    }
-    if (Number(ped.shieldBlocks) > 0) {
-      const shield = stripChip('盾 ' + Number(ped.shieldBlocks), '#d9a13c', 'Safety Shield mode: ' + String(ped.shieldMode || 'protect') + '\\nBlocked actions recorded: ' + Number(ped.shieldBlocks));
-      shield.style.cursor = 'pointer';
-      shield.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
-      strip.appendChild(shield);
-    }
-    if (Number(ped.activeGateCount) > 0) {
-      const gate = stripChip('门禁 ' + Number(ped.activeGateCount), '#d9a13c', 'Active Devin++ finish gates: ' + Number(ped.activeGateCount));
-      gate.style.cursor = 'pointer';
-      gate.onclick = (event) => { event.stopPropagation(); openConsolePage(''); };
-      strip.appendChild(gate);
-    }
-    if (Number(ped.cacheWarmthSec) > 0 && Number(ped.cacheWarmthSec) <= 300) {
-      const warmSec = Math.max(0, Math.round(Number(ped.cacheWarmthSec)));
-      const warmText = '缓存 ' + Math.floor(warmSec / 60) + 'm' + (warmSec % 60) + 's';
-      strip.appendChild(stripChip(warmText, '#00ec7e', 'Prompt cache is probably still warm' + (ped.cacheWarmthSessionId ? '\\nsession: ' + ped.cacheWarmthSessionId : '')));
-    }
-    if (Number(ped.fleetRunning) > 0) {
-      const fleet = stripChip('Fleet ' + Number(ped.fleetRunning), '#00ec7e', 'Devin++ isolated worktree fleet runs active. Click to open Boost/Fleet.');
-      fleet.style.cursor = 'pointer';
-      fleet.onclick = (event) => { event.stopPropagation(); openConsolePage('?tab=boost'); };
-      strip.appendChild(fleet);
-    }
-    strip.appendChild(stripAction('CLI 增强', '打开增强面板 · CLI 增强（压缩阈值 / MCP / daemon / 沙箱）', () => openCommandPalette('cli')));
-    strip.appendChild(stripAction('模板', '打开增强面板 · 提示词模板（/pp: 一键展开到输入框）', () => openCommandPalette('prompts')));
-    const cmdButton = stripAction('⌘⇧K', 'Devin++ 增强面板 (⌘⇧K)', () => toggleCommandPalette());
-    cmdButton.id = 'devinpp-cmd-btn';
-    cmdButton.style.fontWeight = '600';
-    strip.appendChild(cmdButton);
-    const collapseBtn = stripAction('‹', '折叠 Devin++ 状态条（可随时再展开）', () => {
-      try { localStorage.setItem('devinpp:strip-collapsed', '1'); } catch (e) {}
-      renderStatusStrip();
-    });
-    collapseBtn.style.border = '0';
-    strip.appendChild(collapseBtn);
-    for (const item of mwItems.slice(0, 4)) {
-      const el = stripChip(item.text, null, item.title || 'middleware status item');
-      strip.appendChild(el);
-    }
-    strip.onclick = () => { window.open('http://127.0.0.1:' + (state && state.port || 3426) + '/', '_blank'); };
+  // ---- runtime state glue -------------------------------------------------
+  let cur = {};
+  window.__devinppPasteFixState = cur;
+  window.__devinppCmdPaletteState = cur;
+  if (!window.__devinppPasteFixInstalled) {
+    window.__devinppPasteFixInstalled = true;
+    document.addEventListener('paste', (event) => {
+      if (event.__devinppSynthetic) return;
+      const current = window.__devinppPasteFixState;
+      if (!current || !current.features || current.features.pasteFix === false) return;
+      if (event.clipboardData && ((event.clipboardData.files && event.clipboardData.files.length > 0) || Array.from(event.clipboardData.items || []).some((it) => it && it.kind === 'file'))) return;
+      const text = event.clipboardData && event.clipboardData.getData('text/plain');
+      if (typeof text !== 'string' || text.length === 0 || text.length > 20000) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try { document.execCommand('insertText', false, text); } catch (e) {}
+    }, true);
   }
-  const CMD_PALETTE_SELECTOR = '#devinpp-cmd-palette';
+  function fmtStatusNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\\.0$/, '') + 'k' : String(n); }
   function commandPort() {
-    return (window.__devinppCmdPaletteState && window.__devinppCmdPaletteState.port) || (state && state.port) || 3426;
+    return (window.__devinppCmdPaletteState && window.__devinppCmdPaletteState.port) || (cur && cur.port) || 3426;
   }
   function commandFeedback(text, color) {
-    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
-    const statusEl = palette ? palette.querySelector('[data-role="status"]') : null;
-    if (!statusEl) return;
-    statusEl.textContent = text;
-    statusEl.style.color = color || 'rgba(255,255,255,0.52)';
+    window.__devinppFeedback = { text, color, at: Date.now() };
+    const palette = document.querySelector('#devinpp-cmd-palette');
+    if (!palette || palette.style.display === 'none') return;
+    const statusEl = palette.querySelector('[data-role="status"]');
+    if (statusEl) {
+      statusEl.textContent = text;
+      statusEl.style.color = color || 'var(--dpp-fg-muted)';
+      statusEl.style.display = text ? 'block' : 'none';
+    }
   }
   function postPaletteCommand(path, payload, label) {
-    commandFeedback(label + ' 触发中…', '#d9a13c');
+    commandFeedback(label + ' 执行中…', '#d9a13c');
     fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
-      .then(async (response) => {
-        const text = await response.text();
-        if (!response.ok) throw new Error(text.slice(0, 180) || ('HTTP ' + response.status));
-        commandFeedback(label + ' 已触发', '#00ec7e');
+      .then(async (r) => {
+        const body = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+        commandFeedback(label + ' 完成', '#00ec7e');
+        if (commandPaletteOpen()) renderCommandPalette();
       })
-      .catch((error) => {
-        commandFeedback(label + ' 失败: ' + String(error && error.message || error).slice(0, 180), '#f53b3a');
-      });
+      .catch((e) => commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'));
   }
-  function ensureCommandPalette() {
-    let palette = document.querySelector(CMD_PALETTE_SELECTOR);
-    if (palette) return palette;
-    palette = document.createElement('div');
-    palette.id = 'devinpp-cmd-palette';
-    palette.setAttribute('role', 'dialog');
-    palette.setAttribute('aria-label', 'Devin++ quick commands');
-    palette.setAttribute('data-devinpp-ext', 'super-panel');
-    const t0 = dppTheme();
-    palette.style.cssText = 'display:none;position:fixed;top:72px;left:50%;transform:translateX(-50%);width:min(640px,92vw);max-height:76vh;z-index:100000;box-sizing:border-box;padding:12px;border:1px solid ' + t0.border + ';border-radius:16px;background:' + t0.surface + ';backdrop-filter:blur(22px) saturate(165%);-webkit-backdrop-filter:blur(22px) saturate(165%);box-shadow:' + t0.shadow + ';color:' + t0.fg + ';font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;flex-direction:column;gap:9px;';
-    const tabs = document.createElement('div');
-    tabs.setAttribute('data-role', 'tabs');
-    tabs.style.cssText = 'display:flex;gap:4px;padding:2px;border-radius:10px;background:' + t0.inputBg + ';';
-    const tabDefs = [['actions', '快捷动作'], ['cli', 'CLI 增强'], ['prompts', '提示词模板'], ['tasks', '任务看板']];
-    for (const [tabId, tabLabel] of tabDefs) {
-      const tabBtn = document.createElement('button');
-      tabBtn.type = 'button';
-      tabBtn.setAttribute('data-role', 'tab');
-      tabBtn.setAttribute('data-tab', tabId);
-      tabBtn.textContent = tabLabel;
-      tabBtn.style.cssText = 'flex:1;height:26px;border:1px solid transparent;border-radius:8px;background:transparent;color:' + t0.dim + ';font:12px/1 Inter,-apple-system,system-ui,sans-serif;cursor:pointer;';
-      tabBtn.onclick = (event) => {
-        event.stopPropagation();
-        window.__devinppPaletteTab = tabId;
-        renderCommandPalette();
-      };
-      tabs.appendChild(tabBtn);
-    }
-    palette.appendChild(tabs);
-    const input = document.createElement('input');
-    input.type = 'search';
-    input.placeholder = '过滤命令或 session…  (⌘⇧K / Ctrl+Shift+K, Escape 关闭)';
-    input.setAttribute('data-role', 'filter');
-    input.style.cssText = 'width:100%;box-sizing:border-box;height:34px;padding:0 10px;border:1px solid ' + t0.inputBorder + ';border-radius:9px;outline:none;background:' + t0.inputBg + ';color:' + t0.fg + ';font:13px/34px Inter,-apple-system,system-ui,sans-serif;';
-    input.addEventListener('input', () => renderCommandPalette());
-    const list = document.createElement('div');
-    list.setAttribute('data-role', 'list');
-    list.style.cssText = 'overflow-y:auto;min-height:80px;display:flex;flex-direction:column;gap:4px;';
-    const status = document.createElement('div');
-    status.setAttribute('data-role', 'status');
-    status.style.cssText = 'min-height:16px;font-size:11px;color:' + t0.dim + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-    palette.appendChild(input);
-    palette.appendChild(list);
-    palette.appendChild(status);
-    document.body.appendChild(palette);
-    return palette;
-  }
-  function commandPaletteOpen() {
-    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
-    return Boolean(palette && palette.style.display !== 'none');
-  }
-  function openCommandPalette(tab) {
-    const palette = ensureCommandPalette();
-    if (tab) window.__devinppPaletteTab = tab;
-    palette.style.display = 'flex';
-    renderCommandPalette();
-    const input = palette.querySelector('[data-role="filter"]');
-    if (input) setTimeout(() => { input.focus(); input.select(); }, 0);
-  }
-  function closeCommandPalette() {
-    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
-    if (palette) palette.style.display = 'none';
-  }
-  function toggleCommandPalette() {
-    if (commandPaletteOpen()) closeCommandPalette();
-    else openCommandPalette();
-  }
-  function installCommandPaletteHotkey() {
-    if (window.__devinppCmdPaletteInstalled) return;
-    window.__devinppCmdPaletteInstalled = true;
-    window.__devinppCmdPaletteHandler = (event) => {
-      const key = String(event.key || '').toLowerCase();
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === 'k') {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleCommandPalette();
-      } else if (key === 'escape' && commandPaletteOpen()) {
-        event.preventDefault();
-        closeCommandPalette();
-      }
-    };
-    if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
-  }
-  function paletteRow(title, detail, onClick, accent) {
-    const t = dppTheme();
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:' + t.fg + ';font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
-    row.onmouseenter = () => { row.style.background = t.hover; };
-    row.onmouseleave = () => { row.style.background = 'transparent'; };
-    const dot = document.createElement('span');
-    dot.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (accent || t.faint) + ';';
-    const body = document.createElement('span');
-    body.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
-    const titleEl = document.createElement('span');
-    titleEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;';
-    titleEl.textContent = title;
-    const detailEl = document.createElement('span');
-    detailEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + t.dim + ';font-size:11px;';
-    detailEl.textContent = detail || '';
-    body.appendChild(titleEl);
-    body.appendChild(detailEl);
-    row.appendChild(dot);
-    row.appendChild(body);
-    row.onclick = (event) => { event.stopPropagation(); onClick(); };
-    return row;
-  }
-  function paletteSection(text) {
-    const t = dppTheme();
-    const el = document.createElement('div');
-    el.style.cssText = 'padding:7px 8px 2px;font-size:10px;letter-spacing:0.08em;color:' + t.faint + ';font-weight:650;';
-    el.textContent = text;
-    return el;
-  }
-  // ---- super-panel data plane: cli-bridge / prompts / tasks ----------------
+  // ---- palette data plane: cli-bridge / prompts / tasks -------------------
   function paletteData() {
     window.__devinppPaletteData = window.__devinppPaletteData || { cli: null, cliAt: 0, prompts: null, promptsAt: 0, tasks: null, tasksAt: 0 };
     return window.__devinppPaletteData;
@@ -1020,49 +504,151 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       })
       .catch((e) => commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'));
   }
-  function findComposer() {
-    const editors = [...document.querySelectorAll('textarea, [contenteditable="true"]')];
-    return editors.find((el) => {
-      const r = el.getBoundingClientRect();
-      return r.width > 80 && r.height > 20 && r.bottom > 0 && r.top < window.innerHeight;
-    }) || null;
+  // ---- slate-safe composer engine ------------------------------------------
+  // devin desktop 3.x uses a slate.js editor: [data-input-container]
+  // [data-devin-input-box][contenteditable]. NEVER assign textContent/html directly
+  // on it (that corrupts slate's internal model); always paste through slate's
+  // own transaction pipeline so Cmd+Z undo works.
+  function insideDevinppUi(node) {
+    for (let n = node; n; n = n.parentNode) {
+      if (!n.getAttribute) return false;
+      const id = n.getAttribute && n.getAttribute('id');
+      if (id === 'devinpp-dock' || id === 'devinpp-cmd-palette') return true;
+      if (n.hasAttribute && n.hasAttribute('data-devinpp-ext')) return true;
+    }
+    return false;
+  }
+  function collectDeep(root, selector, out) {
+    out = out || [];
+    if (!root) return out;
+    try {
+      const matches = root.querySelectorAll ? root.querySelectorAll(selector) : [];
+      for (const m of matches) out.push(m);
+      const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
+      for (const node of all) {
+        if (node.shadowRoot) collectDeep(node.shadowRoot, selector, out);
+      }
+    } catch (e) {}
+    return out;
+  }
+  function composerVisible(el) {
+    if (!el || insideDevinppUi(el)) return false;
+    const r = el.getBoundingClientRect();
+    if (!r || r.width <= 80 || r.height < 16) return false;
+    if (r.bottom < 0 || r.top > (window.innerHeight || 800)) return false;
+    return true;
+  }
+  function findDevinComposer() {
+    const p1 = collectDeep(document, '[data-input-container] [data-devin-input-box][contenteditable="true"]')
+      .filter((el) => composerVisible(el) && !(el.closest && el.closest('[data-thread-composer]')));
+    if (p1.length) return p1[0];
+    const p2 = collectDeep(document, '[data-devin-input-box][contenteditable="true"], [data-devin-input-box] [contenteditable="true"]')
+      .filter(composerVisible);
+    if (p2.length) return p2[0];
+    const p3 = collectDeep(document, 'textarea, [contenteditable="true"]').filter(composerVisible);
+    if (!p3.length) return null;
+    p3.sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
+    return p3[0];
   }
   function readComposerText(el) {
     if (!el) return '';
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return String(el.value || '');
     return String(el.textContent || '');
   }
-  function writeComposerText(el, text) {
-    if (!el) return false;
-    el.focus();
-    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-      el.value = text;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
-    }
-    el.textContent = '';
-    try { document.execCommand('insertText', false, text); } catch (e) { el.textContent = text; }
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-    return true;
-  }
-  function insertIntoComposer(text) {
-    const composer = findComposer();
+  function insertIntoComposer(text, opts) {
+    opts = opts || {};
+    const composer = findDevinComposer();
     if (!composer) {
-      commandFeedback('未找到输入框 · 模板已复制到剪贴板', '#d9a13c');
-      try { navigator.clipboard.writeText(text); } catch (e) {}
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text); } catch (e) {}
+      commandFeedback('已复制到剪贴板 · 在输入框按 ⌘V 粘贴', '#d9a13c');
       return false;
     }
-    const ok = writeComposerText(composer, text);
-    commandFeedback(ok ? '已填入输入框 · 检查后可发送' : '填入失败', ok ? '#00ec7e' : '#f53b3a');
+    let ok = false;
+    if (composer.tagName === 'TEXTAREA' || composer.tagName === 'INPUT') {
+      // path A: textarea/input — use the native value setter so react's
+      // _valueTracker registers the change.
+      try { composer.focus(); } catch (e) {}
+      const proto = composer.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      const start = composer.selectionStart != null ? composer.selectionStart : String(composer.value).length;
+      const end = composer.selectionEnd != null ? composer.selectionEnd : start;
+      const before = String(composer.value || '');
+      const next = opts.replace ? text : before.slice(0, start) + text + before.slice(end);
+      if (desc && desc.set) desc.set.call(composer, next);
+      else composer.value = next;
+      try {
+        const caret = opts.replace ? text.length : start + text.length;
+        composer.setSelectionRange(caret, caret);
+      } catch (e) {}
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+      ok = true;
+    } else {
+      // path B: slate.js / contenteditable — paste through slate's transaction.
+      try { composer.focus({ preventScroll: true }); } catch (e) { try { composer.focus(); } catch (e2) {} }
+      try {
+        const sel = window.getSelection && window.getSelection();
+        if (sel) {
+          const anchorInside = sel.anchorNode && (composer.contains(sel.anchorNode) || composer === sel.anchorNode);
+          if (opts.replaceSlashPrefix) {
+            const range = document.createRange();
+            range.selectNodeContents(composer);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          } else if (!anchorInside) {
+            let leaf = composer.querySelector('[data-slate-string]') || null;
+            if (!leaf) {
+              const walker = document.createTreeWalker(composer, NodeFilter.SHOW_TEXT);
+              let lastText = null;
+              while (walker.nextNode()) lastText = walker.currentNode;
+              leaf = lastText || composer;
+            }
+            const range = document.createRange();
+            const target = leaf.nodeType === 3 ? leaf : leaf;
+            const len = target.nodeType === 3 ? (target.nodeValue || '').length : target.childNodes.length;
+            try {
+              range.setStart(target, len);
+              range.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } catch (e) {
+              const r2 = document.createRange();
+              r2.selectNodeContents(composer);
+              r2.collapse(false);
+              sel.removeAllRanges();
+              sel.addRange(r2);
+            }
+          }
+        }
+      } catch (e) {}
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', text);
+        const pasteEv = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+        pasteEv.__devinppSynthetic = true;
+        composer.dispatchEvent(pasteEv);
+        ok = pasteEv.defaultPrevented === true || String(composer.textContent || '').includes(text.slice(0, 24));
+      } catch (e) { ok = false; }
+      if (!ok) {
+        // fallback for plain contenteditable (test harnesses): native undoable command
+        try { ok = document.execCommand('insertText', false, text) === true; } catch (e) { ok = false; }
+      }
+    }
+    if (ok) {
+      commandFeedback('已填入输入框 · 检查后可发送', '#00ec7e');
+      closeCommandPalette();
+    } else {
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text); } catch (e) {}
+      commandFeedback('已复制到剪贴板 · 在输入框按 ⌘V 粘贴', '#d9a13c');
+    }
     return ok;
   }
-  function expandPresetAndInsert(slug, argsText) {
+  function expandPresetAndInsert(slug, argsText, replaceSlashPrefix) {
     commandFeedback('展开模板 /pp:' + slug + ' …', '#d9a13c');
     fetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: slug, args: argsText }))
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok || !body.ok) throw new Error(body.error || (body.missing ? '缺少命名参数: ' + body.missing.join(', ') : 'expand failed'));
-        insertIntoComposer(body.text);
+        insertIntoComposer(body.text, { replaceSlashPrefix: replaceSlashPrefix === true });
       })
       .catch((e) => commandFeedback('模板展开失败: ' + String(e && e.message || e).slice(0, 140), '#f53b3a'));
   }
@@ -1072,46 +658,561 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     window.__devinppComposerHookInstalled = true;
     window.addEventListener('keydown', (event) => {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || String(event.key || '') !== 'Enter') return;
-      const composer = findComposer();
+      const composer = findDevinComposer();
       if (!composer) return;
       const text = readComposerText(composer);
       const m = /^\\/pp:([a-z0-9][a-z0-9-]{0,60})\\s*([\\s\\S]*)$/i.exec(text.trim());
       if (!m) return;
       event.preventDefault();
       event.stopPropagation();
-      expandPresetAndInsert(m[1].toLowerCase(), m[2] || '');
+      expandPresetAndInsert(m[1].toLowerCase(), m[2] || '', true);
     }, true);
   }
-  installComposerExpandHook();
+
+  // ---- dock + popover shell -------------------------------------------------
+  function dockCollapsed() {
+    try { return localStorage.getItem('devinpp:dock-collapsed') === '1'; } catch (e) { return false; }
+  }
+  function ensureDock() {
+    let dock = document.getElementById('devinpp-dock');
+    if (dock) return dock;
+    dock = document.createElement('div');
+    dock.id = 'devinpp-dock';
+    dock.setAttribute('data-devinpp-ext', 'dock');
+    const segStatus = document.createElement('button');
+    segStatus.type = 'button';
+    segStatus.className = 'dpp-seg';
+    segStatus.setAttribute('data-dpp-tab', 'status');
+    segStatus.title = 'Devin++ 状态与 session 控制（点击查看）';
+    const dot = document.createElement('span');
+    dot.className = 'dpp-dot';
+    dot.setAttribute('data-role', 'dot');
+    const quota = document.createElement('span');
+    quota.className = 'dpp-quota';
+    quota.setAttribute('data-role', 'quota');
+    quota.textContent = '···';
+    const badge = document.createElement('span');
+    badge.className = 'dpp-badge';
+    badge.setAttribute('data-role', 'badge');
+    badge.style.display = 'none';
+    const cache = document.createElement('span');
+    cache.className = 'dpp-cache';
+    cache.setAttribute('data-role', 'cache');
+    cache.style.display = 'none';
+    segStatus.appendChild(dot);
+    segStatus.appendChild(quota);
+    segStatus.appendChild(badge);
+    segStatus.appendChild(cache);
+    const segPrompts = document.createElement('button');
+    segPrompts.type = 'button';
+    segPrompts.className = 'dpp-seg';
+    segPrompts.setAttribute('data-dpp-tab', 'prompts');
+    segPrompts.title = '提示词模板库（/pp: 一键展开填入输入框）';
+    segPrompts.appendChild(svgMark(11));
+    segPrompts.appendChild(el('span', '', '模板'));
+    const segEnhance = document.createElement('button');
+    segEnhance.type = 'button';
+    segEnhance.className = 'dpp-seg';
+    segEnhance.id = 'devinpp-cmd-btn';
+    segEnhance.setAttribute('data-dpp-tab', 'enhance');
+    segEnhance.title = 'Devin++ 增强面板 (⌘⇧K)';
+    segEnhance.appendChild(el('span', '', '⚡'));
+    segEnhance.appendChild(el('span', '', '增强'));
+    const segCollapse = document.createElement('button');
+    segCollapse.type = 'button';
+    segCollapse.className = 'dpp-seg dpp-collapse-only';
+    segCollapse.setAttribute('data-role', 'collapse');
+    segCollapse.title = '折叠 / 展开 Devin++ dock';
+    segCollapse.style.display = 'none';
+    segCollapse.appendChild(svgMark(13));
+    const segChevron = document.createElement('button');
+    segChevron.type = 'button';
+    segChevron.className = 'dpp-seg';
+    segChevron.setAttribute('data-role', 'chevron');
+    segChevron.title = '折叠 Devin++ dock';
+    segChevron.textContent = '‹';
+    segChevron.style.padding = '0 6px';
+    segStatus.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('status'); };
+    segPrompts.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('prompts'); };
+    segEnhance.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('enhance'); };
+    const applyCollapsed = () => {
+      const c = dockCollapsed();
+      dock.classList.toggle('collapsed', c);
+      segCollapse.style.display = c ? 'flex' : 'none';
+      segChevron.style.display = c ? 'none' : 'flex';
+    };
+    segChevron.onclick = (ev) => {
+      ev.stopPropagation();
+      try { localStorage.setItem('devinpp:dock-collapsed', '1'); } catch (e) {}
+      applyCollapsed();
+    };
+    segCollapse.onclick = (ev) => {
+      ev.stopPropagation();
+      try { localStorage.setItem('devinpp:dock-collapsed', '0'); } catch (e) {}
+      applyCollapsed();
+    };
+    dock.appendChild(segStatus);
+    dock.appendChild(segPrompts);
+    dock.appendChild(segEnhance);
+    dock.appendChild(segChevron);
+    dock.appendChild(segCollapse);
+    applyCollapsed();
+    document.body.appendChild(dock);
+    return dock;
+  }
+  function updateDock() {
+    const dock = document.getElementById('devinpp-dock');
+    if (!dock) return;
+    const dot = dock.querySelector('[data-role="dot"]');
+    const quotaEl = dock.querySelector('[data-role="quota"]');
+    const badgeEl = dock.querySelector('[data-role="badge"]');
+    const cacheEl = dock.querySelector('[data-role="cache"]');
+    const cloudQ = window.__devinppCloud && window.__devinppCloud.quota;
+    const pct = cloudQ && typeof cloudQ.weekly_percentage === 'number' ? cloudQ.weekly_percentage : null;
+    if (quotaEl) quotaEl.textContent = pct != null ? '周 ' + pct + '%' : '空闲';
+    const localsList = Array.isArray(cur.locals) ? cur.locals : [];
+    const attentionStatuses = ['waiting_question', 'waiting_permission', 'needs_rescue'];
+    let waiting = 0;
+    let doom = false;
+    let ramWarn = false;
+    for (const l of localsList) {
+      if (!l) continue;
+      const st = l.assessment && l.assessment.status;
+      if (attentionStatuses.indexOf(st) >= 0) waiting++;
+      if (l.liveHook && l.liveHook.doomLoop && l.liveHook.doomLoop.active) doom = true;
+    }
+    const rh = cur.runtimeHealth || {};
+    const devinApp = rh.devinApp || {};
+    if (devinApp.ramWarning === true || devinApp.status === 'ram_warning') ramWarn = true;
+    if (badgeEl) {
+      if (waiting > 0) {
+        badgeEl.textContent = waiting + '待';
+        badgeEl.style.display = 'inline-flex';
+      } else {
+        badgeEl.style.display = 'none';
+      }
+    }
+    if (dot) {
+      dot.classList.remove('amber', 'red');
+      if (ramWarn || doom) dot.classList.add('red');
+      else if (waiting > 0) dot.classList.add('amber');
+    }
+    if (cacheEl) {
+      const prime = localsList.find((l) => l && l.assessment && l.assessment.status === 'working') || localsList[0] || null;
+      let hotSec = null;
+      if (prime) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const lastAt = Number(prime.last_node_at || prime.last_activity_at || 0);
+        if (lastAt) {
+          const remaining = 300 - (nowSec - lastAt);
+          if (remaining > 0 && remaining < 300) hotSec = remaining;
+        }
+      }
+      if (hotSec != null) {
+        cacheEl.textContent = '缓存 ' + Math.max(1, Math.round(hotSec / 60)) + 'm';
+        cacheEl.style.display = 'inline';
+        cacheEl.title = '上下文缓存保温倒计时（到点未活动即冷却）';
+      } else {
+        cacheEl.style.display = 'none';
+      }
+    }
+  }
+  // ---- popover ----------------------------------------------------------------
+  const CMD_PALETTE_SELECTOR = '#devinpp-cmd-palette';
+  function ensureCommandPalette() {
+    let palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (palette) return palette;
+    palette = document.createElement('div');
+    palette.id = 'devinpp-cmd-palette';
+    palette.setAttribute('data-devinpp-ext', 'palette');
+    palette.style.display = 'none';
+    const head = document.createElement('div');
+    head.className = 'dpp-p-head';
+    for (const def of [['status', '状态'], ['prompts', '模板'], ['enhance', '增强']]) {
+      const tabBtn = document.createElement('button');
+      tabBtn.type = 'button';
+      tabBtn.className = 'dpp-p-tab';
+      tabBtn.setAttribute('data-role', 'tab');
+      tabBtn.setAttribute('data-tab', def[0]);
+      tabBtn.textContent = def[1];
+      tabBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        window.__devinppPaletteTab = def[0];
+        renderCommandPalette();
+      };
+      head.appendChild(tabBtn);
+    }
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'dpp-p-close';
+    closeBtn.textContent = '×';
+    closeBtn.title = '关闭 (Esc)';
+    closeBtn.onclick = (ev) => { ev.stopPropagation(); closeCommandPalette(); };
+    head.appendChild(closeBtn);
+    const body = document.createElement('div');
+    body.className = 'dpp-p-body';
+    body.setAttribute('data-role', 'list');
+    const status = document.createElement('div');
+    status.className = 'dpp-toast';
+    status.setAttribute('data-role', 'status');
+    status.style.display = 'none';
+    palette.appendChild(head);
+    palette.appendChild(body);
+    palette.appendChild(status);
+    document.body.appendChild(palette);
+    return palette;
+  }
+  function commandPaletteOpen() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    return !!(palette && palette.style.display !== 'none');
+  }
+  function openCommandPalette(tab) {
+    const palette = ensureCommandPalette();
+    if (tab) window.__devinppPaletteTab = tab;
+    if (!window.__devinppPaletteTab) window.__devinppPaletteTab = 'status';
+    palette.style.display = 'flex';
+    installDismissal();
+    renderCommandPalette();
+  }
+  function closeCommandPalette() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (palette) palette.style.display = 'none';
+  }
+  function toggleCommandPalette() {
+    if (commandPaletteOpen()) closeCommandPalette();
+    else openCommandPalette();
+  }
+  function togglePopoverTab(tab) {
+    if (commandPaletteOpen() && window.__devinppPaletteTab === tab) closeCommandPalette();
+    else openCommandPalette(tab);
+  }
+  // bulletproof click-outside + Escape dismissal, installed once idempotently.
+  function installDismissal() {
+    if (window.__devinppDismissalInstalled) return;
+    window.__devinppDismissalInstalled = true;
+    const outsideHandler = (event) => {
+      if (!commandPaletteOpen()) return;
+      const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+      const dock = document.getElementById('devinpp-dock');
+      if (!palette) return;
+      const path = event.composedPath ? event.composedPath() : [event.target];
+      for (const node of path) {
+        if (node === palette || node === dock) return;
+      }
+      closeCommandPalette();
+    };
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('pointerdown', outsideHandler, true);
+      window.addEventListener('mousedown', outsideHandler, true);
+    }
+  }
+  function installCommandPaletteHotkey() {
+    if (window.__devinppCmdPaletteInstalled) return;
+    window.__devinppCmdPaletteInstalled = true;
+    window.__devinppCmdPaletteHandler = (event) => {
+      const key = String(event.key || '').toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleCommandPalette();
+      } else if (key === 'escape' && commandPaletteOpen()) {
+        event.preventDefault();
+        closeCommandPalette();
+      }
+    };
+    if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
+  }
+  // shared palette building blocks
   function paletteMiniBtn(label, onClick, opts) {
-    const t = dppTheme();
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = label;
-    const primary = opts && opts.primary;
-    btn.style.cssText = 'height:24px;padding:0 10px;border:1px solid ' + (primary ? 'transparent' : t.border) + ';border-radius:999px;background:' + (primary ? t.primary : 'transparent') + ';color:' + (primary ? t.primaryFg : t.dim) + ';font:11px/1 Inter,-apple-system,system-ui,sans-serif;cursor:pointer;flex-shrink:0;' + (primary ? 'font-weight:600;' : '');
+    btn.className = 'dpp-chip' + (opts && opts.primary ? ' on' : '');
     btn.onclick = (event) => { event.stopPropagation(); onClick(); };
     return btn;
   }
   function paletteCard(titleText) {
-    const t = dppTheme();
     const card = document.createElement('div');
-    card.style.cssText = 'border:1px solid ' + t.border + ';border-radius:11px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;background:' + t.inputBg + ';';
-    if (titleText) {
-      const h = document.createElement('div');
-      h.style.cssText = 'font-size:11px;font-weight:650;color:' + t.fg + ';letter-spacing:-0.01em;';
-      h.textContent = titleText;
-      card.appendChild(h);
-    }
+    card.className = 'dpp-card';
+    if (titleText) card.appendChild(el('div', 'dpp-title', titleText));
     return card;
   }
   function paletteNote(text) {
-    const t = dppTheme();
-    const el = document.createElement('div');
-    el.style.cssText = 'font-size:11px;color:' + t.dim + ';line-height:1.5;white-space:pre-wrap;word-break:break-all;';
-    el.textContent = text;
-    return el;
+    const n = el('div', 'dpp-muted', text);
+    n.style.whiteSpace = 'pre-wrap';
+    n.style.wordBreak = 'break-all';
+    n.style.lineHeight = '1.5';
+    return n;
   }
+  function paletteRow(title, detail, onClick, accent) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:var(--dpp-fg);font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
+    row.onmouseenter = () => { row.style.background = 'var(--dpp-surface-hover)'; };
+    row.onmouseleave = () => { row.style.background = 'transparent'; };
+    const dotEl = document.createElement('span');
+    dotEl.style.cssText = 'width:6px;height:6px;border-radius:50%;flex-shrink:0;background:' + (accent || 'var(--dpp-fg-muted)') + ';';
+    const bodyEl = document.createElement('span');
+    bodyEl.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
+    const titleEl = document.createElement('span');
+    titleEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;';
+    titleEl.textContent = title;
+    const detailEl = document.createElement('span');
+    detailEl.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dpp-fg-2);font-size:11px;';
+    detailEl.textContent = detail || '';
+    bodyEl.appendChild(titleEl);
+    bodyEl.appendChild(detailEl);
+    row.appendChild(dotEl);
+    row.appendChild(bodyEl);
+    row.onclick = (event) => { event.stopPropagation(); onClick(); };
+    return row;
+  }
+  function paletteSection(text) {
+    const node = document.createElement('div');
+    node.style.cssText = 'padding:9px 4px 3px;font-size:10px;letter-spacing:0.08em;color:var(--dpp-fg-muted);font-weight:650;';
+    node.textContent = text;
+    return node;
+  }
+
+  // ---- status view: session control center -----------------------------------
+  function rescueInfoFor(id) {
+    const hudQueue = (cur && cur.queue) || [];
+    const hudDispatching = (cur && cur.dispatching) || [];
+    const items = hudQueue.filter((q) => q && q.sessionId === id);
+    if (!items.length) return null;
+    const pending = items.filter((q) => q.state === 'pending').sort((a, b) => String(a.dueAt || '').localeCompare(String(b.dueAt || '')))[0] || null;
+    const running = hudDispatching.indexOf(id) >= 0;
+    if (pending && pending.promptStartedAt) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: '恢复 prompt 已发送给模型，无法撤回；正在等待本轮完成。' };
+    if (pending) {
+      const dueMs = Date.parse(pending.dueAt || '');
+      const due = Number.isFinite(dueMs) ? new Date(dueMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '现在';
+      const waitingProbe = Number.isFinite(dueMs) && dueMs > Date.now();
+      const label = running ? '续跑准备中' : waitingProbe ? '续跑排队 ' + due : '待探测续跑';
+      return { kind: 'pending', label, color: '#d9a13c', title: '恢复 prompt 仍在持久队列；取消可阻止尚未发送的 prompt，已发送给模型的 prompt 无法撤回。优先级 P' + (pending.priority || 50) + (pending.reason ? '\\n原因: ' + pending.reason : '') };
+    }
+    if (running) return { kind: 'running', label: '续跑中', color: '#d9a13c', title: 'Devin++ 已接管恢复回合，正在等待本轮完成。' };
+    const terminal = items.filter((q) => q.state === 'sent' || q.state === 'failed').sort((a, b) => String(b.sentAt || b.createdAt || '').localeCompare(String(a.sentAt || a.createdAt || '')))[0] || null;
+    if (!terminal) return null;
+    const atMs = Date.parse(terminal.sentAt || terminal.createdAt || '');
+    if (!Number.isFinite(atMs) || Date.now() - atMs > 120000) return null;
+    if (terminal.state === 'failed') return { kind: 'failed', label: '续跑失败', color: '#f53b3a', title: terminal.error || '恢复回合失败' };
+    return { kind: 'sent', label: '恢复回合完成', color: null, title: 'Devin++ 的恢复回合已完成；后续输出会直接出现在这个 session 里。' };
+  }
+  function canInterruptLocal(l) {
+    if (!l) return false;
+    const st = l.assessment && l.assessment.status;
+    return st === 'working' || st === 'possibly_active' || st === 'idle' || st === 'at_risk' || st === 'waiting_question' || st === 'waiting_permission';
+  }
+  function actionBtn(label, title, onClick, danger) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dpp-btn' + (danger ? ' danger' : '');
+    btn.textContent = label;
+    btn.title = title || '';
+    btn.onclick = (ev) => { ev.stopPropagation(); onClick(ev, btn); };
+    return btn;
+  }
+  function renderStatusView(list) {
+    const current = cur || {};
+    const port = current.port || 3426;
+    const localsList = Array.isArray(current.locals) ? current.locals : [];
+    const cloudQ = window.__devinppCloud && window.__devinppCloud.quota;
+    const pct = cloudQ && typeof cloudQ.weekly_percentage === 'number' ? cloudQ.weekly_percentage : null;
+    // quota header card
+    const head = paletteCard(null);
+    const quotaRow = document.createElement('div');
+    quotaRow.style.cssText = 'display:flex;align-items:baseline;justify-content:space-between;';
+    const qt = el('span', 'dpp-title', '组织周额度');
+    const qv = el('span', '', pct != null ? pct + '%' : '未知');
+    qv.style.cssText = 'font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;color:' + (pct != null && pct >= 80 ? 'var(--dpp-red)' : pct != null && pct >= 60 ? 'var(--dpp-amber)' : 'var(--dpp-fg)') + ';';
+    quotaRow.appendChild(qt);
+    quotaRow.appendChild(qv);
+    head.appendChild(quotaRow);
+    if (pct != null) {
+      const bar = el('div', 'dpp-quota-bar');
+      const fill = el('div', 'dpp-quota-fill');
+      fill.style.width = Math.min(100, pct) + '%';
+      if (pct >= 80) fill.style.background = 'var(--dpp-red)';
+      else if (pct >= 60) fill.style.background = 'var(--dpp-amber)';
+      bar.appendChild(fill);
+      head.appendChild(bar);
+    }
+    const burn = quotaBurnInfo();
+    if (burn && burn.label) head.appendChild(paletteNote('24h' + burn.label + ' · ' + burn.title.split('\\n')[0]));
+    if (cloudBurnSnapshotNote()) head.appendChild(paletteNote(cloudBurnSnapshotNote()));
+    list.appendChild(head);
+    function cloudBurnSnapshotNote() {
+      try { return burnSnapshotAge(); } catch (e) { return ''; }
+    }
+    // ped / fleet summary
+    // marker parity with legacy panel: state && state.ped summary bits
+    const ped = current.ped || {};
+    const pedBits = [];
+    if (Array.isArray(ped.doomLoopSessions) && ped.doomLoopSessions.length) pedBits.push('死循环 ' + ped.doomLoopSessions.length);
+    if (ped.cacheWarmthSec != null) pedBits.push('缓存保温 ' + Math.round(Number(ped.cacheWarmthSec) / 60) + 'm');
+    if (ped.fleetRunning != null) pedBits.push('舰队 ' + ped.fleetRunning);
+    if (ped.activeGateCount != null) pedBits.push('门禁 ' + ped.activeGateCount);
+    const rh = current.runtimeHealth || {};
+    const devinApp = rh.devinApp || {};
+    const alerts = [];
+    if (devinApp.ramWarning === true || devinApp.status === 'ram_warning') alerts.push('⚠ RAM 看门狗警告：Devin Desktop 内存偏高');
+    if (Array.isArray(ped.doomLoopSessions) && ped.doomLoopSessions.length) alerts.push('⚠ 死循环熔断激活：' + ped.doomLoopSessions.length + ' 个 session');
+    if (alerts.length) {
+      const alertBox = el('div', 'dpp-alert', alerts.join('\\n'));
+      alertBox.style.whiteSpace = 'pre-wrap';
+      list.appendChild(alertBox);
+    }
+    if (pedBits.length) list.appendChild(paletteNote('护航 · ' + pedBits.join(' · ')));
+    // active sessions with controls
+    const attentionStatuses = ['working', 'possibly_active', 'waiting_question', 'waiting_permission', 'needs_rescue'];
+    const interesting = localsList.filter((l) => {
+      const st = l && l.assessment && l.assessment.status;
+      return attentionStatuses.indexOf(st) >= 0 || (l && l.liveHook && l.liveHook.doomLoop && l.liveHook.doomLoop.active);
+    }).slice(0, 6);
+    if (!interesting.length) {
+      list.appendChild(paletteNote('当前没有活跃或待处理的本地 session。'));
+    }
+    for (const l of interesting) {
+      const card = paletteCard(null);
+      const titleRow = document.createElement('div');
+      titleRow.style.cssText = 'display:flex;align-items:center;gap:7px;min-width:0;';
+      const assessment = l.assessment || {};
+      window.__devinppArm = window.__devinppArm || {};
+      const takeoverKey = 'takeover:' + l.id;
+      const armedNow = () => (window.__devinppArm[takeoverKey] || 0) > Date.now() - 8000;
+      const canTake = canInterruptLocal(l) && l.lockOwner === 'external' || assessment.status === 'needs_rescue';
+      const stColor = assessment.status === 'needs_rescue' ? 'var(--dpp-red)' : assessment.status === 'working' ? 'var(--dpp-green)' : 'var(--dpp-amber)';
+      const dotEl = el('span', '');
+      dotEl.style.cssText = 'width:7px;height:7px;border-radius:50%;background:' + stColor + ';flex-shrink:0;';
+      const titleEl = el('span', 'dpp-title', '');
+      titleEl.textContent = short(l.title || l.id, 34);
+      titleEl.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      titleRow.appendChild(dotEl);
+      titleRow.appendChild(titleEl);
+      card.appendChild(titleRow);
+      const repoText = l.repoName ? String(l.repoName) + (l.gitBranch ? '@' + String(l.gitBranch) : '') : '';
+      const ctxPct = l.contextWindow && l.tokens ? Math.min(999, Math.round((l.tokens / l.contextWindow) * 100)) : null;
+      const detailBits = [assessment.label || assessment.status || ''];
+      if (repoText) detailBits.push(repoText);
+      if (ctxPct != null) detailBits.push('ctx ' + ctxPct + '%');
+      if (l.liveHook && l.liveHook.toolName) detailBits.push(l.liveHook.toolName);
+      card.appendChild(paletteNote(detailBits.filter(Boolean).join(' · ')));
+      const rescue = rescueInfoFor(l.id);
+      if (rescue) {
+        const rn = paletteNote(rescue.label);
+        rn.style.color = rescue.color || 'var(--dpp-fg-2)';
+        rn.title = rescue.title;
+        card.appendChild(rn);
+      }
+      const btnRow = document.createElement('div');
+      btnRow.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;';
+      btnRow.appendChild(actionBtn('排队下轮', '当前回合结束后自动续跑下一条 prompt（/api/chain/add FIFO）', () => {
+        const text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
+        if (!text) return;
+        postPaletteCommand('/api/chain/add', { sessionId: l.id, prompt: text }, '排队下轮');
+      }));
+      if (canTake) {
+        const takeBtn = actionBtn(armedNow() ? '确认中断' : '接管', armedNow() ? '再次点击会强制关闭当前 ACP/Desktop 句柄；若 session 正在生成，当前回合会被取消。确认后开始 watch。' : '检测到外部句柄占用。强制接管可能取消正在生成的回合；第一次点击仅进入确认状态。', (ev, btn) => {
+          if (!armedNow()) {
+            window.__devinppArm[takeoverKey] = Date.now();
+            btn.textContent = '确认中断';
+            btn.classList.add('danger');
+            return;
+          }
+          delete window.__devinppArm[takeoverKey];
+          btn.textContent = '接管中';
+          fetch('http://127.0.0.1:' + port + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
+            .then(() => { btn.textContent = '已接管'; })
+            .catch(() => { btn.textContent = '失败'; });
+        }, armedNow());
+        btnRow.appendChild(takeBtn);
+      } else if (!l.watching) {
+        btnRow.appendChild(actionBtn('观察', '让 Devin++ watch 这个 session，记录用量并在上下文危险时自动压缩', () => {
+          if (!confirm('让 Devin++ watch ' + l.id + '？这会接管本地 ACP 观察，不会发送新 prompt。')) return;
+          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(l.id), localWriteInit())
+            .then(() => commandFeedback('已开始观察', '#00ec7e'))
+            .catch(() => commandFeedback('观察失败', '#f53b3a'));
+        }));
+      }
+      if (rescue && rescue.kind === 'pending') {
+        const cancelKey = 'cancel:' + l.id;
+        const armedCancel = () => (window.__devinppArm[cancelKey] || 0) > Date.now() - 8000;
+        const cancelBtn = actionBtn(armedCancel() ? '确认取消' : '取消续跑', '取消这个 session 尚未发送的自动续跑。已发送给模型的 prompt 无法撤回；第一次点击仅确认。', (ev, btn) => {
+          if (!armedCancel()) {
+            window.__devinppArm[cancelKey] = Date.now();
+            btn.textContent = '确认取消';
+            btn.classList.add('danger');
+            return;
+          }
+          delete window.__devinppArm[cancelKey];
+          btn.textContent = '取消中';
+          fetch('http://127.0.0.1:' + port + '/api/queue/cancel', localWriteInit({ sessionId: l.id }))
+            .then(async (r) => {
+              const body = await r.json().catch(() => ({}));
+              btn.textContent = r.ok && body.cancelled ? '已取消' : '失败';
+            })
+            .catch(() => { btn.textContent = '失败'; });
+        }, armedCancel());
+        btnRow.appendChild(cancelBtn);
+      }
+      card.appendChild(btnRow);
+      list.appendChild(card);
+    }
+    // quick actions
+    const topLocal = interesting[0] || localsList[0] || null;
+    const workspace = topLocal ? String(topLocal.working_directory || topLocal.cwd || '') : '';
+    const quickCard = paletteCard('快捷操作');
+    const qRow = document.createElement('div');
+    qRow.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;';
+    qRow.appendChild(actionBtn('独立复审', 'Trigger Independent Diff Review · /api/review', () => {
+      if (!workspace) { commandFeedback('没有可用本地 workspace，无法触发 review', '#f53b3a'); return; }
+      postPaletteCommand('/api/review', { cwd: workspace, kind: 'review', sourceSessionId: topLocal && topLocal.id || null }, 'Independent Diff Review');
+    }));
+    qRow.appendChild(actionBtn('交接快照', 'Trigger Fresh Handoff Brief · /api/session/handoff', () => {
+      if (!topLocal || !topLocal.id) { commandFeedback('没有可用本地 session，无法触发 handoff', '#f53b3a'); return; }
+      postPaletteCommand('/api/session/handoff', { sessionId: topLocal.id }, 'Fresh Handoff Brief');
+    }));
+    qRow.appendChild(actionBtn('Open Desktop Diagnostics (#25 / #34)', 'process RAM watchdog, skills health, logs, credential audit · ?tab=boost&sub=diagnostics', () => {
+      window.open('http://127.0.0.1:' + port + '/?tab=boost&sub=diagnostics', '_blank');
+      closeCommandPalette();
+    }));
+    qRow.appendChild(actionBtn('打开完整窗口', '打开原生 macOS 窗口（devinpp://open 由菜单栏应用接管）；未安装时回退浏览器', () => {
+      // devinpp://open raises the native NSWindow via the menu bar app; browser fallback fires only if nothing handles it
+      try { window.open('devinpp://open', '_blank'); } catch (e) {}
+      closeCommandPalette();
+    }));
+    quickCard.appendChild(qRow);
+    list.appendChild(quickCard);
+    // Queue Next Prompt for Active Session (#62) — kept as a discoverable full-row action
+    if (topLocal && topLocal.id) {
+      list.appendChild(paletteRow('Queue Next Prompt for Active Session (#62)', 'FIFO chain: ' + (topLocal.title || topLocal.id), () => {
+        const text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
+        if (!text) return;
+        postPaletteCommand('/api/chain/add', { sessionId: topLocal.id, prompt: text }, 'Queue Next Prompt');
+      }, '#00ec7e'));
+    }
+    // 24h usage rows
+    const usageRowsHere = getUsageRows();
+    if (usageRowsHere.length) {
+      const usageCard = paletteCard('24h 本地模型用量（观测非账单）');
+      for (const row of usageRowsHere.slice(0, 4)) {
+        const total = Number(row.input || 0) + Number(row.cache || 0);
+        const official = row.free === true ? '免费' : row.free === false ? '付费' : '?';
+        const lineEl = document.createElement('div');
+        lineEl.className = 'dpp-row';
+        const l1 = el('span', '', short(row.label || row.model, 22));
+        l1.style.cssText = 'flex:1;font-size:11px;color:var(--dpp-fg-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        const l2 = el('span', '', official + ' · in+cache ' + fmtStatusNum(total));
+        l2.style.cssText = 'font-size:10.5px;color:var(--dpp-fg-muted);font-variant-numeric:tabular-nums;';
+        lineEl.appendChild(l1);
+        lineEl.appendChild(l2);
+        usageCard.appendChild(lineEl);
+      }
+      usageCard.title = usageChipTitle();
+      list.appendChild(usageCard);
+    }
+  }
+
   function renderCliBridgeTab(list, filter) {
     const t = dppTheme();
     const apply = (snap) => {
@@ -1210,60 +1311,6 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     list.appendChild(loading);
     paletteFetch('cli', '/api/cli-bridge', apply);
   }
-  function renderPromptsTab(list, filter) {
-    const t = dppTheme();
-    const apply = (data) => {
-      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'prompts') return;
-      list.textContent = '';
-      const presets = (data.presets || []).filter((p) => !filter || (p.slug + ' ' + p.title + ' ' + p.description).toLowerCase().indexOf(filter) >= 0);
-      const head = paletteNote('在 Devin 输入框输入 /pp:<slug> <参数> 后按 ⌘⇧Enter 即可就地展开；或点击下方按钮直接填入。');
-      head.style.padding = '2px 6px 6px';
-      list.appendChild(head);
-      for (const p of presets.slice(0, 12)) {
-        const card = document.createElement('div');
-        card.style.cssText = 'border:1px solid ' + t.border + ';border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
-        const top = document.createElement('div');
-        top.style.cssText = 'display:flex;align-items:center;gap:7px;';
-        const slug = document.createElement('span');
-        slug.style.cssText = 'font-size:10px;padding:2px 6px;border-radius:99px;background:' + t.inputBg + ';color:' + t.dim + ';font-weight:600;flex-shrink:0;';
-        slug.textContent = '/pp:' + p.slug;
-        const title = document.createElement('span');
-        title.style.cssText = 'flex:1;min-width:0;font-size:12px;font-weight:600;color:' + t.fg + ';overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-        title.textContent = p.title;
-        top.appendChild(slug); top.appendChild(title);
-        card.appendChild(top);
-        if (p.description) {
-          const desc = paletteNote(p.description + ' · 参数: ' + (/\\$1/.test(p.body) ? '$1 $2…' : '$ARGUMENTS'));
-          desc.style.fontSize = '10px';
-          card.appendChild(desc);
-        }
-        const row = document.createElement('div');
-        row.style.cssText = 'display:flex;gap:5px;align-items:center;';
-        const argInput = document.createElement('input');
-        argInput.type = 'text';
-        argInput.placeholder = '输入模板参数，如文件名或问题描述…';
-        argInput.style.cssText = 'flex:1;min-width:0;height:24px;padding:0 8px;border:1px solid ' + t.inputBorder + ';border-radius:7px;outline:none;background:' + t.inputBg + ';color:' + t.fg + ';font:11px/1 Inter,-apple-system,system-ui,sans-serif;';
-        row.appendChild(argInput);
-        row.appendChild(paletteMiniBtn('展开并填入输入框', () => expandPresetAndInsert(p.slug, argInput.value), { primary: true }));
-        argInput.addEventListener('keydown', (ev) => {
-          if (ev.key === 'Enter') { ev.preventDefault(); expandPresetAndInsert(p.slug, argInput.value); }
-          ev.stopPropagation();
-        });
-        card.appendChild(row);
-        list.appendChild(card);
-      }
-      if (!presets.length) {
-        const empty = paletteNote('没有匹配的模板');
-        empty.style.padding = '16px';
-        list.appendChild(empty);
-      }
-    };
-    list.textContent = '';
-    const loading = paletteNote('正在读取提示词模板…');
-    loading.style.padding = '16px';
-    list.appendChild(loading);
-    paletteFetch('prompts', '/api/prompts', apply);
-  }
   function renderTasksTab(list, filter) {
     const t = dppTheme();
     const statusMeta = { todo: ['待办', '#8a8f98'], in_progress: ['进行中', '#00ec7e'], review: ['待验收', '#d9a13c'], done: ['已完成', '#8a8f98'] };
@@ -1329,142 +1376,346 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     list.appendChild(loading);
     paletteFetch('tasks', '/api/tasks', apply);
   }
+  // ---- prompts studio view ---------------------------------------------------
+  function renderPromptsStudio(list, filter) {
+    const apply = (data) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'prompts') return;
+      if (window.__devinppPromptEditing) return;
+      list.textContent = '';
+      const presets = (data && data.presets) || [];
+      const q = String(filter || '').toLowerCase();
+      const matched = presets.filter((p) => !q || (p.slug + ' ' + p.title + ' ' + (p.description || '')).toLowerCase().indexOf(q) >= 0);
+      // top control row: create button
+      const ctrlRow = document.createElement('div');
+      ctrlRow.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:8px;';
+      ctrlRow.appendChild(actionBtn('+ 新建模板', '创建自定义提示词模板', () => renderPromptEditor(list, null)));
+      list.appendChild(ctrlRow);
+      if (!matched.length) {
+        list.appendChild(paletteNote('没有匹配的模板。输入 /pp:<slug> 加参数后按 ⌘⇧Enter 也可以直接在输入框展开。'));
+      }
+      for (const p of matched) {
+        const card = paletteCard(null);
+        const headRow = document.createElement('div');
+        headRow.style.cssText = 'display:flex;align-items:center;gap:7px;cursor:pointer;';
+        const slug = el('span', 'dpp-slug', '/pp:' + p.slug);
+        const titleEl = el('span', 'dpp-title', '');
+        titleEl.textContent = p.title;
+        titleEl.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        headRow.appendChild(slug);
+        headRow.appendChild(titleEl);
+        if (p.customized) {
+          const cust = el('span', 'dpp-slug', '已自定义');
+          cust.style.color = 'var(--dpp-amber)';
+          headRow.appendChild(cust);
+        }
+        const expander = el('span', 'dpp-muted', '▸');
+        headRow.appendChild(expander);
+        card.appendChild(headRow);
+        const detail = document.createElement('div');
+        detail.style.display = 'none';
+        detail.appendChild(paletteNote(p.description || ''));
+        const argInput = document.createElement('input');
+        argInput.type = 'text';
+        argInput.placeholder = '补充上下文 / 参数（可留空直接填入）';
+        argInput.style.marginTop = '5px';
+        detail.appendChild(argInput);
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;';
+        const fillBtn = actionBtn('填入输入框', '展开模板并安全填入 Devin 输入框（Slate 事务，可 ⌘Z 撤销）', () => {
+          expandPresetAndInsert(p.slug, argInput.value || '');
+        });
+        fillBtn.classList.add('primary');
+        btnRow.appendChild(fillBtn);
+        btnRow.appendChild(actionBtn('复制', '展开后复制到剪贴板', () => {
+          fetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: p.slug, args: argInput.value || '' }))
+            .then(async (r) => {
+              const body = await r.json().catch(() => ({}));
+              if (!r.ok || !body.ok) throw new Error(body.error || 'expand failed');
+              try { await navigator.clipboard.writeText(body.text); } catch (e) {}
+              commandFeedback('已复制展开结果', '#00ec7e');
+            })
+            .catch((e) => commandFeedback('复制失败: ' + String(e && e.message || e).slice(0, 120), '#f53b3a'));
+        }));
+        btnRow.appendChild(actionBtn('编辑', '编辑此模板（内置模板将保存为自定义覆盖）', () => renderPromptEditor(list, p)));
+        if (p.builtin && p.customized) {
+          btnRow.appendChild(actionBtn('恢复默认', '恢复为内置默认模板（删除自定义覆盖）', () => {
+            palettePost('/api/prompts/reset', { slug: p.slug }, '恢复默认 /pp:' + p.slug, 'prompts');
+          }));
+        }
+        if (!p.builtin) {
+          btnRow.appendChild(actionBtn('删除', '删除此自定义模板', () => {
+            if (!confirm('删除模板 /pp:' + p.slug + '？')) return;
+            palettePost('/api/prompts/delete', { id: p.id }, '删除模板', 'prompts');
+          }, true));
+        }
+        detail.appendChild(btnRow);
+        card.appendChild(detail);
+        let open = false;
+        headRow.onclick = () => {
+          open = !open;
+          detail.style.display = open ? 'block' : 'none';
+          expander.textContent = open ? '▾' : '▸';
+          if (open) setTimeout(() => { try { argInput.focus(); } catch (e) {} }, 0);
+        };
+        list.appendChild(card);
+      }
+    };
+    paletteFetch('prompts', '/api/prompts', apply);
+  }
+  function renderPromptEditor(list, preset) {
+    window.__devinppPromptEditing = true;
+    list.textContent = '';
+    const card = paletteCard(preset ? '编辑模板 /pp:' + preset.slug : '新建提示词模板');
+    const nameLabel = el('span', 'dpp-label', '名称');
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.value = preset ? preset.title : '';
+    nameInput.placeholder = '例如：深度复盘';
+    const slugLabel = el('span', 'dpp-label', '英文短名 slug（小写字母/数字/连字符）');
+    const slugInput = document.createElement('input');
+    slugInput.type = 'text';
+    slugInput.value = preset ? preset.slug : '';
+    slugInput.placeholder = '例如：deep-review';
+    slugInput.disabled = !!(preset && preset.builtin);
+    const descLabel = el('span', 'dpp-label', '一句话说明');
+    const descInput = document.createElement('input');
+    descInput.type = 'text';
+    descInput.value = preset ? (preset.description || '') : '';
+    const bodyLabel = el('span', 'dpp-label', '模板内容（支持 $ARGUMENTS、$1..$9、$NAME 命名参数）');
+    const bodyInput = document.createElement('textarea');
+    bodyInput.rows = 7;
+    bodyInput.value = preset ? preset.body : '';
+    if (preset && preset.builtin && preset.originalBody) {
+      const orig = paletteNote('内置默认原文：\\n' + preset.originalBody);
+      orig.style.cssText += ';max-height:120px;overflow-y:auto;border:1px dashed var(--dpp-border);border-radius:7px;padding:6px;';
+      card.appendChild(orig);
+    }
+    for (const pair of [[nameLabel, nameInput], [slugLabel, slugInput], [descLabel, descInput], [bodyLabel, bodyInput]]) {
+      card.appendChild(pair[0]);
+      card.appendChild(pair[1]);
+    }
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;gap:6px;margin-top:8px;';
+    const saveBtn = actionBtn('保存模板', '', () => {
+      const slug = slugInput.value.trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(slug)) { commandFeedback('slug 只能是小写字母/数字/连字符', '#f53b3a'); return; }
+      if (!nameInput.value.trim() || !bodyInput.value.trim()) { commandFeedback('名称和内容不能为空', '#f53b3a'); return; }
+      palettePost('/api/prompts', {
+        ...(preset && preset.id && !preset.builtin ? { id: preset.id } : {}),
+        slug,
+        title: nameInput.value.trim(),
+        description: descInput.value.trim(),
+        body: bodyInput.value,
+      }, '保存模板', 'prompts');
+      window.__devinppPromptEditing = false;
+      setTimeout(() => { if (commandPaletteOpen()) renderCommandPalette(); }, 350);
+    });
+    saveBtn.classList.add('primary');
+    btnRow.appendChild(saveBtn);
+    btnRow.appendChild(actionBtn('取消', '', () => {
+      window.__devinppPromptEditing = false;
+      renderCommandPalette();
+    }));
+    card.appendChild(btnRow);
+    list.appendChild(card);
+    setTimeout(() => { try { nameInput.focus(); } catch (e) {} }, 0);
+  }
+  // ---- enhance view: cli-exclusive capabilities ------------------------------
+  function renderEnhanceView(list) {
+    const subtabs = [['sandbox', '沙箱新会话'], ['config', '配置与 MCP'], ['forward', '云端转发'], ['tasks', '任务 T-N']];
+    if (!window.__devinppEnhanceSub) window.__devinppEnhanceSub = 'sandbox';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:5px;margin-bottom:9px;flex-wrap:wrap;';
+    for (const def of subtabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dpp-subtab' + (window.__devinppEnhanceSub === def[0] ? ' on' : '');
+      btn.textContent = def[1];
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        window.__devinppEnhanceSub = def[0];
+        renderCommandPalette();
+      };
+      bar.appendChild(btn);
+    }
+    list.appendChild(bar);
+    const host = document.createElement('div');
+    list.appendChild(host);
+    if (window.__devinppEnhanceSub === 'config') {
+      renderCliBridgeTab(host, '');
+    } else if (window.__devinppEnhanceSub === 'tasks') {
+      renderTasksTab(host, '');
+    } else if (window.__devinppEnhanceSub === 'forward') {
+      renderForwardSub(host);
+    } else {
+      renderSandboxSub(host);
+    }
+  }
+  function renderSandboxSub(host) {
+    const card = paletteCard('沙箱隔离新会话');
+    card.appendChild(paletteNote('通过 devin CLI 启动独立后台会话：macOS Seatbelt 沙箱 + 自选权限模式。Desktop 界面做不到这一层隔离。'));
+    const promptLabel = el('span', 'dpp-label', '任务 prompt');
+    const promptInput = document.createElement('textarea');
+    promptInput.rows = 4;
+    promptInput.placeholder = '例如：审计 src/ 目录的外部输入校验，只报告真实可利用问题';
+    const cwdLabel = el('span', 'dpp-label', '工作目录（可留空）');
+    const cwdInput = document.createElement('input');
+    cwdInput.type = 'text';
+    cwdInput.placeholder = '/Users/you/project';
+    const modelLabel = el('span', 'dpp-label', '模型（可留空用默认）');
+    const modelInput = document.createElement('input');
+    modelInput.type = 'text';
+    modelInput.placeholder = 'swe-2.1-medium';
+    card.appendChild(promptLabel);
+    card.appendChild(promptInput);
+    card.appendChild(cwdLabel);
+    card.appendChild(cwdInput);
+    card.appendChild(modelLabel);
+    card.appendChild(modelInput);
+    const modeLabel = el('span', 'dpp-label', '权限模式');
+    card.appendChild(modeLabel);
+    let mode = 'smart';
+    const modeRow = document.createElement('div');
+    modeRow.style.cssText = 'display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;';
+    const modeBtns = [];
+    for (const m of ['smart', 'accept-edits', 'normal', 'dangerous']) {
+      const b = paletteMiniBtn(m, () => {
+        mode = m;
+        for (const x of modeBtns) x.classList.toggle('on', x === b);
+      }, { primary: m === mode });
+      if (m === mode) b.classList.add('on');
+      modeBtns.push(b);
+      modeRow.appendChild(b);
+    }
+    card.appendChild(modeRow);
+    let sandboxOn = true;
+    const sandRow = document.createElement('div');
+    sandRow.style.cssText = 'display:flex;align-items:center;gap:7px;margin-bottom:7px;';
+    const sandToggle = paletteMiniBtn('Seatbelt 沙箱 · 开', () => {
+      sandboxOn = !sandboxOn;
+      sandToggle.textContent = sandboxOn ? 'Seatbelt 沙箱 · 开' : 'Seatbelt 沙箱 · 关';
+      sandToggle.classList.toggle('on', sandboxOn);
+    }, { primary: true });
+    sandToggle.classList.add('on');
+    sandRow.appendChild(sandToggle);
+    card.appendChild(sandRow);
+    const launchBtn = actionBtn('启动沙箱会话', 'POST /api/cli-bridge/launch-session — 后台独立运行，不占用当前窗口', () => {
+      const promptText = promptInput.value.trim();
+      if (!promptText) { commandFeedback('prompt 不能为空', '#f53b3a'); return; }
+      palettePost('/api/cli-bridge/launch-session', {
+        prompt: promptText,
+        ...(cwdInput.value.trim() ? { cwd: cwdInput.value.trim() } : {}),
+        ...(modelInput.value.trim() ? { model: modelInput.value.trim() } : {}),
+        permissionMode: mode,
+        sandbox: sandboxOn,
+      }, '沙箱会话启动', null);
+    });
+    launchBtn.classList.add('primary');
+    card.appendChild(launchBtn);
+    host.appendChild(card);
+  }
+  function renderForwardSub(host) {
+    const apply = (snap) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'enhance' || window.__devinppEnhanceSub !== 'forward') return;
+      host.textContent = '';
+      const fwd = (snap && snap.forwards) || [];
+      const card = paletteCard('云端盒子端口转发 (devin forward)');
+      if (!fwd.length) card.appendChild(paletteNote('当前没有活跃转发。'));
+      for (const f of fwd) {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'dpp-row';
+        const link = document.createElement('span');
+        link.textContent = 'http://127.0.0.1:' + f.localPort + ' → :' + f.remotePort + ' · ' + (f.status || '');
+        link.style.cssText = 'flex:1;font-size:11px;color:var(--dpp-blue);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        link.onclick = () => window.open(f.url, '_blank');
+        rowEl.appendChild(link);
+        if (f.status === 'running') {
+          rowEl.appendChild(actionBtn('停止', '', () => palettePost('/api/cli-bridge/forward/stop', { id: f.id }, '停止转发', 'cli')));
+        }
+        card.appendChild(rowEl);
+      }
+      const form = document.createElement('div');
+      form.style.cssText = 'display:flex;flex-direction:column;gap:5px;margin-top:7px;border-top:1px solid var(--dpp-border);padding-top:7px;';
+      const sessInput = document.createElement('input');
+      sessInput.type = 'text';
+      sessInput.placeholder = '云端 Session ID';
+      const portRow = document.createElement('div');
+      portRow.style.cssText = 'display:flex;gap:5px;';
+      const lp = document.createElement('input');
+      lp.type = 'text';
+      lp.placeholder = '本地端口';
+      const rp = document.createElement('input');
+      rp.type = 'text';
+      rp.placeholder = '远端端口';
+      portRow.appendChild(lp);
+      portRow.appendChild(rp);
+      const startBtn = actionBtn('启动转发', '', () => {
+        palettePost('/api/cli-bridge/forward/start', {
+          session: sessInput.value.trim(),
+          localPort: Number(lp.value),
+          remotePort: Number(rp.value),
+        }, '启动转发', 'cli');
+      });
+      startBtn.classList.add('primary');
+      form.appendChild(sessInput);
+      form.appendChild(portRow);
+      form.appendChild(startBtn);
+      card.appendChild(form);
+      host.appendChild(card);
+    };
+    paletteFetch('cli', '/api/cli-bridge', apply);
+  }
+  // ---- palette root renderer --------------------------------------------------
   function renderCommandPalette() {
     const palette = document.querySelector(CMD_PALETTE_SELECTOR);
     if (!palette) return;
     const list = palette.querySelector('[data-role="list"]');
-    const input = palette.querySelector('[data-role="filter"]');
     if (!list) return;
-    const t = installHudStyle();
-    palette.style.borderColor = t.border;
-    palette.style.background = t.surface;
-    palette.style.color = t.fg;
-    palette.style.boxShadow = t.shadow;
-    const activeTab = window.__devinppPaletteTab || 'actions';
+    installHudStyle();
+    const activeTab = window.__devinppPaletteTab || 'status';
     for (const tabBtn of palette.querySelectorAll('[data-role="tab"]')) {
-      const on = tabBtn.getAttribute('data-tab') === activeTab;
-      tabBtn.classList.toggle('on', on);
-      tabBtn.style.background = on ? t.primary : 'transparent';
-      tabBtn.style.color = on ? t.primaryFg : t.dim;
+      tabBtn.classList.toggle('on', tabBtn.getAttribute('data-tab') === activeTab);
     }
-    if (activeTab === 'cli') {
-      const f = String(input && input.value || '').trim().toLowerCase();
-      renderCliBridgeTab(list, f);
-      return;
-    }
-    if (activeTab === 'prompts') {
-      const f = String(input && input.value || '').trim().toLowerCase();
-      renderPromptsTab(list, f);
-      return;
-    }
-    if (activeTab === 'tasks') {
-      const f = String(input && input.value || '').trim().toLowerCase();
-      renderTasksTab(list, f);
-      return;
-    }
-    const current = window.__devinppCmdPaletteState || state || {};
-    const filter = String(input && input.value || '').trim().toLowerCase();
-    const port = current.port || 3426;
-    const locals = Array.isArray(current.locals) ? current.locals : [];
-    let selectedId = null;
-    try { selectedId = localStorage.getItem('devinpp.hud.local.selected'); } catch (e) {}
-    const interesting = locals.filter((l) => {
-      const status = l && l.assessment && l.assessment.status;
-      return status === 'working' || status === 'possibly_active' || status === 'waiting_question' || status === 'waiting_permission' || status === 'needs_rescue' || (l && l.liveHook && l.liveHook.doomLoop && l.liveHook.doomLoop.active);
-    });
-    const topLocal = locals.find((l) => l && l.id === selectedId) || interesting[0] || locals[0] || null;
-    const workspace = topLocal ? String(topLocal.working_directory || topLocal.cwd || '') : '';
-    const matches = (parts) => !filter || parts.join(' ').toLowerCase().indexOf(filter) >= 0;
-    const openPage = (suffix) => {
-      window.open('http://127.0.0.1:' + port + '/' + (suffix || ''), '_blank');
-      closeCommandPalette();
-    };
-    const actions = [
-      { title: 'Open Mission Control', detail: 'Devin++ console home', keywords: 'mission control console home', run: () => openPage('') },
-      { title: 'Open Boost / Fleet / Hygiene', detail: 'parallel fleet, boost controls, storage hygiene', keywords: 'boost fleet hygiene storage worktree arena', run: () => openPage('?tab=boost') },
-      { title: 'Open Global Search', detail: 'search local session history', keywords: 'search global transcript fts', run: () => openPage('?tab=search') },
-      {
-        title: 'Trigger Independent Diff Review',
-        detail: workspace ? 'workspace: ' + workspace : 'no local workspace available',
-        keywords: 'review independent diff code review workspace ' + workspace,
-        run: () => {
-          if (!workspace) { commandFeedback('没有可用本地 workspace，无法触发 review', '#f53b3a'); return; }
-          postPaletteCommand('/api/review', { cwd: workspace, kind: 'review', sourceSessionId: topLocal && topLocal.id || null }, 'Independent Diff Review');
-        },
-      },
-      {
-        title: 'Trigger Fresh Handoff Brief',
-        detail: topLocal ? 'session: ' + (topLocal.title || topLocal.id) : 'no local session available',
-        keywords: 'fresh handoff brief continue session ' + (topLocal ? topLocal.id : ''),
-        run: () => {
-          if (!topLocal || !topLocal.id) { commandFeedback('没有可用本地 session，无法触发 handoff', '#f53b3a'); return; }
-          postPaletteCommand('/api/session/handoff', { sessionId: topLocal.id }, 'Fresh Handoff Brief');
-        },
-      },
-      {
-        title: 'Queue Next Prompt for Active Session (#62)',
-        detail: topLocal ? 'FIFO chain: ' + (topLocal.title || topLocal.id) : 'no local session available',
-        keywords: 'queue next prompt chain active session steer mid-turn ' + (topLocal ? topLocal.id : ''),
-        run: () => {
-          if (!topLocal || !topLocal.id) { commandFeedback('没有可用本地 session，无法排队', '#f53b3a'); return; }
-          const text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
-          if (!text) return;
-          postPaletteCommand('/api/chain/add', { sessionId: topLocal.id, prompt: text }, 'Queue Next Prompt');
-        },
-      },
-      { title: '打开 Devin++ 完整控制台', detail: 'Mission Control 主界面', keywords: 'console mission control home 控制台', run: () => openPage('') },
-      { title: '打开配置体检', detail: 'doctor checks & one-click fixes', keywords: 'doctor config 体检 修复', run: () => openPage('?tab=settings&sub=doctor') },
-      { title: '费用保护 · 仅提醒', detail: '超支时通知你，不自动干预', keywords: 'cost policy 费用 省钱 额度', run: () => postPaletteCommand('/api/policy', { mode: 'warn', requireStandardSpeed: false }, '费用保护 仅提醒') },
-      { title: '费用保护 · 温和省钱', detail: '优先免费/缓存友好模型', keywords: 'cost policy 费用 省钱 额度', run: () => postPaletteCommand('/api/policy', { mode: 'enforce', requireStandardSpeed: false }, '费用保护 温和省钱') },
-      { title: '费用保护 · 严格免费', detail: '严格免费模型 + 标准速度', keywords: 'cost policy 费用 省钱 额度 严格', run: () => postPaletteCommand('/api/policy', { mode: 'enforce', requireStandardSpeed: true }, '费用保护 严格免费') },
-      { title: '检测限流状态', detail: 'probe current rate-limit truth', keywords: 'rate limit probe 限流 检测', run: () => postPaletteCommand('/api/probe', {}, '限流探测') },
-      { title: 'Open Desktop Diagnostics (#25 / #34)', detail: 'process RAM watchdog, skills health, logs, credential audit', keywords: 'diagnostics desktop ram acp renderer skills logs secrets', run: () => openPage('?tab=boost&sub=diagnostics') },
-    ].filter((action) => matches([action.title, action.detail, action.keywords]));
+    if (window.__devinppPromptEditing && activeTab === 'prompts') return;
     list.textContent = '';
-    if (actions.length) {
-      list.appendChild(paletteSection('QUICK ACTIONS'));
-      for (const action of actions) list.appendChild(paletteRow(action.title, action.detail, action.run, '#00ec7e'));
+    if (activeTab === 'prompts') {
+      renderPromptsStudio(list, '');
+    } else if (activeTab === 'enhance') {
+      renderEnhanceView(list);
+    } else {
+      renderStatusView(list);
     }
-    const sessionRows = interesting.filter((l) => matches([
-      l.id || '',
-      l.title || '',
-      l.assessment && l.assessment.label || '',
-      l.liveHook && l.liveHook.toolName || '',
-      l.liveHook && l.liveHook.toolSummary || '',
-      l.repoName || '',
-      l.gitBranch || '',
-    ])).slice(0, 8);
-    if (sessionRows.length) {
-      list.appendChild(paletteSection('ACTIVE / WAITING LOCAL SESSIONS'));
-      for (const l of sessionRows) {
-        const assessment = l.assessment || {};
-        const liveHook = l.liveHook || {};
-        const doom = liveHook.doomLoop && liveHook.doomLoop.active;
-        const ctxPct = l.contextWindow && l.tokens ? Math.min(999, Math.round((l.tokens / l.contextWindow) * 100)) : null;
-        const stateText = assessment.label || assessment.status || 'unknown';
-        const hookStateText = liveHook.state ? 'hook ' + liveHook.state : '';
-        const toolText = [liveHook.toolName, liveHook.toolSummary].filter(Boolean).join(' · ');
-        const repoText = l.repoName ? String(l.repoName) + (l.gitBranch ? '@' + String(l.gitBranch) : '') : '';
-        const detail = stateText + (repoText ? ' · ' + repoText : '') + (l.unread === true ? ' · 未读' : '') + (hookStateText ? ' · ' + hookStateText : '') + (toolText ? ' · ' + toolText : '') + (ctxPct != null ? ' · ctx ' + ctxPct + '%' : '') + (doom ? ' · doom-loop' : '');
-        list.appendChild(paletteRow(l.title || l.id, detail, () => {
-          const anchor = document.querySelector('a[href*="' + l.id + '"]');
-          if (anchor) anchor.click();
-          else window.open('http://127.0.0.1:' + port + '/#session-' + encodeURIComponent(l.id), '_blank');
-          closeCommandPalette();
-        }, doom ? '#f53b3a' : l.unread === true || assessment.status === 'waiting_question' || assessment.status === 'waiting_permission' || assessment.status === 'needs_rescue' ? '#d9a13c' : '#00ec7e'));
-      }
-    }
-    if (!actions.length && !sessionRows.length) {
-      const empty = document.createElement('div');
-      empty.style.cssText = 'padding:18px;text-align:center;color:rgba(255,255,255,0.4);font-size:12px;';
-      empty.textContent = '没有匹配的命令或 session';
-      list.appendChild(empty);
+    const fb = window.__devinppFeedback;
+    const statusEl = palette.querySelector('[data-role="status"]');
+    if (statusEl && fb && Date.now() - fb.at < 8000) {
+      statusEl.textContent = fb.text;
+      statusEl.style.color = fb.color || 'var(--dpp-fg-muted)';
+      statusEl.style.display = 'block';
     }
   }
-  installCommandPaletteHotkey();
-  function fmtStatusNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); }
-  renderStatusStrip();
 
+  // ---- sidebar enrichment (verified ground-truth scraping) -----------------
+  function findMount() {
+    const aside = document.querySelector('aside') || document.querySelector('[class*="sidebar"]');
+    if (aside) return { kind: 'sidebar', el: aside };
+    return { kind: 'fallback', el: document.body };
+  }
+  function renderSidebarPanel() {
+    const ID = 'devinpp-hud';
+    const mount = findMount();
+    let panel = document.getElementById(ID);
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = ID;
+      panel.setAttribute('data-devinpp-ext', 'sidebar-hud');
+      panel.style.cssText = 'margin:6px 8px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);font-size:12px;line-height:1.5;color:rgba(255,255,255,0.62);';
+      mount.el.insertBefore(panel, mount.el.firstChild);
+    }
+    panel.textContent = '';
+    const rows = readSidebarSessions();
+    const openUuid = openSessionUuid();
+    const cloud = window.__devinppCloud;
+    const inSidebar = mount.kind.startsWith('sidebar') && panel.parentElement === mount.el;
   if (inSidebar) {
     let expanded = false;
     try { expanded = localStorage.getItem('devinpp.hud.expanded') === '1'; } catch (e) {}
@@ -1491,7 +1742,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       head.appendChild(q);
     }
     panel.appendChild(head);
-    if (!expanded) return 'devinpp-hud-ok';
+    if (!expanded) return;
     // open-session detail block — every number traced to the billing API
     if (openUuid && cloud.sessions[openUuid]) {
       const c = cloud.sessions[openUuid];
@@ -1562,12 +1813,12 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         meta.textContent = '…';
       }
       rowEl.appendChild(dot); rowEl.appendChild(name); rowEl.appendChild(meta);
-      rowEl.onclick = () => { const a = r.el ? r.el.querySelector('a[href*=\"' + r.uuid + '\"]') : null; if (a) a.click(); };
+      rowEl.onclick = () => { const a = r.el ? r.el.querySelector('a[href*=\\"' + r.uuid + '\\"]') : null; if (a) a.click(); };
       rowEl.style.cursor = 'pointer';
       panel.appendChild(rowEl);
     }
     // local sessions — passive monitoring, expandable detail, live-merge from devinpp ledger
-    const locals = (state && state.locals) || [];
+    const locals = (cur && cur.locals) || [];
     if (locals.length) {
       const selKey = 'devinpp.hud.localSel';
       let sel = null;
@@ -1580,8 +1831,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       lhead.title = '数据源: sessions.db（只读被动监控）+ devinpp watch ledger（实时指标）';
       panel.appendChild(lhead);
       const ledgerBySess = {};
-      for (const ls of ((state && state.sessions) || [])) ledgerBySess[ls.id || ''] = ls;
-      function fmtNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); }
+      for (const ls of ((cur && cur.sessions) || [])) ledgerBySess[ls.id || ''] = ls;
+      function fmtNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\\.0$/, '') + 'k' : String(n); }
       function fmtDur(sec) { if (sec < 60) return sec + 's'; if (sec < 3600) return Math.floor(sec / 60) + 'm' + (sec % 60 ? ' ' + (sec % 60) + 's' : ''); return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm'; }
       for (const l of locals.slice(0, 5)) {
         const liveRaw = ledgerBySess[l.id] || null;
@@ -1651,9 +1902,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             delete window.__devinppArm[cancelKey];
             cancel.disabled = true;
             cancel.textContent = '取消中';
-            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue/cancel', {
+            fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue/cancel', {
               method: 'POST',
-              headers: { 'content-type': 'application/json', 'x-devinpp-token': String((state && state.localWriteToken) || '') },
+              headers: { 'content-type': 'application/json', 'x-devinpp-token': String((cur && cur.localWriteToken) || '') },
               body: JSON.stringify({ sessionId: l.id }),
             })
               .then(async (r) => {
@@ -1677,7 +1928,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           const idx = order.indexOf(currentPriority);
           const next = order[(idx + 1) % order.length];
           prio.disabled = true;
-          fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/priority', localWriteInit({ sessionId: l.id, priority: next }))
+          fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/priority', localWriteInit({ sessionId: l.id, priority: next }))
             .then(() => { prio.textContent = 'P' + next; prio.disabled = false; })
             .catch(() => { prio.textContent = 'P' + currentPriority; prio.disabled = false; });
         };
@@ -1703,7 +1954,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             delete window.__devinppArm[armKey];
             take.disabled = true;
             take.textContent = '启动…';
-            fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
+            fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
               .then(async (r) => {
                 const body = await r.json().catch(() => ({}));
                 take.textContent = !r.ok ? '失败' : body.pending ? '启动中' : '已接管';
@@ -1763,7 +2014,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           kv('ACU 费用', isFree ? '0（官方免费模型）' : '未知 — 本地 session 计费未在任何 API 暴露', isFree ? '#00ec7e' : '#d9a13c', isFree ? '官方模型目录确认免费 — 但消耗速率限制额度，多开会话会互相挤占' : '诚实边界: 无数据源，不做推断');
           kv('额度影响', isFree ? '占用免费模型并发/速率份额' : '?', null, '免费模型限额是按 org 共享的 — 并行 session 会互相触发 429');
           if (rescue) kv('自动续跑', rescue.label, rescue.color, rescue.title);
-          kv('缓存保温', l.cacheKeepaliveAuto ? (state.features?.cacheKeepalive ? '自动开启 · 实验' : '已开启 · 全局关闭') : '关闭/可手动', l.cacheKeepaliveAuto ? '#d9a13c' : null, '实验功能：保温是真实可见的最小 OK prompt，会占用免费模型速率份额');
+          kv('缓存保温', l.cacheKeepaliveAuto ? ((cur.features || {}).cacheKeepalive ? '自动开启 · 实验' : '已开启 · 全局关闭') : '关闭/可手动', l.cacheKeepaliveAuto ? '#d9a13c' : null, '实验功能：保温是真实可见的最小 OK prompt，会占用免费模型速率份额');
           if (isFree || l.cacheKeepaliveAuto) {
             window.__devinppArm = window.__devinppArm || {};
             const cacheRow = document.createElement('div');
@@ -1783,7 +2034,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               }
               delete window.__devinppArm[armKey];
               warm.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id }))
+              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id }))
                 .then(() => { warm.textContent = '已排队'; })
                 .catch(() => { warm.textContent = '失败'; warm.disabled = false; });
             };
@@ -1803,7 +2054,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               }
               delete window.__devinppArm[armKey];
               auto.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id, auto: next }))
+              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id, auto: next }))
                 .then(() => { auto.textContent = next ? '已开启' : '已关闭'; })
                 .catch(() => { auto.textContent = '失败'; auto.disabled = false; });
             };
@@ -1811,7 +2062,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             cacheRow.appendChild(auto);
             det.appendChild(cacheRow);
           }
-          if ((l.watching || isActive || needsRescue) && state.features && state.features.rescueQueue !== false) {
+          if ((l.watching || isActive || needsRescue) && cur.features && cur.features.rescueQueue !== false) {
             const steer = document.createElement('div');
             steer.style.cssText = 'margin-top:8px;display:flex;gap:6px;align-items:center;';
             const input = document.createElement('input');
@@ -1827,7 +2078,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               const text = input.value.trim();
               if (!text) return;
               send.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
+              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
                 .then(async (response) => {
                   const body = await response.json().catch(() => ({}));
                   if (!response.ok) {
@@ -1867,7 +2118,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             btn.onclick = (ev) => {
               ev.stopPropagation();
               btn.disabled = true;
-              fetch('http://127.0.0.1:' + (state && state.port || 3426) + '/api/queue', localWriteInit({ sessionId: l.id }))
+              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue', localWriteInit({ sessionId: l.id }))
                 .then(() => { btn.textContent = '已排队'; })
                 .catch(() => { btn.textContent = '失败'; btn.disabled = false; });
             };
@@ -1894,7 +2145,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       el.style.cssText = 'display:inline-flex;align-items:center;height:22px;padding:0 5px;';
       if (color) el.style.color = color;
       if (title) el.title = title;
-      el.textContent = text;
+      el.appendChild(document.createTextNode(text));
       return el;
     }
     panel.appendChild(item('Devin++', 'rgba(255,255,255,0.55)'));
@@ -1909,12 +2160,203 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     panel.appendChild(item(total + ' ACU' + (counted ? '' : '?'), total === 0 && counted ? '#00ec7e' : '#d9a13c', '已证实 ACU 合计（仅计数有计费数据的 session）'));
     if (cloud.quota) panel.appendChild(item('周 ' + cloud.quota.weekly_percentage + '%', cloud.quota.weekly_percentage >= 80 ? '#f53b3a' : null));
   }
-  return 'devinpp-hud-ok';
+  }
+
+  // ---- tick-time data-plane scheduling ---------------------------------------
+  function runDataPlane() {
+    const rows = readSidebarSessions();
+    const openUuid = openSessionUuid();
+    const now = Date.now();
+    for (const r of rows.slice(0, 8)) {
+      const c = cloud.sessions[r.uuid];
+      if (!c || now - c.at > 60000) {
+        cloud.sessions[r.uuid] = { at: now, billing: c ? c.billing : null, detail: c ? c.detail : null };
+        cloudFetch('billing/usage/session/devin-' + r.uuid, (d) => { cloud.sessions[r.uuid].billing = d; });
+        if (r.uuid === openUuid) cloudFetch('sessions/devin-' + r.uuid, (d) => { cloud.sessions[r.uuid].detail = d; });
+      }
+    }
+    const orgEntry = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\\/api\\/org-[0-9a-f-]+\\//.test(n) || /\\/api\\/organizations\\/org-[0-9a-f-]+/.test(n));
+    const orgM = orgEntry ? orgEntry.match(/\\/(org-[0-9a-f-]+)\\//) : null;
+    const org = orgM ? orgM[1] : null;
+    if (org && now - cloud.quotaAt > 120000) {
+      cloud.quotaAt = now;
+      cloudFetch(org + '/billing/quota/usage', (d) => { cloud.quota = d; });
+    }
+    if (org && now - (cloud.automationsAt || 0) > 120000) {
+      cloud.automationsAt = now;
+      cloudFetch(org + '/automations', (d) => { cloud.automations = Array.isArray(d) ? d : (d && d.automations) || []; });
+    }
+    if (org && (!cloud.actionPollAt || now - cloud.actionPollAt > 5000)) {
+      cloud.actionPollAt = now;
+      pollCloudActions((cur && cur.port) || 3426, org);
+    }
+    if (!cloud.reportedAt || now - cloud.reportedAt > 30000) {
+      cloud.reportedAt = now;
+      const snapshot = {
+        at: new Date(now).toISOString(),
+        source: 'desktop-renderer',
+        orgId: org,
+        quota: cloud.quota,
+        automations: cloud.automations || [],
+        sessions: rows.slice(0, 8).map((r) => {
+          const c = cloud.sessions[r.uuid] || {};
+          const p = parseRow(r.rowText);
+          return {
+            uuid: r.uuid,
+            title: r.title || p.title,
+            sidebarStatus: r.status || p.status,
+            open: r.uuid === openUuid,
+            acuUsed: c.billing ? c.billing.acu_used : null,
+            acuUsedIncludingChildren: c.billing ? c.billing.acu_used_including_child_sessions : null,
+            acuSinceReset: c.billing ? c.billing.acu_used_since_last_reset : null,
+            acuLimit: c.billing ? c.billing.max_acu_limit : null,
+            childSessionCount: c.billing ? c.billing.child_session_count : null,
+            descendantSessions: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.length : null,
+            descendants: c.billing && Array.isArray(c.billing.descendant_sessions) ? c.billing.descendant_sessions.map((d) => ({
+              id: String(d.devin_id || '').replace(/^devin-/, ''),
+              parentId: String(d.parent_devin_id || '').replace(/^devin-/, ''),
+              title: d.title || null,
+              acuUsed: d.acu_used ?? null,
+              overageDollars: d.overage_dollars ?? null,
+            })) : [],
+            overageDollars: c.billing ? c.billing.overage_dollars : null,
+            overageIncludingChildren: c.billing ? c.billing.overage_dollars_including_child_sessions : null,
+          };
+        }),
+      };
+      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud', localWriteInit(snapshot)).catch(() => {});
+    }
+    scanDesktopRateLimitNotification();
+    const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
+    if (!mwCache.at || now - mwCache.at > 30000) {
+      mwCache.at = now;
+      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/middleware', localReadInit())
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) mwCache.data = d; })
+        .catch(() => {});
+    }
+    const burnCache = window.__devinppCloudBurn;
+    if (!burnCache.busy && (!burnCache.at || now - burnCache.at > 300000) && now - burnCache.triedAt > 30000) {
+      burnCache.busy = true;
+      burnCache.triedAt = now;
+      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud-usage', localReadInit())
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) { burnCache.data = d; burnCache.at = now; } })
+        .catch(() => {})
+        .finally(() => { burnCache.busy = false; });
+    }
+    const usageCache = window.__devinppLocalUsage;
+    if (!usageCache.busy && (!usageCache.at || now - usageCache.at > 300000) && now - usageCache.triedAt > 30000) {
+      usageCache.busy = true;
+      usageCache.triedAt = now;
+      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/usage', localReadInit())
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d) { usageCache.data = d; usageCache.at = now; } })
+        .catch(() => {})
+        .finally(() => { usageCache.busy = false; });
+    }
+  }
+  // ---- runtime object ---------------------------------------------------------
+  const runtime = {
+    version: '__DPP_VERSION__',
+    applyState(nextState) {
+      cur = nextState || {};
+      window.__devinppPasteFixState = cur;
+      window.__devinppCmdPaletteState = cur;
+      if (cur && cur.features && cur.features.hud === false) {
+        const off = document.getElementById('devinpp-hud');
+        if (off) off.remove();
+        const offDock = document.getElementById('devinpp-dock');
+        if (offDock) offDock.remove();
+        const offPalette = document.querySelector('#devinpp-cmd-palette');
+        if (offPalette) offPalette.remove();
+        return 'devinpp-hud-disabled';
+      }
+      installHudStyle();
+      ensureDock();
+      ensureCommandPalette();
+      updateDock();
+      try { runDataPlane(); } catch (e) {}
+      try { renderSidebarPanel(); } catch (e) {}
+      if (commandPaletteOpen() && !window.__devinppPromptEditing) {
+        try { renderCommandPalette(); } catch (e) {}
+      }
+      return 'devinpp-hud-ok';
+    },
+    openPopover(tab) { openCommandPalette(tab); },
+    closePopover() { closeCommandPalette(); },
+    insertIntoComposer,
+    findDevinComposer,
+  };
+  installComposerExpandHook();
+  installCommandPaletteHotkey();
+  installDismissal();
+  return runtime;
+  }
+  // ---- bootstrap: install or reuse versioned runtime ---------------------------
+  try {
+    let rt = null;
+    try { rt = window.__devinppRuntime || null; } catch (e) { rt = null; }
+    if (!rt || rt.version !== VERSION) {
+      rt = installRuntime();
+      window.__devinppRuntime = rt;
+    }
+    const result = rt.applyState(state);
+    return result === 'devinpp-hud-disabled' ? 'devinpp-hud-disabled' : 'devinpp-hud-ok';
+  } catch (err) {
+    return 'devinpp-hud-error: ' + String(err && err.message || err).slice(0, 200);
+  }
 })(STATE_PLACEHOLDER)
+
 `;
+
+export const HUD_RUNTIME_VERSION = createHash('sha256').update(HUD_PAYLOAD_RAW).digest('hex').slice(0, 12);
+export const HUD_PAYLOAD = HUD_PAYLOAD_RAW.replaceAll('__DPP_VERSION__', HUD_RUNTIME_VERSION);
 
 export function buildExpression(state: unknown): string {
   return HUD_PAYLOAD.replace('STATE_PLACEHOLDER', () => JSON.stringify(state));
+}
+
+export function buildDeltaExpression(compactState: unknown): string {
+  return 'window.__devinppRuntime && window.__devinppRuntime.version === "' + HUD_RUNTIME_VERSION + '" ? window.__devinppRuntime.applyState(' + JSON.stringify(compactState) + ') : "devinpp-need-install"';
+}
+
+// compact projection: strips transcripts and heavy fields so the 3s delta eval
+// stays small; the hud only reads these keys.
+export function compactHudState(appState: any): unknown {
+  if (!appState || typeof appState !== 'object') return appState;
+  const slimLocal = (l: any) => l && typeof l === 'object' ? {
+    id: l.id, title: l.title, repoName: l.repoName, gitBranch: l.gitBranch,
+    working_directory: l.working_directory, cwd: l.cwd, model: l.model,
+    assessment: l.assessment ? { status: l.assessment.status, label: l.assessment.label } : null,
+    liveHook: l.liveHook ? {
+      state: l.liveHook.state, toolName: l.liveHook.toolName, toolSummary: l.liveHook.toolSummary,
+      doomLoop: l.liveHook.doomLoop ? { active: l.liveHook.doomLoop.active } : null,
+    } : null,
+    tokens: l.tokens, contextWindow: l.contextWindow, watching: l.watching, lockOwner: l.lockOwner,
+    unread: l.unread, priority: l.priority, cacheKeepaliveAuto: l.cacheKeepaliveAuto,
+    last_node_at: l.last_node_at, last_activity_at: l.last_activity_at, created_at: l.created_at,
+    status: l.status, sessionStatus: l.sessionStatus,
+  } : l;
+  return {
+    port: appState.port,
+    localWriteToken: appState.localWriteToken,
+    features: appState.features,
+    policy: appState.policy,
+    ped: appState.ped,
+    injectorState: appState.injectorState,
+    runtimeHealth: appState.runtimeHealth,
+    autoTakeover: appState.autoTakeover,
+    officialCloud: appState.officialCloud,
+    locals: Array.isArray(appState.locals) ? appState.locals.slice(0, 24).map(slimLocal) : [],
+    sessions: Array.isArray(appState.sessions) ? appState.sessions.slice(0, 24).map((s: any) => s && typeof s === 'object' ? {
+      id: s.id, title: s.title, status: s.status, priority: s.priority, watching: s.watching,
+    } : s) : [],
+    queue: Array.isArray(appState.queue) ? appState.queue.slice(0, 24) : [],
+    dispatching: Array.isArray(appState.dispatching) ? appState.dispatching : [],
+    pendingInteractions: Array.isArray(appState.pendingInteractions) ? appState.pendingInteractions.length : 0,
+    activeTurns: Array.isArray(appState.activeTurns) ? appState.activeTurns.length : 0,
+  };
 }
 
 interface CdpTarget {
@@ -1940,6 +2382,10 @@ export class CdpInjector {
   #timer: ReturnType<typeof setInterval> | null = null;
   #getState: () => Promise<unknown>;
   #msgId = 0;
+  #ws: WebSocket | null = null;
+  #wsUrl: string | null = null;
+  #wsReady = false;
+  #pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(port: number, getState: () => Promise<unknown>) {
     this.#port = port;
@@ -1956,19 +2402,112 @@ export class CdpInjector {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
     this.state = 'detached';
+    this.#closeWs();
+  }
+
+  #closeWs() {
+    for (const entry of this.#pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error('ws closed'));
+    }
+    this.#pending.clear();
+    if (this.#ws) {
+      try { this.#ws.close(); } catch {
+      }
+    }
+    this.#ws = null;
+    this.#wsUrl = null;
+    this.#wsReady = false;
+  }
+
+  // persistent socket: reconnect only when target url changes or socket dies
+  #ensureWs(wsUrl: string): Promise<void> {
+    if (this.#ws && this.#wsUrl === wsUrl && this.#wsReady) return Promise.resolve();
+    if (this.#ws && (this.#wsUrl !== wsUrl || !this.#wsReady)) this.#closeWs();
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      this.#ws = ws;
+      this.#wsUrl = wsUrl;
+      ws.onopen = () => {
+        this.#wsReady = true;
+        resolve();
+      };
+      ws.onmessage = (m) => {
+        let msg: any = null;
+        try { msg = JSON.parse(String(m.data)); } catch { return; }
+        if (!msg || typeof msg.id !== 'number') return;
+        const entry = this.#pending.get(msg.id);
+        if (!entry) return;
+        this.#pending.delete(msg.id);
+        clearTimeout(entry.timer);
+        if (msg.error) entry.reject(new Error(msg.error.message));
+        else if (msg.result?.exceptionDetails) entry.reject(new Error(msg.result.exceptionDetails.exception?.description ?? msg.result.exceptionDetails.text ?? 'injection exception'));
+        else {
+          this.lastError = undefined;
+          entry.resolve(msg.result?.result?.value);
+        }
+      };
+      const onDead = () => {
+        if (this.#ws === ws) this.#closeWs();
+      };
+      ws.onclose = onDead;
+      ws.onerror = () => {
+        if (!this.#wsReady) reject(new Error('ws error'));
+        onDead();
+      };
+      setTimeout(() => {
+        if (!this.#wsReady && this.#ws === ws) {
+          reject(new Error('ws connect timeout'));
+          onDead();
+        }
+      }, 4000);
+    });
+  }
+
+  #evaluatePersistent(expression: string): Promise<unknown> {
+    const ws = this.#ws;
+    if (!ws || !this.#wsReady) return Promise.reject(new Error('ws not ready'));
+    const id = ++this.#msgId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.#pending.delete(id)) reject(new Error('cdp timeout'));
+      }, 5000);
+      this.#pending.set(id, { resolve, reject, timer });
+      try {
+        ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+      } catch (e) {
+        clearTimeout(timer);
+        this.#pending.delete(id);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    });
   }
 
   async tick(): Promise<InjectorState> {
     const target = await findWorkbenchTarget(this.#port);
     if (!target?.webSocketDebuggerUrl) {
       this.state = 'detached';
+      this.#closeWs();
       return this.state;
     }
     this.state = 'attached';
     try {
       const appState = await this.#getState();
-      const result = await this.evaluate(target.webSocketDebuggerUrl, buildExpression(appState));
-      this.state = result === 'devinpp-hud-ok' ? 'live' : 'stale';
+      const compact = compactHudState(appState);
+      await this.#ensureWs(target.webSocketDebuggerUrl);
+      let result: unknown;
+      try {
+        result = await this.#evaluatePersistent(buildDeltaExpression(compact));
+      } catch (e) {
+        // stale socket: force one reconnect and retry the delta once
+        this.#closeWs();
+        await this.#ensureWs(target.webSocketDebuggerUrl);
+        result = await this.#evaluatePersistent(buildDeltaExpression(compact));
+      }
+      if (result === 'devinpp-need-install') {
+        result = await this.#evaluatePersistent(buildExpression(compact));
+      }
+      this.state = result === 'devinpp-hud-ok' || result === 'devinpp-hud-disabled' ? 'live' : 'stale';
     } catch (e) {
       this.lastError = e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300);
       this.state = 'stale';

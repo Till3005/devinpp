@@ -14,6 +14,13 @@
 (() => {
   const key = 'devinpp.remoteDeviceToken';
   try { window.devinppDeviceToken = localStorage.getItem(key) || ''; } catch { window.devinppDeviceToken = ''; }
+  // native macos window mode: inset sidebar for traffic lights, no chrome needed
+  const isNativeMac = new URLSearchParams(location.search).get('native') === '1' || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.devinpp);
+  if (isNativeMac) {
+    const applyNativeClass = () => document.body && document.body.classList.add('native-mac');
+    if (document.body) applyNativeClass();
+    else document.addEventListener('DOMContentLoaded', applyNativeClass, { once: true });
+  }
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const rawUrl = typeof input === 'string' ? input : input.url;
@@ -132,6 +139,8 @@
   p, .banner, .setting-copy span, .note { text-wrap: pretty; }
   .utable, .stat .v, .quota, .metric-value, .ev { font-variant-numeric: tabular-nums; }
   ::selection { background: rgba(122,167,201,.28); }
+  body.native-mac .cx-sidebar { padding-top: 32px; }
+  body.native-mac .cx-sidebar::before { content: ''; display: block; height: 0; -webkit-app-region: drag; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-thumb { background: var(--wa12); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: var(--wa2); }
@@ -2680,6 +2689,8 @@ window.switchTab = (tab, sub) => {
   syncNavSelection();
   renderCurrentTab();
 };
+// swift-native navigation hook: jump tabs without a page reload
+window.__devinppNavigate = (t, sub) => { try { switchTab(t || 'home', sub || null); } catch (e) {} };
 function renderCurrentTab() {
   const tab = currentTab;
   if (tab === 'home') renderHome();
@@ -3784,12 +3795,14 @@ function renderTasksWorkbench() {
 function renderPromptsWorkbench() {
   const presets = workbenchData.presets || [];
   const rows = presets.map((p) => `<div class="task-card" data-slug="${esc(p.slug)}">
-    <div class="task-card-top"><span class="task-id">/pp:${esc(p.slug)}</span>${p.builtin ? '<span class="task-status todo">内置</span>' : '<span class="task-status progress">自定义</span>'}${(p.tags || []).map((t) => `<span class="boost-chip">${esc(t)}</span>`).join('')}</div>
+    <div class="task-card-top"><span class="task-id">/pp:${esc(p.slug)}</span>${p.builtin ? '<span class="task-status todo">内置</span>' : '<span class="task-status progress">自定义</span>'}${p.customized ? '<span class="task-status warn">已自定义</span>' : ''}${(p.tags || []).map((t) => `<span class="boost-chip">${esc(t)}</span>`).join('')}</div>
     <div class="task-title">${esc(p.title)}</div>
     <div class="task-body">${esc(p.description || '')} · 参数: ${/\$1/.test(p.body) ? '$1 $2…' : '$ARGUMENTS'}</div>
     <div class="task-actions">
       <input class="pp-args" placeholder="输入参数实时试展开…" style="flex:1;min-width:120px" oninput="wbTestExpand('${esc(p.slug)}', this)">
       <button class="btn primary" onclick="wbExpandCopy('${esc(p.slug)}', this)">展开并复制</button>
+      <button class="btn" onclick="wbEditPreset('${esc(p.slug)}')">编辑</button>
+      ${p.customized ? `<button class="btn" onclick="wbResetPreset('${esc(p.slug)}')">恢复默认</button>` : ''}
       ${p.builtin ? '' : `<button class="btn danger" onclick="wbDeletePreset('${esc(p.id)}')">删除</button>`}
     </div>
     <div class="pp-preview" hidden></div>
@@ -3833,6 +3846,26 @@ window.wbCreatePreset = async () => {
   renderWorkbench();
 };
 window.wbDeletePreset = async (id) => { if (!confirm('删除这个自定义模板？')) return; await wbPost('/api/prompts/delete', { id }, '删除模板'); renderWorkbench(); };
+window.wbEditPreset = (slug) => {
+  const p = (workbenchData.presets || []).find((x) => x.slug === slug);
+  if (!p) return;
+  window.setWorkbenchView('prompts');
+  const fill = () => {
+    if ($('#wp-slug')) { $('#wp-slug').value = p.slug; $('#wp-slug').disabled = !!p.builtin && !p.customized ? false : false; }
+    if ($('#wp-title')) $('#wp-title').value = p.title || '';
+    if ($('#wp-desc')) $('#wp-desc').value = p.description || '';
+    if ($('#wp-body')) $('#wp-body').value = p.body || '';
+    if ($('#wp-body')) $('#wp-body').focus();
+  };
+  setTimeout(fill, 0);
+  showToast(p.builtin ? '编辑内置模板将保存为自定义覆盖 · 恢复默认可还原' : '编辑后点保存模板覆盖');
+};
+window.wbResetPreset = async (slug) => {
+  if (!confirm(`恢复 /pp:${slug} 为内置默认？你的自定义修改将被移除。`)) return;
+  await wbPost('/api/prompts/reset', { slug }, '恢复默认');
+  showToast('已恢复内置默认模板');
+  renderWorkbench();
+};
 window.wbExpandCopy = async (slug, btn) => {
   const card = btn.closest('.task-card');
   const args = card?.querySelector('.pp-args')?.value || '';
@@ -3899,7 +3932,17 @@ function renderCliBridgeBoost() {
   const daemonStatus = snap.daemon?.running === true ? `运行中${snap.daemon.pid ? ' · pid ' + snap.daemon.pid : ''}${snap.daemon.sessionsLoaded != null ? ' · ' + snap.daemon.sessionsLoaded + ' sessions' : ''}` : snap.daemon?.running === false ? '未运行' : '状态未知';
   const sandboxOk = snap.sandbox?.supported === true;
   const doctorBad = (snap.doctor?.checks || []).filter((c) => c.status && c.status !== 'pass' && c.status !== 'ok');
-  return `<section class="boost-section"><header><b>CLI 版本检测</b><span>自动选用最高版本二进制</span><button class="btn" onclick="cliRefresh()">刷新</button></header><div class="boost-body">${binRows}${skew}</div></section>
+  return `<section class="boost-section"><header><b>沙箱新会话 (--sandbox)</b><span>macOS Seatbelt 沙箱隔离 · 后台独立运行 · Desktop 界面做不到的 CLI 独占能力</span></header><div class="boost-body"><div class="boost-form">
+    <label>任务 prompt<textarea id="cli-sb-prompt" rows="3" placeholder="例如：审计 src/ 目录的外部输入校验，只报告真实可利用问题"></textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <label style="flex:1;min-width:180px">工作目录（可留空）<input id="cli-sb-cwd" placeholder="/Users/you/project"></label>
+      <label style="flex:1;min-width:140px">模型（可留空）<input id="cli-sb-model" placeholder="swe-2.1-medium"></label>
+    </div>
+    <div class="cli-config-row"><div class="cli-config-label">权限模式<span class="label-hint">--permission-mode：smart 智能放行 / accept-edits 自动接受编辑 / normal 逐条确认 / dangerous 全自动（高风险）</span></div><div class="model-chips" id="cli-sb-modes">${['smart', 'accept-edits', 'normal', 'dangerous'].map((m, i) => `<button class="model-chip ${i === 0 ? 'on' : ''}" data-mode="${m}" onclick="cliSbPickMode(this)">${m}</button>`).join('')}</div></div>
+    <div class="cli-config-row"><div class="cli-config-label">Seatbelt 沙箱<span class="label-hint">${sandboxOk ? '已验证支持 --sandbox' : 'sandbox 支持状态未知，仍可尝试'}</span></div><div class="model-chips"><button class="model-chip on" id="cli-sb-sandbox" onclick="this.classList.toggle('on')">启用 --sandbox</button></div></div>
+    <div class="boost-actions"><button class="btn primary" onclick="cliLaunchSandbox()">启动沙箱会话</button><span id="cli-sb-result" style="font-size:11.5px;color:var(--dim)"></span></div>
+  </div></div></section>
+  <section class="boost-section"><header><b>CLI 版本检测</b><span>自动选用最高版本二进制</span><button class="btn" onclick="cliRefresh()">刷新</button></header><div class="boost-body">${binRows}${skew}</div></section>
   <section class="boost-section"><header><b>上下文与审批调优</b><span>直写 ~/.config/devin/config.json（原子写入 · 只改这几项 · 其他配置原样保留）</span></header><div class="boost-body">
     <div class="cli-config-row"><div class="cli-config-label">自动压缩阈值<span class="label-hint">上下文 token 到多少时自动压缩；调大更省打断、调小更省 token</span></div><div class="model-chips">${[120, 160, 180, 220].map((k) => `<button class="model-chip ${compactK === k ? 'on' : ''}" onclick="cliSaveConfig({compactionThresholdTokens:${k * 1000}})">${k}k</button>`).join('')}<input id="cli-compact-custom" type="number" min="50" max="500" placeholder="自定义k" style="width:86px"><button class="btn" onclick="cliSaveCustomCompact()">保存</button></div></div>
     <div class="cli-config-row"><div class="cli-config-label">子代理默认模型<span class="label-hint">subagent 任务用哪个模型；留空用官方默认</span></div><div style="display:flex;gap:6px"><input id="cli-subagent" value="${esc(cfg.subagentModel || '')}" placeholder="如 swe-2.1-medium" style="width:200px"><button class="btn" onclick="cliSaveConfig({subagentModel:($('#cli-subagent')?.value||'').trim()||null})">保存</button></div></div>
@@ -3932,6 +3975,30 @@ async function cliPost(path, body, label) {
     alert(label + ' 失败：' + (error.message || error));
   }
 }
+window.cliSbPickMode = (btn) => {
+  document.querySelectorAll('#cli-sb-modes .model-chip').forEach((x) => x.classList.remove('on'));
+  btn.classList.add('on');
+};
+window.cliLaunchSandbox = async () => {
+  const prompt = ($('#cli-sb-prompt')?.value || '').trim();
+  if (!prompt) return alert('prompt 不能为空');
+  const mode = document.querySelector('#cli-sb-modes .model-chip.on')?.dataset.mode || 'smart';
+  const sandbox = $('#cli-sb-sandbox')?.classList.contains('on') !== false;
+  const cwd = ($('#cli-sb-cwd')?.value || '').trim();
+  const model = ($('#cli-sb-model')?.value || '').trim();
+  const out = $('#cli-sb-result');
+  if (out) out.textContent = '启动中…';
+  try {
+    const data = await wbPost('/api/cli-bridge/launch-session', {
+      prompt, permissionMode: mode, sandbox,
+      ...(cwd ? { cwd } : {}), ...(model ? { model } : {}),
+    }, '启动沙箱会话');
+    if (out) out.textContent = '已启动 · pid ' + (data.pid ?? '?');
+    showToast('沙箱会话已在后台启动');
+  } catch (e) {
+    if (out) out.textContent = '启动失败';
+  }
+};
 window.cliRefresh = () => {
   fetch('/api/cli-bridge?refresh=1').then((r) => r.json()).then((snap) => { if (boostData) boostData.cliBridge = snap; renderBoost(); }).catch(() => renderBoost());
 };

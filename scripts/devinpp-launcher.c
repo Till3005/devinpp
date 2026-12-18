@@ -79,7 +79,12 @@ int main(int argc, char **argv) {
     fprintf(stderr, "devinpp: daemon unreachable after recovery attempts\n");
   }
   if (access("/Applications/Devin++ Menu.app", F_OK) == 0) {
+    // menu bar app exists: ensure it is running, give it a beat to register the
+    // devinpp:// scheme handler, then raise the native NSWindow (zero chrome).
+    int already = run_silent("pgrep -f '/Contents/MacOS/Devin++ Menu'") == 0;
     run_silent("open -a '/Applications/Devin++ Menu.app'");
+    if (!already) usleep(250 * 1000);
+    return run_silent("open 'devinpp://open'") == 0 ? 0 : 1;
   }
   return run_silent("open http://127.0.0.1:3426/") == 0 ? 0 : 1;
 }

@@ -32,6 +32,14 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
 $ICON_LINE
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>ai.devinpp.menubar</string>
+      <key>CFBundleURLSchemes</key>
+      <array><string>devinpp</string></array>
+    </dict>
+  </array>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>

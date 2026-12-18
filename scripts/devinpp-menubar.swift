@@ -62,7 +62,7 @@ func exportIconPNG(path: String, size: CGFloat) -> Bool {
   }
 }
 
-// MARK: - Tray popover content
+// MARK: - Tray popover content (magpie-grade native popover)
 
 final class TrayViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHandler {
   private var webView: WKWebView!
@@ -73,14 +73,14 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
   override func loadView() {
     let config = WKWebViewConfiguration()
     config.userContentController.add(self, name: "devinpp")
-    webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 368, height: 540), configuration: config)
+    webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 410, height: 590), configuration: config)
     webView.navigationDelegate = self
     webView.setValue(false, forKey: "drawsBackground")
     self.view = webView
   }
 
   func loadTray() {
-    guard let url = URL(string: baseURL + "/tray") else { return }
+    guard let url = URL(string: baseURL + "/tray?native=1") else { return }
     trayLoaded = false
     webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6))
   }
@@ -134,29 +134,102 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
   }
 }
 
+// MARK: - Standalone native main window (zero chrome required)
+
+final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+  private var window: NSWindow?
+  private var webView: WKWebView?
+  private let baseURL = "http://127.0.0.1:3426"
+  var onAction: ((String, [String: Any]?) -> Void)?
+  private(set) var loaded = false
+
+  private func makeWindow() -> NSWindow {
+    let rect = NSRect(x: 0, y: 0, width: 1180, height: 780)
+    let win = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    win.titlebarAppearsTransparent = true
+    win.titleVisibility = .hidden
+    win.isMovableByWindowBackground = false
+    win.isReleasedWhenClosed = false
+    win.minSize = NSSize(width: 900, height: 600)
+    win.setFrameAutosaveName("DevinppMainWindow")
+    win.delegate = self
+    let config = WKWebViewConfiguration()
+    config.userContentController.add(self, name: "devinpp")
+    let wv = WKWebView(frame: win.contentView?.bounds ?? rect, configuration: config)
+    wv.navigationDelegate = self
+    wv.autoresizingMask = [.width, .height]
+    win.contentView?.addSubview(wv)
+    self.webView = wv
+    return win
+  }
+
+  func openMainWindow(query: String?) {
+    if window == nil { window = makeWindow() }
+    guard let win = window, let wv = webView else { return }
+    // magpie behavior: regular activation policy while the window is visible
+    NSApp.setActivationPolicy(.regular)
+    let q = (query?.isEmpty == false) ? query! : "native=1"
+    let urlString = baseURL + "/?" + q + (q.contains("native=") ? "" : "&native=1")
+    if loaded, let current = wv.url, current.host == "127.0.0.1", let q2 = query, q2.contains("tab=") {
+      // already loaded: jump tabs in place without a reload
+      let tab = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "tab" })?.value ?? ""
+      let sub = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "sub" })?.value ?? ""
+      wv.evaluateJavaScript("window.__devinppNavigate && window.__devinppNavigate('\(tab)','\(sub)')") { _, _ in }
+    } else if !loaded || wv.url == nil {
+      if let url = URL(string: urlString) {
+        wv.load(URLRequest(url: url, timeoutInterval: 8))
+      }
+    } else if let q2 = query, !q2.isEmpty, let url = URL(string: urlString), wv.url?.absoluteString != urlString {
+      wv.load(URLRequest(url: url, timeoutInterval: 8))
+    }
+    win.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    // hide back to menu-bar-only mode without quitting — exact magpie behavior
+    NSApp.setActivationPolicy(.accessory)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    loaded = true
+  }
+
+  func reload() {
+    loaded = false
+    webView?.reload()
+  }
+
+  func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
+    onAction?(action, body)
+  }
+}
+
 // MARK: - App delegate
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItem: NSStatusItem!
   private var popover: NSPopover!
   private var trayVC: TrayViewController!
-  private var latestState: [String: Any]?
-  private var latestHealth: [String: Any]?
+  private let mainWC = MainWindowController()
+  private var latestHud: [String: Any]?
   private var consecutiveHealthFails = 0
   private var polling = false
-  private var latestCloud: [String: Any]?
-  private var cloudFetchedAt: TimeInterval = 0
   private let baseURL = "http://127.0.0.1:3426"
   private let cliPath = NSHomeDirectory() + "/.local/bin/devinpp"
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "ai.devinpp.menubar")
     for app in running where app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-      NSLog("devinpp-menubar: another instance is already running (pid \(app.processIdentifier)); exiting")
+      // second launch: signal the existing instance to raise the native window, then exit
+      DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
+      NSLog("devinpp-menubar: another instance is already running (pid \(app.processIdentifier)); signaled it and exiting")
       NSApplication.shared.terminate(nil)
       return
     }
     NSApplication.shared.setActivationPolicy(.accessory)
+    installMenus()
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {
       button.image = trayTemplateIcon()
@@ -166,16 +239,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       button.target = self
     }
     trayVC = TrayViewController()
-    trayVC.onAction = { [weak self] action, body in self?.handleTrayAction(action, body: body) }
+    trayVC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
+    mainWC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     popover = NSPopover()
-    popover.contentSize = NSSize(width: 368, height: 540)
+    popover.contentSize = NSSize(width: 410, height: 590)
     popover.behavior = .transient
     popover.animates = true
     popover.contentViewController = trayVC
+    DistributedNotificationCenter.default().addObserver(self, selector: #selector(distributedOpenMainWindow), name: NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
+    if CommandLine.arguments.contains("--window") {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.openMainWindow(nil) }
+    }
     poll()
     Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
       self?.poll()
     }
+  }
+
+  // MARK: minimal standard menus (clipboard/undo inside WKWebView work natively)
+
+  private func installMenus() {
+    let mainMenu = NSMenu()
+    let appMenuItem = NSMenuItem()
+    mainMenu.addItem(appMenuItem)
+    let appMenu = NSMenu()
+    let quitItem = NSMenuItem(title: "退出 Devin++", action: #selector(quitApp), keyEquivalent: "q")
+    quitItem.target = self
+    appMenu.addItem(quitItem)
+    appMenuItem.submenu = appMenu
+    let editMenuItem = NSMenuItem()
+    mainMenu.addItem(editMenuItem)
+    let editMenu = NSMenu(title: "编辑")
+    editMenu.addItem(NSMenuItem(title: "撤销", action: #selector(UndoManager.undo), keyEquivalent: "z"))
+    editMenu.addItem(NSMenuItem(title: "重做", action: #selector(UndoManager.redo), keyEquivalent: "Z"))
+    editMenu.addItem(.separator())
+    editMenu.addItem(NSMenuItem(title: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+    editMenu.addItem(NSMenuItem(title: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+    editMenu.addItem(NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+    editMenu.addItem(NSMenuItem(title: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+    editMenuItem.submenu = editMenu
+    let windowMenuItem = NSMenuItem()
+    mainMenu.addItem(windowMenuItem)
+    let windowMenu = NSMenu(title: "窗口")
+    let closeItem = NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    windowMenu.addItem(closeItem)
+    let reloadItem = NSMenuItem(title: "重新加载", action: #selector(reloadMainWindow), keyEquivalent: "r")
+    reloadItem.target = self
+    windowMenu.addItem(reloadItem)
+    windowMenuItem.submenu = windowMenu
+    NSApp.mainMenu = mainMenu
+  }
+
+  // MARK: devinpp:// url scheme + distributed notifications
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    for url in urls {
+      guard url.scheme == "devinpp" else { continue }
+      let host = url.host ?? "open"
+      if host == "popover" {
+        togglePopover()
+      } else {
+        // devinpp://open?tab=boost|workbench|cli|sessions|home
+        let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "tab" })?.value
+        if let tab, !tab.isEmpty {
+          openMainWindow("tab=\(tab)&native=1")
+        } else {
+          openMainWindow(nil)
+        }
+      }
+    }
+  }
+
+  @objc private func distributedOpenMainWindow() {
+    openMainWindow(nil)
+  }
+
+  @objc private func reloadMainWindow() {
+    mainWC.reload()
+  }
+
+  func openMainWindow(_ query: String?) {
+    if popover.isShown { popover.performClose(nil) }
+    mainWC.openMainWindow(query: query)
   }
 
   // MARK: status item click routing
@@ -206,20 +351,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func showContextMenu() {
     let menu = NSMenu()
-    let console = NSMenuItem(title: "打开 Devin++ 主控制台", action: #selector(openConsole), keyEquivalent: "")
-    console.target = self
-    menu.addItem(console)
-    let mount = NSMenuItem(title: "启动 / 挂载 Devin Desktop", action: #selector(launchOrMountDesktop), keyEquivalent: "")
-    mount.target = self
-    menu.addItem(mount)
-    let doctor = NSMenuItem(title: "打开配置体检", action: #selector(openDoctor), keyEquivalent: "")
-    doctor.target = self
-    menu.addItem(doctor)
-    let restart = NSMenuItem(title: "重启后台服务", action: #selector(restartDaemon), keyEquivalent: "")
-    restart.target = self
-    menu.addItem(restart)
+    let items: [(String, Selector, String)] = [
+      ("打开主窗口", #selector(menuOpenMainWindow), "o"),
+      ("启动 / 挂载桌面增强", #selector(launchOrMountDesktop), ""),
+      ("服务体检", #selector(openDoctor), ""),
+      ("重启后台服务", #selector(restartDaemon), ""),
+      ("在浏览器打开", #selector(openConsole), ""),
+    ]
+    for (title, action, key) in items {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+      item.target = self
+      menu.addItem(item)
+    }
     menu.addItem(.separator())
-    let quit = NSMenuItem(title: "退出菜单栏图标", action: #selector(quitApp), keyEquivalent: "")
+    let quit = NSMenuItem(title: "退出 Devin++", action: #selector(quitApp), keyEquivalent: "")
     quit.target = self
     menu.addItem(quit)
     if let button = statusItem.button {
@@ -229,28 +374,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  // MARK: tray actions from WKWebView
+  @objc private func menuOpenMainWindow() {
+    openMainWindow(nil)
+  }
 
-  private func handleTrayAction(_ action: String, body: [String: Any]?) {
+  // MARK: web message actions
+
+  private func handleWebAction(_ action: String, body: [String: Any]?) {
     switch action {
+    case "openWindow":
+      let tab = body?["tab"] as? String ?? ""
+      let sub = body?["sub"] as? String ?? ""
+      var q = "native=1"
+      if !tab.isEmpty { q = "tab=\(tab)&native=1" + (sub.isEmpty ? "" : "&sub=\(sub)") }
+      openMainWindow(q)
+    case "openBrowser":
+      if let urlString = body?["url"] as? String, let url = URL(string: urlString) {
+        NSWorkspace.shared.open(url)
+      }
     case "openConsole":
+      // legacy tray action: open inside the native window now (never chrome)
       let path = body?["path"] as? String ?? "/"
-      if let url = URL(string: baseURL + path) { NSWorkspace.shared.open(url) }
-      popover.performClose(nil)
+      if let url = URL(string: baseURL + path), let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+        var q = (comps.query ?? "")
+        if !q.isEmpty { q += "&" }
+        q += "native=1"
+        openMainWindow(q)
+      } else {
+        openMainWindow(nil)
+      }
+    case "closePopover":
+      if popover.isShown { popover.performClose(nil) }
     case "startDaemon":
-      trayVC.trayLoaded = false
       runCli(["start"])
+      consecutiveHealthFails = 0
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
         self?.trayVC.loadTray()
         self?.poll()
       }
     case "restartDaemon":
-      trayVC.trayLoaded = false
-      runCli(["restart"])
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-        self?.trayVC.loadTray()
-        self?.poll()
-      }
+      restartDaemon()
     case "quit":
       NSApplication.shared.terminate(nil)
     case "setMenubarMode":
@@ -263,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  // MARK: polling & badge
+  // MARK: polling & badge (hud-state: sub-millisecond daemon reads)
 
   private func fetchJSON(_ path: String, timeout: TimeInterval, completion: @escaping ([String: Any]?) -> Void) {
     guard let url = URL(string: baseURL + path) else {
@@ -284,27 +447,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func poll() {
     if polling { return }
     polling = true
-    fetchJSON("/api/health", timeout: 3.0) { [weak self] health in
+    // ultra-light hud-state first (never blocks on subprocesses); health as fallback
+    fetchJSON("/api/hud-state", timeout: 2.5) { [weak self] hud in
       guard let self else { return }
-      if let health {
+      if let hud, hud["ok"] as? Bool == true {
         self.consecutiveHealthFails = 0
-        self.latestHealth = health
-        if Date().timeIntervalSince1970 - self.cloudFetchedAt > 15 {
-          self.cloudFetchedAt = Date().timeIntervalSince1970
-          self.fetchJSON("/api/cloud", timeout: 6.0) { cloud in
-            if let cloud { self.latestCloud = cloud }
-            self.updateBadge()
-          }
-        }
-        self.fetchJSON("/api/state", timeout: 8.0) { state in
-          self.polling = false
-          if let state { self.latestState = state }
-          self.updateBadge()
-        }
-      } else {
-        self.consecutiveHealthFails += 1
+        self.latestHud = hud
         self.polling = false
         self.updateBadge()
+      } else {
+        self.fetchJSON("/api/health", timeout: 3.0) { health in
+          self.polling = false
+          if health != nil {
+            self.consecutiveHealthFails = 0
+          } else {
+            self.consecutiveHealthFails += 1
+          }
+          self.updateBadge()
+        }
       }
     }
   }
@@ -313,50 +473,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     consecutiveHealthFails < 3
   }
 
-  private func runtimeHealth() -> [String: Any]? {
-    latestHealth?["runtimeHealth"] as? [String: Any]
-  }
-
-  private func devinAppInfo() -> [String: Any]? {
-    runtimeHealth()?["devinApp"] as? [String: Any]
-  }
-
-  private func desktopUnattached() -> Bool {
-    devinAppInfo()?["unattached"] as? Bool ?? false
-  }
-
-  private func locals() -> [[String: Any]] {
-    latestState?["locals"] as? [[String: Any]] ?? []
-  }
-
-  private func status(of local: [String: Any]) -> String {
-    (local["assessment"] as? [String: Any])?["status"] as? String ?? "unknown"
-  }
-
   private func attentionCount() -> Int {
-    let attentionStatuses: Set<String> = ["waiting_question", "waiting_permission", "needs_rescue"]
-    return locals().filter { attentionStatuses.contains(status(of: $0)) }.count
+    if let n = latestHud?["waitingCount"] as? NSNumber { return n.intValue }
+    if let n = latestHud?["pendingInteractionsCount"] as? NSNumber { return n.intValue }
+    return 0
   }
 
   func menubarMode() -> String {
-    let mode = UserDefaults.standard.string(forKey: "devinpp.menubarDisplayMode") ?? "metrics"
-    return mode == "icon_only" ? "icon_only" : "metrics"
+    let mode = UserDefaults.standard.string(forKey: "devinpp.menubarMode") ?? "metrics"
+    return mode == "icon" || mode == "icon_only" ? "icon" : "metrics"
   }
 
   func setMenubarMode(_ mode: String) {
-    UserDefaults.standard.set(mode == "icon_only" ? "icon_only" : "metrics", forKey: "devinpp.menubarDisplayMode")
+    UserDefaults.standard.set(menubarModeNormalized(mode), forKey: "devinpp.menubarMode")
     updateBadge()
   }
 
+  private func menubarModeNormalized(_ mode: String) -> String {
+    return mode == "icon" || mode == "icon_only" ? "icon" : "metrics"
+  }
+
   private func quotaPct() -> Int? {
-    guard let quota = latestCloud?["quota"] as? [String: Any], let pct = quota["weekly_percentage"] as? NSNumber else { return nil }
+    guard let pct = latestHud?["weeklyQuotaPct"] as? NSNumber else { return nil }
     return pct.intValue
   }
 
   private func activeTurnsCount() -> Int {
-    if let count = devinAppInfo()?["activeTurnsCount"] as? NSNumber { return count.intValue }
-    if let turns = latestState?["activeTurns"] as? [[String: Any]] { return turns.count }
-    return locals().filter { status(of: $0) == "working" }.count
+    if let count = latestHud?["activeTurnsCount"] as? NSNumber, count.intValue > 0 { return count.intValue }
+    if let count = latestHud?["runningCount"] as? NSNumber { return count.intValue }
+    return 0
+  }
+
+  private func desktopNeedsMount() -> Bool {
+    (latestHud?["devinAppStatus"] as? String) == "running_unattached"
   }
 
   private func setBadge(_ title: String, color: NSColor) {
@@ -381,7 +530,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } else if running > 0 {
       setBadge(metrics ? " \(running)跑\(pctSuffix)" : "", color: .labelColor)
       daemonLine = "后台服务：正常"
-    } else if desktopUnattached() {
+    } else if desktopNeedsMount() {
       setBadge(metrics ? " 待挂载\(pctSuffix)" : " •", color: .systemOrange)
       daemonLine = "后台服务：正常"
     } else {
@@ -393,7 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       pct != nil ? "周额度：已用 \(pct!)%" : "周额度：未知",
       "活跃回合：\(running)",
       "待处理：\(attention)",
-      desktopUnattached() ? "Devin 桌面端：运行中 · 未挂载增强" : "Devin 桌面端：\(devinAppInfo()?["status"] as? String ?? "未知")",
+      "Devin 桌面端：\(latestHud?["devinAppStatus"] as? String ?? "未知")",
     ]
     button.toolTip = lines.joined(separator: "\n")
     button.image = trayTemplateIcon()
@@ -407,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func openDoctor() {
-    if let url = URL(string: baseURL + "/?tab=settings&sub=doctor") { NSWorkspace.shared.open(url) }
+    openMainWindow("tab=settings&sub=doctor&native=1")
   }
 
   private func post(_ path: String, json: [String: Any]) {
@@ -438,7 +587,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func launchOrMountDesktop() {
-    let appStatus = devinAppInfo()?["status"] as? String ?? "unknown"
+    let appStatus = latestHud?["devinAppStatus"] as? String ?? "unknown"
     if appStatus == "running_unattached" {
       NSApp.activate(ignoringOtherApps: true)
       let alert = NSAlert()

@@ -141,6 +141,41 @@
   .foot-note { font-size: 10px; color: var(--muted); text-align: center; padding: 4px 0 2px; }
   .wide-btn { width: 100%; margin-top: 8px; }
   .refreshing { opacity: .5; pointer-events: none; }
+
+  /* quota bar */
+  .quota-bar { height: 6px; border-radius: 999px; background: var(--accent); overflow: hidden; margin-top: 7px; }
+  .quota-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
+  .quota-bar i.warn { background: var(--warn); } .quota-bar i.err { background: var(--err); }
+  /* boost presets */
+  .presets { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .preset { text-align: left; border: 1px solid var(--border); border-radius: 9px; background: var(--raised); padding: 8px 10px; cursor: pointer; color: var(--fg); }
+  .preset:hover { background: var(--accent); }
+  .preset b { font-size: 12px; display: block; }
+  .preset span { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; line-height: 1.35; }
+  .preset.on { border-color: var(--switch-on); }
+  /* prompts */
+  .search-input { width: 100%; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--fg); font-size: 12px; padding: 0 10px; margin-bottom: 9px; outline: none; }
+  input, textarea, select { background: var(--raised); border: 1px solid var(--border); border-radius: 7px; color: var(--fg); font-size: 11.5px; padding: 5px 8px; outline: none; font-family: inherit; }
+  textarea { width: 100%; resize: vertical; line-height: 1.45; }
+  input:focus, textarea:focus { border-color: var(--border-strong); }
+  .pcard { border: 1px solid var(--border); border-radius: 9px; background: var(--card); padding: 8px 10px; margin-bottom: 7px; }
+  .pcard .phead { display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
+  .pcard .slug { font-size: 10px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex-shrink: 0; }
+  .pcard .ptitle { font-size: 12px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcard .pdesc { font-size: 10.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  .pcard .prow { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+  .tag2 { font-size: 9.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); flex-shrink: 0; }
+  .tag2.cust { color: var(--warn); border-color: hsl(38 80% 58% / .4); }
+  .chip-row { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+  .chip.on { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
+  .mcp-row { display: flex; align-items: center; gap: 7px; padding: 5px 0; font-size: 11.5px; }
+  .mcp-row + .mcp-row { border-top: 1px solid var(--border); }
+  .mcp-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lbl { font-size: 10.5px; color: var(--muted); display: block; margin: 7px 0 3px; }
+  .toast-line { font-size: 10.5px; padding: 6px 10px; border-radius: 7px; background: var(--accent); margin-bottom: 8px; display: none; }
+  .toast-line.show { display: block; }
+  .wide-btn { width: 100%; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -150,47 +185,66 @@
   <span class="dot muted" id="topdot"></span>
   <span class="spacer"></span>
   <button class="icon-btn" onclick="refreshAll(true)" title="刷新" aria-label="刷新"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg></button>
+  <button class="icon-btn" onclick="openMainWindow()" title="独立窗口" aria-label="独立窗口"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5v-3h9v9h-3M7.5 8.5h5v5h-5z"/></svg></button>
   <button class="icon-btn" onclick="openConsole('/')" title="打开主控制台" aria-label="打开主控制台"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13 3 8 8"/></svg></button>
 </header>
 <nav class="tabs">
   <button class="tab on" data-tab="overview" onclick="switchTab('overview')">概览</button>
+  <button class="tab" data-tab="prompts" onclick="switchTab('prompts')">模板</button>
+  <button class="tab" data-tab="enhance" onclick="switchTab('enhance')">增强</button>
   <button class="tab" data-tab="sessions" onclick="switchTab('sessions')">会话</button>
-  <button class="tab" data-tab="usage" onclick="switchTab('usage')">用量</button>
-  <button class="tab" data-tab="doctor" onclick="switchTab('doctor')">体检</button>
 </nav>
-<main id="main"></main>
-<script>
-(() => {
-  try {
-    const t = localStorage.getItem('devinpp:theme');
-    const light = t ? t === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches;
-    document.documentElement.classList.toggle('light', light);
-  } catch {}
-})();
-</script>
+<main id="main"><div class="empty">加载中…</div></main>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let currentTab = 'overview';
-let state = null, health = null, doctor = null, cloud = null, usage = null;
+let state = null, health = null, cloud = null, usage = null, prompts = null, cliSnap = null;
+let promptFilter = '';
 const native = (msg) => {
   if (window.webkit?.messageHandlers?.devinpp) { window.webkit.messageHandlers.devinpp.postMessage(msg); return true; }
   return false;
 };
 function openConsole(path) {
-  if (!native({ action: 'openConsole', path: path || '/' })) window.open(path || '/', '_blank');
+  if (!native({ action: 'openWindow', tab: '', path: path || '/' })) window.open(path || '/', '_blank');
+}
+function openMainWindow(tab, sub) {
+  // inside the swift shell this raises the native NSWindow with zero chrome;
+  // in a plain browser it falls back to opening the console page.
+  if (!native({ action: 'openWindow', tab: tab || '', sub: sub || '' })) window.open('/?native=1' + (tab ? '&tab=' + encodeURIComponent(tab) + (sub ? '&sub=' + encodeURIComponent(sub) : '') : ''), '_blank');
 }
 async function api(path, init) {
   const r = await fetch(path, init);
   if (!r.ok) throw new Error(`${path} -> ${r.status}`);
   return r.json();
 }
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || String(r.status));
+  return data;
+}
+function toast(text, kind) {
+  let el = $('#toastline');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toastline';
+    el.className = 'toast-line';
+    $('#main').prepend(el);
+  }
+  el.textContent = text;
+  el.style.color = kind === 'err' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : 'var(--fg)';
+  el.classList.add('show');
+  clearTimeout(window.__toastT);
+  window.__toastT = setTimeout(() => el.classList.remove('show'), 3200);
+}
 function switchTab(tab) {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   render();
-  if (tab === 'doctor' && !doctor) void loadDoctor();
-  if (tab === 'usage' && !usage) void loadUsage();
+  if (tab === 'prompts' && !prompts) void loadPrompts();
+  if (tab === 'enhance' && !cliSnap) void loadCli();
+  if (tab === 'sessions' && !usage) void loadUsage();
 }
 function connDot() {
   const el = $('#topdot');
@@ -210,12 +264,18 @@ function quotaPct() {
   const pct = q?.weekly_percentage ?? q?.weeklyPercent ?? q?.percent ?? q?.weekly_quota_percent;
   return typeof pct === 'number' ? Math.round(pct) : null;
 }
+function fmtNum(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(Math.round(n));
+}
 function render() {
   if (currentTab === 'overview') renderOverview();
+  else if (currentTab === 'prompts') renderPrompts();
+  else if (currentTab === 'enhance') renderEnhance();
   else if (currentTab === 'sessions') renderSessions();
-  else if (currentTab === 'usage') renderUsage();
-  else if (currentTab === 'doctor') renderDoctor();
 }
+// ---------- 概览 ----------
 function renderOverview() {
   const rt = health?.runtimeHealth;
   const desktop = rt?.devinApp;
@@ -233,12 +293,17 @@ function renderOverview() {
   const cta = dStatus === 'running_attached'
     ? { label: '切到 Devin 窗口', action: 'activate', note: '把 Devin 桌面端窗口带到最前面。' }
     : dStatus === 'running_unattached'
-      ? { label: '重启并挂载增强', action: 'launch', note: '平滑退出 Devin 并以调试模式重启，注入增强悬浮条。', confirm: activeTurns > 0 }
-      : { label: '启动 Devin（带增强）', action: 'launch', note: '以调试模式启动 Devin 桌面端，自动注入增强悬浮条。' };
+      ? { label: '重启并挂载增强', action: 'launch', note: '平滑退出 Devin 并以调试模式重启，注入增强面板。', confirm: activeTurns > 0 }
+      : { label: '启动 Devin（带增强）', action: 'launch', note: '以调试模式启动 Devin 桌面端，自动注入增强面板。' };
   const at = state?.autoTakeover;
   const att = attentionCount();
   const run = runningCount();
   const pct = quotaPct();
+  const presets = [
+    ['daily', '日常省心', '防丢进度 + 拦高危 + 死循环提醒，费用只提醒'],
+    ['marathon', '挂机长跑', '通宵大任务 · 死循环自动纠偏 + 温和省钱'],
+    ['frugal', '极致省钱轻量', '仅观察 · 高危告警 + 严格免费模型'],
+  ];
   $('#main').innerHTML = `
     <section class="card">
       <div class="chain">
@@ -246,14 +311,26 @@ function renderOverview() {
         <div class="arrow">→</div>
         <div class="step"><div class="lbl"><span class="dot ${desktopStep.dot}"></span>Devin 桌面端</div><div class="desc">${desktopStep.desc}</div></div>
         <div class="arrow">→</div>
-        <div class="step"><div class="lbl"><span class="dot ${hudStep.dot}"></span>桌面悬浮条</div><div class="desc">${hudStep.desc}</div></div>
+        <div class="step"><div class="lbl"><span class="dot ${hudStep.dot}"></span>桌面增强面板</div><div class="desc">${hudStep.desc}</div></div>
       </div>
       <button class="cta" onclick="ctaAction('${cta.action}', this)">${cta.label}</button>
       <div class="confirm-strip" id="cta-confirm">
         <p>Devin 正在处理 ${activeTurns} 个活跃回合，重启会打断它们。确认继续？</p>
         <div class="row"><button class="btn primary" onclick="ctaConfirm(this)">确认重启并挂载</button><button class="btn" onclick="$('#cta-confirm').classList.remove('open')">取消</button></div>
       </div>
-      <div class="cta-note">${cta.note}${cta.confirm ? ` <span style="color:var(--warn)">注意：有 ${activeTurns} 个活跃回合。</span>` : ''}</div>
+    </section>
+    <section class="card">
+      <h3>组织周额度<span class="sub">${pct != null ? '已用 ' + pct + '%' : '暂时不可用'}</span></h3>
+      ${pct != null ? `<div class="quota-bar"><i class="${pct > 85 ? 'err' : pct > 65 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : '<div class="cta-note">云端额度接口暂不可用</div>'}
+      <div class="tiles" style="margin-top:9px">
+        <div class="tile" onclick="switchTab('sessions')"><b class="${att > 0 ? 'warn' : ''}">${att}</b><span>等你处理</span></div>
+        <div class="tile" onclick="switchTab('sessions')"><b>${run}</b><span>正在运行</span></div>
+        <div class="tile"><b>${pct != null ? pct + '%' : '—'}</b><span>本周额度</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <h3>一键护航场景<span class="sub">选对场景立即生效</span></h3>
+      <div class="presets">${presets.map(([id, name, desc]) => `<button class="preset" data-preset="${id}" onclick="applyPedPreset('${id}', this)"><b>${name}</b><span>${desc}</span></button>`).join('')}</div>
     </section>
     <section class="card">
       <div class="ctl-row">
@@ -266,27 +343,34 @@ function renderOverview() {
           <button data-mode="observe" onclick="setPolicy('observe', this)">仅提醒</button><button data-mode="gentle" onclick="setPolicy('gentle', this)">温和省钱</button><button data-mode="strict" onclick="setPolicy('strict', this)">严格免费</button>
         </div>
       </div>
-    </section>
-    <div class="tiles">
-      <div class="tile" onclick="switchTab('sessions')"><b class="${att > 0 ? 'warn' : ''}">${att}</b><span>等你处理</span></div>
-      <div class="tile" onclick="switchTab('sessions')"><b>${run}</b><span>正在运行</span></div>
-      <div class="tile" onclick="switchTab('usage')"><b class="${pct != null && pct > 85 ? 'err' : pct != null && pct > 65 ? 'warn' : ''}">${pct != null ? pct + '%' : '—'}</b><span>本周额度</span></div>
-    </div>
-    <section class="card">
       <div class="ctl-row">
-        <div class="copy"><b>顶栏显示</b><span>菜单栏图标旁展示实时指标（运行数 · 周额度）</span></div>
+        <div class="copy"><b>顶栏显示</b><span>菜单栏图标旁展示实时指标</span></div>
         <div class="seg" id="menubar-seg">
-          <button data-mode="metrics" onclick="setMenubarMode('metrics')">图标+指标</button><button data-mode="icon_only" onclick="setMenubarMode('icon_only')">仅图标</button>
+          <button data-mode="metrics" onclick="setMenubarMode('metrics')">图标+指标</button><button data-mode="icon" onclick="setMenubarMode('icon')">仅图标</button>
         </div>
       </div>
     </section>
-    <div class="quick-links">
-      <button onclick="openConsole('/?tab=boost&sub=cli')">CLI 增强</button>
-      <button onclick="openConsole('/?tab=workbench')">任务与模板</button>
-    </div>
-    <div class="foot-note">点击右上角 ↗ 打开完整控制台</div>`;
+    <button class="btn wide-btn" onclick="openMainWindow()">⤢ 打开主窗口</button>
+    <div class="foot-note">菜单栏左键点开本面板 · 右键更多操作</div>`;
   syncPolicySeg();
   syncMenubarSeg();
+}
+async function applyPedPreset(id, btn) {
+  const defs = {
+    daily: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' }, { mode: 'warn', masterSwitch: true, requireStandardSpeed: false }],
+    marathon: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' }, { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }],
+    frugal: [{ continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' }, { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true }],
+  };
+  const def = defs[id];
+  if (!def) return;
+  btn.disabled = true;
+  try {
+    await post('/api/ped/policy', def[0]);
+    await post('/api/policy', def[1]);
+    document.querySelectorAll('.preset').forEach((p) => p.classList.toggle('on', p.dataset.preset === id));
+    toast('护航场景已应用', 'ok');
+  } catch (e) { toast('应用失败: ' + e.message, 'err'); }
+  btn.disabled = false;
 }
 function syncMenubarSeg() {
   const mode = window.__devinppMenubarMode || 'metrics';
@@ -351,13 +435,208 @@ async function setPolicy(seg, btn) {
       ? { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }
       : { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true };
   try {
-    const r = await fetch('/api/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
-    if (!r.ok) throw new Error(String(r.status));
+    await post('/api/policy', patch);
     state = await api('/api/state').catch(() => state);
     syncPolicySeg();
-    renderOverview();
   } catch {}
 }
+// ---------- 模板 ----------
+async function loadPrompts() {
+  try { prompts = await api('/api/prompts'); } catch { prompts = { presets: [] }; }
+  if (currentTab === 'prompts') renderPrompts();
+}
+function renderPrompts() {
+  if (!prompts) { $('#main').innerHTML = '<div class="empty">读取模板库…</div>'; return; }
+  const list = (prompts.presets || []).filter((p) => {
+    if (!promptFilter) return true;
+    return (p.slug + ' ' + p.title + ' ' + (p.description || '')).toLowerCase().includes(promptFilter);
+  });
+  $('#main').innerHTML = `
+    <input class="search-input" placeholder="搜索模板… (/pp:slug 在 Devin 输入框可用)" value="${esc(promptFilter)}" oninput="promptFilter=this.value.toLowerCase();renderPrompts();this.focus();const v=this.value;this.setSelectionRange(v.length,v.length)">
+    <button class="btn wide-btn" onclick="renderPromptEditor(null)">+ 新建模板</button>
+    <div style="height:8px"></div>
+    ${list.map((p) => `<div class="pcard" data-slug="${esc(p.slug)}">
+      <div class="phead" onclick="togglePromptCard('${esc(p.slug)}')">
+        <span class="slug">/pp:${esc(p.slug)}</span>
+        <span class="ptitle">${esc(p.title)}</span>
+        ${p.customized ? '<span class="tag2 cust">已自定义</span>' : p.builtin ? '<span class="tag2">内置</span>' : '<span class="tag2">自定义</span>'}
+      </div>
+      <div class="pbody" id="pb-${esc(p.slug)}" hidden>
+        <div class="pdesc">${esc(p.description || '')}</div>
+        <input class="pargs" placeholder="参数 / 补充上下文（可留空）" style="width:100%;margin-top:6px">
+        <div class="prow">
+          <button class="btn primary" onclick="copyPrompt('${esc(p.slug)}', this)">复制</button>
+          <button class="btn" onclick="renderPromptEditor('${esc(p.slug)}')">编辑</button>
+          ${p.customized ? `<button class="btn" onclick="resetPrompt('${esc(p.slug)}')">恢复默认</button>` : ''}
+          ${!p.builtin ? `<button class="btn danger" onclick="deletePrompt('${esc(p.id)}')">删除</button>` : ''}
+        </div>
+      </div>
+    </div>`).join('') || '<div class="empty">没有匹配的模板</div>'}`;
+}
+function togglePromptCard(slug) {
+  const el = document.getElementById('pb-' + CSS.escape(slug)) || document.getElementById('pb-' + slug);
+  if (el) el.hidden = !el.hidden;
+}
+async function copyPrompt(slug, btn) {
+  const card = btn.closest('.pcard');
+  const args = card?.querySelector('.pargs')?.value || '';
+  btn.disabled = true;
+  try {
+    const data = await post('/api/prompts/expand', { preset: slug, args });
+    try { await navigator.clipboard.writeText(data.text); toast('已复制 · 粘贴到 Devin 输入框即可', 'ok'); }
+    catch { toast('剪贴板不可用 · 展开结果见控制台', 'err'); console.log(data.text); }
+  } catch (e) { toast('展开失败: ' + e.message, 'err'); }
+  btn.disabled = false;
+}
+async function resetPrompt(slug) {
+  if (!confirm(`恢复 /pp:${slug} 为内置默认？`)) return;
+  try {
+    await post('/api/prompts/reset', { slug });
+    toast('已恢复默认', 'ok');
+    prompts = null;
+    await loadPrompts();
+  } catch (e) { toast('恢复失败: ' + e.message, 'err'); }
+}
+async function deletePrompt(id) {
+  if (!confirm('删除这个自定义模板？')) return;
+  try {
+    await post('/api/prompts/delete', { id });
+    toast('已删除', 'ok');
+    prompts = null;
+    await loadPrompts();
+  } catch (e) { toast('删除失败: ' + e.message, 'err'); }
+}
+function renderPromptEditor(slug) {
+  const p = slug ? (prompts?.presets || []).find((x) => x.slug === slug) : null;
+  $('#main').innerHTML = `
+    <section class="card">
+      <h3>${p ? '编辑模板 /pp:' + esc(p.slug) : '新建模板'}</h3>
+      ${p?.builtin && p?.originalBody ? `<div class="pdesc" style="border:1px dashed var(--border);border-radius:7px;padding:6px;max-height:100px;overflow-y:auto;margin-bottom:7px">内置默认原文：\n${esc(p.originalBody)}</div>` : ''}
+      <span class="lbl">slug（小写字母/数字/连字符）</span>
+      <input id="pe-slug" style="width:100%" value="${esc(p?.slug || '')}" ${p?.builtin ? 'disabled' : ''} placeholder="my-template">
+      <span class="lbl">名称</span>
+      <input id="pe-title" style="width:100%" value="${esc(p?.title || '')}" placeholder="模板显示名">
+      <span class="lbl">一句话说明</span>
+      <input id="pe-desc" style="width:100%" value="${esc(p?.description || '')}">
+      <span class="lbl">模板内容（支持 $ARGUMENTS、$1..$9、$NAME 命名参数）</span>
+      <textarea id="pe-body" rows="7">${esc(p?.body || '')}</textarea>
+      <div class="prow">
+        <button class="btn primary" onclick="savePromptEditor(${p ? 'true' : 'false'})">保存模板</button>
+        <button class="btn" onclick="renderPrompts()">取消</button>
+      </div>
+    </section>`;
+}
+async function savePromptEditor(isEdit) {
+  const slug = ($('#pe-slug')?.value || '').trim().toLowerCase();
+  const title = ($('#pe-title')?.value || '').trim();
+  const description = ($('#pe-desc')?.value || '').trim();
+  const body = $('#pe-body')?.value || '';
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(slug)) return toast('slug 只能是小写字母/数字/连字符', 'err');
+  if (!title || !body.trim()) return toast('名称和内容不能为空', 'err');
+  try {
+    await post('/api/prompts', { slug, title, description, body });
+    toast('模板已保存', 'ok');
+    prompts = null;
+    await loadPrompts();
+  } catch (e) { toast('保存失败: ' + e.message, 'err'); }
+}
+// ---------- 增强 ----------
+async function loadCli() {
+  try { cliSnap = await api('/api/cli-bridge'); } catch { cliSnap = {}; }
+  if (currentTab === 'enhance') renderEnhance();
+}
+function renderEnhance() {
+  if (!cliSnap) { $('#main').innerHTML = '<div class="empty">读取 CLI 桥…</div>'; return; }
+  const cfg = cliSnap.config || {};
+  const compactK = cfg.compactionThresholdTokens ? Math.round(cfg.compactionThresholdTokens / 1000) : null;
+  const mcps = cliSnap.mcp?.servers || [];
+  const forwards = cliSnap.forwards || [];
+  const skewNote = cliSnap.binaries?.hasVersionSkew ? `<div class="pdesc" style="color:var(--warn);margin-bottom:8px">⚠ CLI 版本不一致：${esc(cliSnap.binaries.skewSummary || '')}</div>` : '';
+  $('#main').innerHTML = `
+    ${skewNote}
+    <section class="card">
+      <h3>沙箱新会话<span class="sub">--sandbox · CLI 独占</span></h3>
+      <textarea id="sb-prompt" rows="3" placeholder="任务 prompt…"></textarea>
+      <input id="sb-cwd" style="width:100%;margin-top:5px" placeholder="工作目录（可留空）">
+      <span class="lbl">权限模式</span>
+      <div class="chip-row" id="sb-modes">${['smart', 'accept-edits', 'normal', 'dangerous'].map((m, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-mode="${m}" onclick="sbPickMode(this)">${m}</button>`).join('')}</div>
+      <span class="lbl">Seatbelt 沙箱</span>
+      <div class="chip-row"><button class="chip on" id="sb-sandbox" onclick="this.classList.toggle('on')">启用 --sandbox</button></div>
+      <div class="prow"><button class="btn primary" onclick="launchSandbox(this)">启动沙箱会话</button></div>
+    </section>
+    <section class="card">
+      <h3>上下文压缩阈值<span class="sub">当前 ${compactK ? compactK + 'k' : '默认'}</span></h3>
+      <div class="chip-row">${[120, 160, 180, 220].map((k) => `<button class="chip ${compactK === k ? 'on' : ''}" onclick="saveCliConfig({compactionThresholdTokens:${k * 1000}}, this)">${k}k</button>`).join('')}</div>
+    </section>
+    <section class="card">
+      <h3>MCP 服务器<span class="sub">${mcps.length} 个</span></h3>
+      ${mcps.map((s) => `<div class="mcp-row"><span class="n">${esc(s.name)}</span><button class="chip ${s.enabled !== false ? 'on' : ''}" onclick="toggleMcp(${esc(JSON.stringify(s.name))}, ${s.enabled === false}, this)">${s.enabled === false ? '已禁用' : '启用中'}</button></div>`).join('') || '<div class="cta-note">未配置 MCP 服务器</div>'}
+    </section>
+    <section class="card">
+      <h3>云端端口转发<span class="sub">devin forward</span></h3>
+      ${forwards.map((f) => `<div class="mcp-row"><span class="n" style="color:var(--ok)">127.0.0.1:${f.localPort} → :${f.remotePort}</span>${f.status === 'running' ? `<button class="chip" onclick="stopForward(${esc(JSON.stringify(f.id))}, this)">停止</button>` : ''}</div>`).join('') || '<div class="cta-note">当前没有活跃转发</div>'}
+      <input id="fw-session" style="width:100%;margin-top:6px" placeholder="云端 Session ID">
+      <div style="display:flex;gap:5px;margin-top:5px"><input id="fw-lp" style="flex:1" placeholder="本地端口"><input id="fw-rp" style="flex:1" placeholder="远端端口"></div>
+      <div class="prow"><button class="btn" onclick="startForward(this)">启动转发</button></div>
+    </section>
+    <button class="btn wide-btn" onclick="openMainWindow('boost','cli')">在主窗口管理完整 CLI 桥 ⤢</button>`;
+}
+function sbPickMode(btn) {
+  document.querySelectorAll('#sb-modes .chip').forEach((x) => x.classList.remove('on'));
+  btn.classList.add('on');
+}
+async function launchSandbox(btn) {
+  const prompt = ($('#sb-prompt')?.value || '').trim();
+  if (!prompt) return toast('prompt 不能为空', 'err');
+  const mode = document.querySelector('#sb-modes .chip.on')?.dataset.mode || 'smart';
+  const sandbox = $('#sb-sandbox')?.classList.contains('on') !== false;
+  const cwd = ($('#sb-cwd')?.value || '').trim();
+  btn.disabled = true;
+  try {
+    const data = await post('/api/cli-bridge/launch-session', { prompt, permissionMode: mode, sandbox, ...(cwd ? { cwd } : {}) });
+    toast('沙箱会话已启动 · pid ' + (data.pid ?? '?'), 'ok');
+  } catch (e) { toast('启动失败: ' + e.message, 'err'); }
+  btn.disabled = false;
+}
+async function saveCliConfig(patch, btn) {
+  btn.disabled = true;
+  try {
+    await post('/api/cli-bridge/config', patch);
+    toast('配置已保存', 'ok');
+    cliSnap = null;
+    await loadCli();
+  } catch (e) { toast('保存失败: ' + e.message, 'err'); btn.disabled = false; }
+}
+async function toggleMcp(name, enable, btn) {
+  btn.disabled = true;
+  try {
+    await post('/api/cli-bridge/mcp/toggle', { name, enabled: enable });
+    cliSnap = null;
+    await loadCli();
+  } catch (e) { toast('操作失败: ' + e.message, 'err'); btn.disabled = false; }
+}
+async function startForward(btn) {
+  const session = ($('#fw-session')?.value || '').trim();
+  const localPort = Number($('#fw-lp')?.value);
+  const remotePort = Number($('#fw-rp')?.value);
+  if (!session || !localPort || !remotePort) return toast('填写 session 与两端端口', 'err');
+  btn.disabled = true;
+  try {
+    await post('/api/cli-bridge/forward/start', { session, localPort, remotePort });
+    toast('转发已启动', 'ok');
+    cliSnap = null;
+    await loadCli();
+  } catch (e) { toast('启动失败: ' + e.message, 'err'); btn.disabled = false; }
+}
+async function stopForward(id, btn) {
+  btn.disabled = true;
+  try {
+    await post('/api/cli-bridge/forward/stop', { id });
+    cliSnap = null;
+    await loadCli();
+  } catch (e) { toast('停止失败: ' + e.message, 'err'); btn.disabled = false; }
+}
+// ---------- 会话 ----------
 function renderSessions() {
   const locals = [...(state?.locals || [])];
   const st = (l) => l?.assessment?.status || 'unknown';
@@ -366,7 +645,7 @@ function renderSessions() {
     { label: '等你回答或授权', dot: 'warn', items: locals.filter((l) => ['waiting_question', 'waiting_permission'].includes(st(l))) },
     { label: '卡住待救', dot: 'err', items: locals.filter((l) => st(l) === 'needs_rescue') },
     { label: '进行中', dot: 'ok', items: locals.filter((l) => ['working', 'possibly_active'].includes(st(l))) },
-    { label: '最近会话', dot: 'muted', items: locals.filter((l) => !['waiting_question', 'waiting_permission', 'needs_rescue', 'working', 'possibly_active'].includes(st(l))).slice(0, 8) },
+    { label: '最近会话', dot: 'muted', items: locals.filter((l) => !['waiting_question', 'waiting_permission', 'needs_rescue', 'working', 'possibly_active'].includes(st(l))).slice(0, 6) },
   ];
   let html = '';
   let any = false;
@@ -374,95 +653,32 @@ function renderSessions() {
     if (!g.items.length) continue;
     any = true;
     html += `<div class="sess-group">${g.label} · ${g.items.length}</div>`;
-    for (const l of g.items.slice(0, 10)) {
+    for (const l of g.items.slice(0, 8)) {
       const title = l.title || l.id || '未命名会话';
       const repo = basename(l.working_directory);
       const branch = l.gitBranch ? `@${l.gitBranch}` : '';
       const meta = `${repo}${branch}`.trim() || '本地会话';
       const statusText = l.assessment?.label || st(l);
-      html += `<div class="sess" onclick="openConsole('/#session-${esc(l.id)}')">
+      const needsAction = ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(st(l));
+      html += `<div class="sess" onclick="openMainWindow('sessions')">
         <div class="t">${esc(title)}</div>
         <div class="m">${esc(meta)}</div>
-        <div class="st"><span class="dot ${g.dot}"></span><span style="color:var(--muted)">${esc(statusText)}</span></div>
+        <div class="st"><span class="dot ${g.dot}"></span><span style="color:var(--muted)">${esc(statusText)}</span>${needsAction ? `<button class="chip" style="margin-left:auto" onclick="event.stopPropagation();openConsole('/#session-${esc(l.id)}')">处理</button>` : ''}</div>
       </div>`;
     }
   }
-  $('#main').innerHTML = any ? html : '<div class="empty">暂无本地会话<br>在 Devin 里开始新任务后会出现在这里</div>';
-}
-function quotaSectionHtml() {
-  const pct = quotaPct();
-  return `<section class="card">
-      <h3>组织周额度<span class="sub">${pct != null ? '已用 ' + pct + '%' : '暂时不可用'}</span></h3>
-      ${pct != null ? `<div class="quota-bar"><i class="${pct > 85 ? 'err' : pct > 65 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : '<div class="cta-note">云端额度接口暂不可用</div>'}
-    </section>`;
-}
-async function renderUsage() {
-  if (!usage) { $('#main').innerHTML = quotaSectionHtml() + '<div class="empty">正在统计 24 小时明细…<br>首次扫描大会话库需要十几秒</div>'; return; }
-  const pct = quotaPct();
-  const u = usage;
-  const models = (u.modelUsage24h || []).slice(0, 5);
-  const tokens24 = models.reduce((sum, m) => sum + (m.input || 0) + (m.output || 0) + (m.cache || 0), 0) || null;
-  const cacheBase = models.reduce((sum, m) => sum + (m.input || 0) + (m.cache || 0), 0);
-  const cacheHit = cacheBase > 0 ? Math.round((models.reduce((sum, m) => sum + (m.cache || 0), 0) / cacheBase) * 100) : null;
-  $('#main').innerHTML = `
-    ${quotaSectionHtml()}
-    <section class="card">
-      <h3>最近 24 小时</h3>
-      <div class="kv"><span>Token 总量</span><b>${tokens24 != null ? fmtNum(tokens24) : '—'}</b></div>
-      <div class="kv"><span>缓存命中率</span><b>${cacheHit != null ? cacheHit + '%' : '—'}</b></div>
-    </section>
-    ${models.length ? `<section class="card"><h3>活跃模型 Top ${models.length}</h3>${models.map((m) => `
-      <div class="model-row"><span class="name">${esc(m.label || m.model)}</span>${m.free ? '<span class="tag free">免费</span>' : '<span class="tag">付费</span>'}<b style="font-variant-numeric:tabular-nums">${fmtNum((m.input || 0) + (m.output || 0) + (m.cache || 0))}</b></div>`).join('')}</section>` : ''}
-    <button class="btn wide-btn" onclick="openConsole('/?tab=usage')">在主控制台查看完整用量 ↗</button>`;
-}
-function fmtNum(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-  return String(Math.round(n));
-}
-function renderDoctor() {
-  if (!doctor) { $('#main').innerHTML = '<div class="empty">正在体检…</div>'; return; }
-  const checks = doctor.checks || [];
-  const bad = checks.filter((c) => c.status !== 'pass').length;
-  $('#main').innerHTML = `
-    <section class="card">
-      <h3>配置体检<span class="sub">${bad === 0 ? '全部健康' : bad + ' 项需关注'}</span></h3>
-      ${checks.map((c) => `
-        <div class="check">
-          <div class="body">
-            <b><span class="badge ${c.status}">${c.status === 'pass' ? '通过' : c.status === 'warn' ? '注意' : '失败'}</span>${esc(c.title || c.label || c.id)}</b>
-            <div class="detail">${esc(c.detail || '')}${c.impact ? `<br>${esc(c.impact)}` : ''}</div>
-          </div>
-          ${c.status !== 'pass' && c.fixAction ? `<button class="btn" onclick="doctorFix('${esc(c.fixAction.id)}', this)">${esc(c.fixAction.label || '修复')}</button>` : ''}
-        </div>`).join('')}
-    </section>
-    <button class="btn wide-btn" onclick="restartDaemon(this)">重启后台服务</button>
-    <button class="btn wide-btn" onclick="openConsole('/?tab=settings&sub=doctor')">在主控制台查看完整体检 ↗</button>`;
-}
-async function doctorFix(id, btn) {
-  btn.disabled = true; btn.textContent = '修复中…';
-  try {
-    await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: id }) });
-  } catch {}
-  doctor = null;
-  setTimeout(() => loadDoctor(), 1200);
-}
-async function restartDaemon(btn) {
-  btn.disabled = true; btn.textContent = '重启中…';
-  if (!native({ action: 'restartDaemon' })) {
-    try { await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'restart_daemon' }) }); } catch {}
+  // 24h usage summary at bottom
+  const models = (usage?.modelUsage24h || []).slice(0, 3);
+  if (models.length) {
+    html += `<section class="card" style="margin-top:9px"><h3>24h 模型用量<span class="sub">观测非账单</span></h3>${models.map((m) => `<div class="mcp-row"><span class="n">${esc(m.label || m.model)}</span><span class="tag2">${m.free ? '免费' : '付费'}</span><b style="font-variant-numeric:tabular-nums;font-size:11px">${fmtNum((m.input || 0) + (m.cache || 0))}</b></div>`).join('')}</section>`;
   }
-  btn.textContent = '已请求重启 · 稍后自动刷新';
-  setTimeout(() => refreshAll(true), 4000);
+  $('#main').innerHTML = (any || models.length) ? html : '<div class="empty">暂无本地会话<br>在 Devin 里开始新任务后会出现在这里</div>';
 }
-async function loadDoctor() {
-  try { doctor = await api('/api/doctor'); } catch { doctor = { checks: [] }; }
-  if (currentTab === 'doctor') renderDoctor();
-}
+// ---------- data plane ----------
 async function loadUsage() {
   try { usage = await api('/api/usage'); } catch { usage = {}; }
   try { cloud = await api('/api/cloud'); } catch {}
-  if (currentTab === 'usage') renderUsage();
+  if (currentTab === 'sessions') renderSessions();
   if (currentTab === 'overview') renderOverview();
 }
 async function refreshAll(manual) {
@@ -477,7 +693,6 @@ async function refreshAll(manual) {
   try { state = await api('/api/state'); } catch {}
   try { cloud = await api('/api/cloud'); } catch {}
   render();
-  if (currentTab === 'doctor') void loadDoctor();
   if (!usage) void loadUsage();
   document.body.classList.remove('refreshing');
 }

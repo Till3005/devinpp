@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -281,10 +281,66 @@ function parsePluginsList(raw: string): Array<{ id: string; version: string; sou
   return items;
 }
 
+const SNAPSHOT_FRESH_MS = 45_000;
 let snapshotCache: { at: number; value: CliBridgeSnapshot } | null = null;
+let snapshotInFlight: Promise<CliBridgeSnapshot> | null = null;
+
+function withLiveForwards(snap: CliBridgeSnapshot): CliBridgeSnapshot {
+  return { ...snap, forwards: listCloudForwards() };
+}
+
+function markSnapshotStale() {
+  if (snapshotCache) snapshotCache.at = 0;
+  void warmCliBridgeSnapshot();
+}
+
+export function resetCliBridgeCacheForTest() {
+  snapshotCache = null;
+  snapshotInFlight = null;
+}
+
+export function peekCliBridgeSnapshot(): CliBridgeSnapshot | null {
+  return snapshotCache ? withLiveForwards(snapshotCache.value) : null;
+}
+
+export function warmCliBridgeSnapshot(opts: { cwd?: string } = {}): void {
+  if (snapshotInFlight) return;
+  if (snapshotCache && Date.now() - snapshotCache.at < SNAPSHOT_FRESH_MS) return;
+  snapshotInFlight = computeCliBridgeSnapshot(opts)
+    .then((snap) => {
+      snapshotCache = { at: Date.now(), value: snap };
+      return snap;
+    })
+    .catch(() => snapshotCache?.value as CliBridgeSnapshot)
+    .finally(() => {
+      snapshotInFlight = null;
+    });
+}
 
 export async function readCliBridgeSnapshot(opts: { cwd?: string; force?: boolean } = {}): Promise<CliBridgeSnapshot> {
-  if (!opts.force && snapshotCache && Date.now() - snapshotCache.at < 10_000) return snapshotCache.value;
+  if (!opts.force && snapshotCache) {
+    if (Date.now() - snapshotCache.at > SNAPSHOT_FRESH_MS) void warmCliBridgeSnapshot(opts);
+    return withLiveForwards(snapshotCache.value);
+  }
+  if (!snapshotInFlight) {
+    snapshotInFlight = computeCliBridgeSnapshot(opts)
+      .then((snap) => {
+        snapshotCache = { at: Date.now(), value: snap };
+        return snap;
+      })
+      .catch((err) => {
+        if (snapshotCache) return snapshotCache.value;
+        throw err;
+      })
+      .finally(() => {
+        snapshotInFlight = null;
+      });
+  }
+  const snap = await snapshotInFlight;
+  return withLiveForwards(snap);
+}
+
+async function computeCliBridgeSnapshot(_opts: { cwd?: string } = {}): Promise<CliBridgeSnapshot> {
   const binaries = await discoverDevinBinaries();
   const bin = binaries.preferredBinary;
   const emptySnapshot = (binaryError: string | null): CliBridgeSnapshot => ({
@@ -300,11 +356,7 @@ export async function readCliBridgeSnapshot(opts: { cwd?: string; force?: boolea
     forwards: listCloudForwards(),
     binaryError,
   });
-  if (!bin) {
-    const snap = emptySnapshot('devin cli binary not found');
-    snapshotCache = { at: Date.now(), value: snap };
-    return snap;
-  }
+  if (!bin) return emptySnapshot('devin cli binary not found');
   const [daemonRes, sandboxRes, mcpRes, rulesRes, pluginsRes, doctorRes] = await Promise.all([
     runAsync(bin, ['daemon', 'status']),
     runAsync(bin, ['sandbox', 'setup']),
@@ -339,8 +391,59 @@ export async function readCliBridgeSnapshot(opts: { cwd?: string; force?: boolea
     forwards: listCloudForwards(),
     binaryError: null,
   };
-  snapshotCache = { at: Date.now(), value: snap };
   return snap;
+}
+
+
+// ---------- CLI-only sandboxed session launcher ----------
+
+const LAUNCH_PERMISSION_MODES = new Set(['normal', 'accept-edits', 'smart', 'dangerous']);
+const LAUNCH_MODEL_RE = /^[a-zA-Z0-9._:/-]{1,80}$/;
+
+export async function launchSandboxedCliSession(opts: {
+  prompt: string;
+  cwd?: string;
+  permissionMode?: 'normal' | 'accept-edits' | 'smart' | 'dangerous';
+  sandbox?: boolean;
+  model?: string;
+  binary?: string;
+}): Promise<{ ok: boolean; pid: number | null; command: string[]; cwd: string | null; sandbox: boolean; permissionMode: string; model: string | null; error?: string }> {
+  const fail = (error: string) => ({ ok: false, pid: null, command: [] as string[], cwd: null, sandbox: true, permissionMode: 'smart', model: null, error });
+  const prompt = String(opts.prompt ?? '').trim();
+  if (!prompt) return fail('prompt must be non-empty');
+  if (prompt.length > 32000) return fail('prompt exceeds 32000 chars');
+  const permissionMode = opts.permissionMode ?? 'smart';
+  if (!LAUNCH_PERMISSION_MODES.has(permissionMode)) return fail('permissionMode must be one of normal|accept-edits|smart|dangerous');
+  const sandbox = opts.sandbox !== false;
+  const model = opts.model == null || opts.model === '' ? null : String(opts.model).trim();
+  if (model !== null && !LAUNCH_MODEL_RE.test(model)) return fail('invalid model identifier');
+  let cwd: string | null = null;
+  if (opts.cwd != null && String(opts.cwd).trim() !== '') {
+    cwd = String(opts.cwd).trim();
+    try {
+      if (!statSync(cwd).isDirectory()) return fail('cwd is not a directory');
+    } catch {
+      return fail('cwd does not exist');
+    }
+  }
+  const bin = opts.binary ?? (await discoverDevinBinaries()).preferredBinary;
+  if (!bin || !existsSync(bin)) return fail('devin cli binary not found');
+  // verified against `devin --help` (3000.17.22): `--print` is a clap optional-value flag,
+  // so a bare `--print` does not consume following tokens; positional prompt goes after `--`.
+  const args = [
+    '--print',
+    '--permission-mode', permissionMode,
+    ...(sandbox ? ['--sandbox'] : []),
+    ...(model ? ['--model', model] : []),
+    '--', prompt,
+  ];
+  try {
+    const child = spawn(bin, args, { cwd: cwd ?? undefined, stdio: 'ignore', detached: true });
+    child.unref();
+    return { ok: true, pid: child.pid ?? null, command: [bin, ...args.slice(0, -1), '<prompt>'], cwd, sandbox, permissionMode, model };
+  } catch (err) {
+    return fail('spawn failed: ' + (err instanceof Error ? err.message : String(err)));
+  }
 }
 
 // ---------- power actions ----------
@@ -357,7 +460,7 @@ export async function toggleMcpServer(name: string, enabled: boolean): Promise<{
   if (!MCP_NAME_RE.test(name)) throw new Error('invalid mcp server name');
   const bin = await requireBinary();
   const result = await runAsync(bin, ['mcp', enabled ? 'enable' : 'disable', name], 10_000);
-  snapshotCache = null;
+  markSnapshotStale();
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -376,7 +479,7 @@ export async function addMcpServer(input: { name: string; transport: 'http' | 's
     args.push('--transport', input.transport, '--url', url);
   }
   const result = await runAsync(bin, args, 10_000);
-  snapshotCache = null;
+  markSnapshotStale();
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -384,7 +487,7 @@ export async function removeMcpServer(name: string): Promise<{ ok: boolean; stdo
   if (!MCP_NAME_RE.test(name)) throw new Error('invalid mcp server name');
   const bin = await requireBinary();
   const result = await runAsync(bin, ['mcp', 'remove', name], 10_000);
-  snapshotCache = null;
+  markSnapshotStale();
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -392,7 +495,7 @@ export async function controlDevinDaemon(action: 'start' | 'stop'): Promise<{ ok
   if (!['start', 'stop'].includes(action)) throw new Error('action must be start|stop');
   const bin = await requireBinary();
   const result = await runAsync(bin, ['daemon', action], 15_000);
-  snapshotCache = null;
+  markSnapshotStale();
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -400,7 +503,7 @@ export async function runPluginsOp(action: 'update' | 'prune'): Promise<{ ok: bo
   if (!['update', 'prune'].includes(action)) throw new Error('action must be update|prune');
   const bin = await requireBinary();
   const result = await runAsync(bin, ['plugins', action], 30_000);
-  snapshotCache = null;
+  markSnapshotStale();
   return { ok: result.status === 0, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -467,12 +570,14 @@ export async function startCloudForward(input: { session: string; localPort: num
     info.status = 'exited';
     info.pid = null;
   });
+  markSnapshotStale();
   return { ...info };
 }
 
 export function stopCloudForward(id: string): boolean {
   const record = forwards.get(id);
   if (!record) return false;
+  markSnapshotStale();
   if (record.info.status === 'running') {
     try { record.child.kill('SIGTERM'); } catch {}
     record.info.status = 'exited';
