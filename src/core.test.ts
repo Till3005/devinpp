@@ -50,6 +50,9 @@ import { fleetDir, fleetWorktreesRoot, inspectWorktreeDiff, readWorktreePatch, r
 import { auditDevinStorage, cleanSafeArtifacts, devinPlansRoot, devinShareRoot, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
 import { auditDesktopHealth, auditDevinLogs, auditDevinProcesses, auditDevinSkills, auditSessionSecrets, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread, unreadStatePath } from './unread.ts';
+import { getProcessSnapshot, parsePsTable, resetProcessSnapshotCache } from './process-table.ts';
+import { resetDbTaskCache } from './db-tasks.ts';
+import { officialCapabilities, officialCapabilitiesAsync } from './official.ts';
 import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
@@ -2786,7 +2789,7 @@ test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, 
         const r = await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(7000) });
         if (r.ok) {
           body = await r.json();
-          break;
+          if (/session\/list timed out/.test(String(body.liveError ?? ''))) break;
         }
       } catch {
       }
@@ -5829,4 +5832,222 @@ test('local session controls plans and broken-skills cleanup HTTP routes enforce
     child.kill();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('parsePsTable parses realistic macOS ps output with padded lstart and spaced commands', () => {
+  const output = `    1     0  17168   0.3 Fri Dec  4 09:50:58 2026     /sbin/launchd
+  501     1 512000  12.5 Thu Dec 18 21:00:00 2026     /Applications/Devin.app/Contents/MacOS/Devin --type=renderer
+  502   501 204800   1.2 Thu Dec 18 21:05:00 2026     devin acp --session-id calm-cadet
+  503     1   1024   0.0 Thu Dec 18 21:06:00 2026     /usr/bin/env node /Users/x/some dir with spaces/cli.ts watch abc
+`;
+  const entries = parsePsTable(output);
+  assert.equal(entries.length, 4);
+  assert.deepEqual(entries[0], { pid: 1, ppid: 0, rssBytes: 17168 * 1024, cpuPct: 0.3, lstart: 'Fri Dec  4 09:50:58 2026', command: '/sbin/launchd' });
+  assert.equal(entries[1].pid, 501);
+  assert.equal(entries[1].command, '/Applications/Devin.app/Contents/MacOS/Devin --type=renderer');
+  assert.equal(entries[2].ppid, 501);
+  assert.equal(entries[3].command, '/usr/bin/env node /Users/x/some dir with spaces/cli.ts watch abc');
+});
+
+test('process snapshot caches deduplicates and resets cleanly', async () => {
+  resetProcessSnapshotCache();
+  const [a, b] = await Promise.all([getProcessSnapshot(), getProcessSnapshot()]);
+  assert.equal(a, b);
+  assert.ok(a.entries.length > 10);
+  assert.equal(a.byPid.get(1)?.pid, 1);
+  const cached = await getProcessSnapshot();
+  assert.equal(cached, a);
+  resetProcessSnapshotCache();
+  const forced = await getProcessSnapshot({ force: true });
+  assert.notEqual(forced, a);
+  resetProcessSnapshotCache();
+});
+
+test('recent burn metrics skips inactive sessions through last_activity_at', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-burn-skip-'));
+  const dbPath = join(dir, 'sessions.db');
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, last_activity_at INTEGER)');
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  db.prepare('INSERT INTO sessions VALUES (?,?)').run('idle-session', nowSec - 86400);
+  db.prepare('INSERT INTO sessions VALUES (?,?)').run('active-session', nowSec - 30);
+  const insert = db.prepare('INSERT INTO message_nodes VALUES (?,?,?,?,?)');
+  const message = (sessionId: string, nodeId: number, input: number) => JSON.stringify({ message_id: `${sessionId}-${nodeId}`, role: 'assistant', content: 'x', metadata: { metrics: { input_tokens: input, output_tokens: 5, cache_read_tokens: 0, cache_creation_tokens: 0 } } });
+  insert.run('idle-session', 1, nowSec - 60, message('idle-session', 1, 777777), '{}');
+  insert.run('active-session', 1, nowSec - 60, message('active-session', 1, 5000), '{}');
+  db.close();
+  const metrics = readRecentBurnMetrics(dbPath, ['idle-session', 'active-session'], nowSec);
+  assert.equal(metrics.has('idle-session'), false);
+  assert.equal(metrics.get('active-session')?.inputTokens, 5000);
+  const unknown = readRecentBurnMetrics(dbPath, ['not-in-sessions-table'], nowSec);
+  assert.equal(unknown.has('not-in-sessions-table'), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('official capabilities sync and async variants parse the same shape', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-fake-official-'));
+  const bin = join(dir, 'devin');
+  writeFileSync(bin, `#!/bin/sh
+case "$1" in
+  version) echo "devin 3000.17.16"; exit 0 ;;
+  doctor) echo '{"ok":true,"checks":[{"check":"a","status":"pass"},{"check":"b","status":"fail"}]}'; exit 0 ;;
+  daemon) echo "devin daemon is running"; exit 0 ;;
+  sandbox) echo "no sandbox setup is required"; exit 0 ;;
+  skills) printf '/alpha\n/beta\n'; exit 0 ;;
+  plugins) echo "alpha"; exit 0 ;;
+  *) exit 1 ;;
+esac
+`);
+  chmodSync(bin, 0o755);
+  const prior = process.env.DEVIN_BIN;
+  process.env.DEVIN_BIN = bin;
+  try {
+    const syncCaps = officialCapabilities();
+    assert.equal(syncCaps.version, 'devin 3000.17.16');
+    assert.equal(syncCaps.doctor.ok, true);
+    assert.equal(syncCaps.doctor.pass, 1);
+    assert.equal(syncCaps.doctor.total, 2);
+    assert.equal(syncCaps.daemon.running, true);
+    assert.equal(syncCaps.sandbox.supported, true);
+    const asyncCaps = await officialCapabilitiesAsync({ force: true });
+    for (const key of ['version', 'doctor', 'daemon', 'sandbox', 'skills', 'plugins'] as const) {
+      assert.deepEqual(asyncCaps[key], syncCaps[key], `async ${key} mismatch`);
+    }
+    rmSync(dir, { recursive: true, force: true });
+  } finally {
+    if (prior === undefined) delete process.env.DEVIN_BIN;
+    else process.env.DEVIN_BIN = prior;
+  }
+});
+
+test('daemon health endpoint is instant and stays responsive under concurrent heavy load', { timeout: 30_000 }, async () => {
+  resetDbTaskCache();
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-health-'));
+  const ledgerDir = join(dir, 'ledger');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(cliDir, { recursive: true });
+  const dbPath = join(cliDir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT, title TEXT, model TEXT, created_at INTEGER, last_activity_at INTEGER, hidden INTEGER DEFAULT 0);
+           CREATE TABLE message_nodes (node_id INTEGER PRIMARY KEY, session_id TEXT, chat_message TEXT, metadata TEXT, created_at INTEGER);`);
+  db.prepare('INSERT INTO sessions (id, title, model, created_at, last_activity_at, hidden) VALUES (?, ?, ?, ?, ?, 0)').run('session-h', 'H', 'swe-2-high', 1000, 2000);
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, chat_message, metadata, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run('session-h', 1, JSON.stringify({ message_id: 'm1', role: 'assistant', metadata: { metrics: { input_tokens: 100, output_tokens: 5 } } }), '{}', 2000);
+  db.close();
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19995',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const local = (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+  try {
+    let ready = false;
+    for (let index = 0; index < 160 && !ready; index++) {
+      try { ready = (await local('/api/health')).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(ready, true, output);
+
+    const healthStart = performance.now();
+    const healthRes = await local('/api/health');
+    const healthMs = performance.now() - healthStart;
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json() as any;
+    assert.equal(health.ok, true);
+    assert.equal(health.service, 'devinpp');
+    assert.equal(health.port, Number(port));
+    assert.equal(typeof health.pid, 'number');
+    assert.equal(typeof health.uptimeSec, 'number');
+    assert.equal(typeof health.eventLoopLagMs, 'number');
+    assert.equal(typeof health.maxEventLoopLagMs, 'number');
+    assert.ok(healthMs < 50, `health took ${healthMs}ms`);
+
+    const heavy = [
+      local('/api/state'),
+      local('/api/state'),
+      local('/api/analytics'),
+      local('/api/hygiene'),
+      local('/api/usage'),
+    ];
+    const duringStart = performance.now();
+    const duringHealth = await local('/api/health');
+    const duringMs = performance.now() - duringStart;
+    assert.equal(duringHealth.status, 200);
+    assert.ok(duringMs < 50, `health during heavy load took ${duringMs}ms`);
+    const heavyResults = await Promise.all(heavy);
+    for (const res of heavyResults) assert.equal(res.status, 200, output);
+    const warmStart = performance.now();
+    await local('/api/analytics');
+    const warmMs = performance.now() - warmStart;
+    assert.ok(warmMs < 500, `warm analytics took ${warmMs}ms`);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server close releases worker threads and timers cleanly', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-close-'));
+  mkdirSync(join(dir, '.local', 'share', 'devin', 'cli'), { recursive: true });
+  const port = testPort();
+  const script = join(dir, 'close-test.mjs');
+  writeFileSync(script, `
+    const { serve } = await import(${JSON.stringify(join(process.cwd(), 'src/serve.ts'))});
+    const server = serve();
+    server.on('listening', async () => {
+      await fetch('http://127.0.0.1:${port}/api/usage').catch(() => null);
+      server.close();
+      server.closeAllConnections?.();
+    });
+    server.on('close', () => {
+      console.log('server closed');
+    });
+  `);
+  const child = spawn(process.execPath, [script], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19994',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const start = Date.now();
+  const exitCode = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill(); resolve('timeout'); }, 12_000);
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+  });
+  assert.notEqual(exitCode, 'timeout', `close-test process did not exit: ${output}`);
+  assert.ok(Date.now() - start < 12_000);
+  rmSync(dir, { recursive: true, force: true });
 });

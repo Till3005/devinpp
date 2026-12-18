@@ -201,17 +201,31 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
 
 export function readRecentBurnMetrics(dbPath: string, sessionIds: string[], nowSec = Math.floor(Date.now() / 1000), windowSec = 600) {
   const out = new Map<string, BurnWindowMetrics>();
-  const ids = [...new Set(sessionIds.filter(Boolean))];
+  let ids = [...new Set(sessionIds.filter(Boolean))];
   if (!existsSync(dbPath) || !ids.length) return out;
   const key = ['recent', dbPath, `${dbPath}-wal`, `${dbPath}-shm`].map((path) => {
     if (path === 'recent') return path;
     try { const st = statSync(path); return `${st.mtimeMs}:${st.size}`; } catch { return '0'; }
-  }).join('|') + `:${ids.join(',')}:${Math.floor(nowSec / 5)}`;
-  if (recentBurnCache && recentBurnCache.key === key && Date.now() - recentBurnCache.at < 5_000) return recentBurnCache.metrics;
+  }).join('|') + `:${ids.join(',')}:${Math.floor(nowSec / 10)}`;
+  if (recentBurnCache && recentBurnCache.key === key && Date.now() - recentBurnCache.at < 10_000) return recentBurnCache.metrics;
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
+    const sessionColumns = passiveTableColumns(db, 'sessions');
+    if (sessionColumns.has('last_activity_at')) {
+      const activePlaceholders = ids.map(() => '?').join(',');
+      const activeRows = db.prepare(`SELECT id FROM sessions WHERE id IN (${activePlaceholders}) AND (last_activity_at IS NULL OR last_activity_at >= ?)`).all(...ids, nowSec - windowSec - 60) as Array<{ id?: string }>;
+      const activeIds = new Set(activeRows.map((row) => String(row.id ?? '')));
+      const knownRows = db.prepare(`SELECT id FROM sessions WHERE id IN (${activePlaceholders})`).all(...ids) as Array<{ id?: string }>;
+      const knownIds = new Set(knownRows.map((row) => String(row.id ?? '')));
+      ids = ids.filter((id) => activeIds.has(id) || !knownIds.has(id));
+      if (!ids.length) {
+        db.close();
+        recentBurnCache = { at: Date.now(), key, metrics: out };
+        return out;
+      }
+    }
     const placeholders = ids.map(() => '?').join(',');
-    const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes WHERE created_at >= ? AND session_id IN (${placeholders}) ORDER BY session_id, node_id`).all(nowSec - windowSec, ...ids) as unknown as PassiveMessageRow[];
+    const rows = projectPassiveRows(db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes WHERE created_at >= ? AND session_id IN (${placeholders}) ORDER BY session_id, node_id`).all(nowSec - windowSec, ...ids) as unknown as RawPassiveRow[]);
     db.close();
     const grouped = new Map<string, PassiveMessageRow[]>();
     for (const row of rows) {
@@ -231,15 +245,48 @@ const PASSIVE_ROW_PROJECTION = `
   session_id,
   node_id,
   created_at,
-  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message) = 'object' THEN 1 ELSE 0 END ELSE 0 END valid,
-  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.message_id') END message_id,
-  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.role') END role,
-  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message, '$.metadata.metrics') = 'object' THEN json_extract(chat_message, '$.metadata.metrics') END END metrics,
-  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.finish_reason') END finish_reason,
-  CASE WHEN json_valid(chat_message) THEN json_extract(chat_message, '$.metadata.generation_model') END generation_model,
-  CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.num_tokens_preceding') END num_tokens_preceding,
-  CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.summarized_from') END summarized_from
+  CASE WHEN json_valid(chat_message) THEN CASE WHEN json_type(chat_message) = 'object' THEN json_extract(chat_message, '$.message_id', '$.role', '$.metadata.metrics', '$.metadata.finish_reason', '$.metadata.generation_model') END END payload,
+  CASE WHEN json_valid(COALESCE(metadata, '{}')) THEN json_extract(metadata, '$.num_tokens_preceding', '$.summarized_from') END meta_payload
 `;
+
+interface RawPassiveRow {
+  session_id?: string;
+  node_id: number;
+  created_at: number;
+  payload: string | null;
+  meta_payload: string | null;
+}
+
+function projectPassiveRow(raw: RawPassiveRow): PassiveMessageRow {
+  const row: PassiveMessageRow = {
+    session_id: raw.session_id,
+    node_id: raw.node_id,
+    created_at: raw.created_at,
+    valid: raw.payload != null ? 1 : 0,
+  };
+  if (raw.payload != null) {
+    const payload = parseJson(raw.payload);
+    if (Array.isArray(payload)) {
+      row.message_id = payload[0] == null ? null : typeof payload[0] === 'string' ? payload[0] : JSON.stringify(payload[0]);
+      row.role = payload[1] == null ? null : typeof payload[1] === 'string' ? payload[1] : JSON.stringify(payload[1]);
+      row.metrics = payload[2] != null && typeof payload[2] === 'object' && !Array.isArray(payload[2]) ? JSON.stringify(payload[2]) : null;
+      row.finish_reason = payload[3] == null ? null : typeof payload[3] === 'string' ? payload[3] : JSON.stringify(payload[3]);
+      row.generation_model = payload[4] == null ? null : typeof payload[4] === 'string' ? payload[4] : JSON.stringify(payload[4]);
+    }
+  }
+  if (raw.meta_payload != null) {
+    const metaPayload = parseJson(raw.meta_payload);
+    if (Array.isArray(metaPayload)) {
+      row.num_tokens_preceding = metaPayload[0] ?? null;
+      row.summarized_from = metaPayload[1] ?? null;
+    }
+  }
+  return row;
+}
+
+function projectPassiveRows(rawRows: RawPassiveRow[]): PassiveMessageRow[] {
+  return rawRows.map(projectPassiveRow);
+}
 
 let recentBurnCache: { at: number; key: string; metrics: Map<string, BurnWindowMetrics> } | null = null;
 
@@ -288,7 +335,7 @@ export function readPassiveMetrics(dbPath: string) {
     db = new DatabaseSync(dbPath, { readOnly: true });
     const hasSessionsTable = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").get();
     if (!hasSessionsTable) {
-      const rows = db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes ORDER BY session_id, node_id`).all() as unknown as PassiveMessageRow[];
+      const rows = projectPassiveRows(db.prepare(`SELECT ${PASSIVE_ROW_PROJECTION} FROM message_nodes ORDER BY session_id, node_id`).all() as unknown as RawPassiveRow[]);
       db.close();
       db = null;
       const grouped = new Map<string, PassiveMessageRow[]>();
@@ -320,7 +367,7 @@ export function readPassiveMetrics(dbPath: string) {
           out.set(id, refreshCachedPassiveMetrics(cached.metrics, nowSec));
           continue;
         }
-        const rows = statement.all(id) as unknown as PassiveMessageRow[];
+        const rows = projectPassiveRows(statement.all(id) as unknown as RawPassiveRow[]);
         const metrics = analyzePassiveMessages(rows, nowSec);
         perSessionCache.set(cacheKey, { sig, metrics });
         out.set(id, metrics);

@@ -11,12 +11,12 @@ import { detectAlerts } from './detectors.ts';
 import { CdpInjector } from './injector.ts';
 import { applyPolicy, loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
 import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
-import { officialCapabilities } from './official.ts';
+import { officialCapabilitiesAsync } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { readLiveHookStatuses } from './live-hooks.ts';
 import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, mergeDailyUsage, usageStops } from './usage.ts';
-import { readPassiveMetrics, readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
+import { readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
@@ -33,7 +33,6 @@ import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
 import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './model-catalog.ts';
 import { readSessionTranscript, searchSessions } from './history.ts';
-import { readLocalAnalytics } from './analytics.ts';
 import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
 import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
 import { InteractionBroker } from './interaction.ts';
@@ -44,13 +43,18 @@ import { loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from
 import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, updateCapsuleMission } from './ped-runtime.ts';
 import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
-import { auditDevinStorage, cleanSafeArtifacts, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
+import { cleanSafeArtifacts, devinShareRoot, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
+import { getProcessSnapshot, type ProcessSnapshot } from './process-table.ts';
+import { cachedDbTask, terminateDbWorker } from './db-tasks.ts';
 import { auditDesktopHealth, auditDevinProcessesCached, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
+const packageVersion = (() => {
+  try { return JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version ?? 'unknown'; } catch { return 'unknown'; }
+})();
 const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? (process.env.DEVINPP_DATA_DIR ? join(devinppDataDir(), 'ledger') : join(repoRoot, '.devinpp'));
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 
@@ -169,6 +173,7 @@ function completeCloudAction(id: string, status: 'done' | 'failed', result: unkn
 }
 
 function publishSse(event: string, data: unknown) {
+  stateCache = null;
   const payload = `event: ${event}\ndata: ${JSON.stringify({ at: new Date().toISOString(), data })}\n\n`;
   for (const client of sseClients) {
     try { client.write(payload); } catch { sseClients.delete(client); }
@@ -177,39 +182,45 @@ function publishSse(event: string, data: unknown) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
-function liveAcpLock(id: string): { pid: number; ppid: number } | null {
+function processEntryForPid(pid: number, snapshot?: ProcessSnapshot | null): { command: string; ppid: number } | null {
+  if (snapshot && snapshot.entries.length > 0) {
+    const entry = snapshot.byPid.get(pid);
+    return entry ? { command: entry.command, ppid: entry.ppid } : null;
+  }
+  try {
+    process.kill(pid, 0);
+    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+    const ppid = Number(execFileSync('ps', ['-p', String(pid), '-o', 'ppid='], { encoding: 'utf8' }).trim());
+    return { command, ppid };
+  } catch {
+    return null;
+  }
+}
+
+function liveAcpLock(id: string, snapshot?: ProcessSnapshot | null): { pid: number; ppid: number } | null {
   const path = join(process.env.HOME ?? '', '.local/share/devin/cli/session_locks', `${id}.lock`);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    process.kill(pid, 0);
-    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
-    if (!command.includes('devin') || !command.includes('acp')) return null;
-    const ppid = Number(execFileSync('ps', ['-p', String(pid), '-o', 'ppid='], { encoding: 'utf8' }).trim());
-    return Number.isInteger(ppid) ? { pid, ppid } : null;
-  } catch {
-    return null;
-  }
+  const entry = processEntryForPid(pid, snapshot);
+  if (!entry) return null;
+  if (!entry.command.includes('devin') || !entry.command.includes('acp')) return null;
+  return Number.isInteger(entry.ppid) ? { pid, ppid: entry.ppid } : null;
 }
 
 function watchPidPath(id: string) {
   return join(ledgerDir, `${id}.watch.pid`);
 }
 
-function liveWatcherPid(id: string): number | null {
+function liveWatcherPid(id: string, snapshot?: ProcessSnapshot | null): number | null {
   const child = watchers.get(id);
   if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
   const path = watchPidPath(id);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    process.kill(pid, 0);
-    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
-    if (command.includes('cli.ts') && command.includes('watch') && command.includes(id)) return pid;
-  } catch {
-  }
+  const entry = processEntryForPid(pid, snapshot);
+  if (entry && entry.command.includes('cli.ts') && entry.command.includes('watch') && entry.command.includes(id)) return pid;
   try { unlinkSync(path); } catch {
   }
   return null;
@@ -219,31 +230,27 @@ function dispatchPidPath(id: string) {
   return join(ledgerDir, `${id}.dispatch.pid`);
 }
 
-function liveDispatchPid(id: string): number | null {
+function liveDispatchPid(id: string, snapshot?: ProcessSnapshot | null): number | null {
   const child = dispatches.get(id);
   if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
   const path = dispatchPidPath(id);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    process.kill(pid, 0);
-    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
-    if (command.includes('cli.ts') && command.includes('queue') && command.includes('dispatch') && command.includes(id)) return pid;
-  } catch {
-  }
+  const entry = processEntryForPid(pid, snapshot);
+  if (entry && entry.command.includes('cli.ts') && entry.command.includes('queue') && entry.command.includes('dispatch') && entry.command.includes(id)) return pid;
   try { unlinkSync(path); } catch {
   }
   return null;
 }
 
-function anyLiveDispatch() {
+function anyLiveDispatch(snapshot?: ProcessSnapshot | null) {
   for (const child of dispatches.values()) {
     if (child.exitCode === null && child.signalCode === null) return true;
   }
   try {
     for (const file of readdirSync(ledgerDir).filter((f) => f.endsWith('.dispatch.pid'))) {
-      if (liveDispatchPid(file.replace(/\.dispatch\.pid$/, ''))) return true;
+      if (liveDispatchPid(file.replace(/\.dispatch\.pid$/, ''), snapshot)) return true;
     }
   } catch {
   }
@@ -462,25 +469,75 @@ function ledgerSessions() {
   return readdirSync(ledgerDir).filter((f) => f.endsWith('.jsonl') && f !== 'quota-history.jsonl').map((f) => f.replace(/\.jsonl$/, ''));
 }
 
-async function liveSessions() {
-  if (Date.now() - listCache.at < 15_000) return listCache;
-  try {
-    const client = await connectAuthed({});
+let liveSessionsInFlight: Promise<typeof listCache> | null = null;
+
+function refreshLiveSessions() {
+  if (liveSessionsInFlight) return liveSessionsInFlight;
+  const promise = (async () => {
     try {
-      const res: any = await withTimeout(client.sessionList(), 4_000, 'ACP session/list timed out');
-      const raw = Array.isArray(res) ? res : res?.sessions ?? [];
-      listCache = { at: Date.now(), sessions: raw };
-    } finally {
-      client.dispose();
+      const client = await connectAuthed({});
+      try {
+        const res: any = await withTimeout(client.sessionList(), 4_000, 'ACP session/list timed out');
+        const raw = Array.isArray(res) ? res : res?.sessions ?? [];
+        listCache = { at: Date.now(), sessions: raw };
+      } finally {
+        client.dispose();
+      }
+    } catch (e) {
+      listCache = { at: Date.now(), sessions: [], error: e instanceof Error ? e.message : String(e) };
     }
-  } catch (e) {
-    listCache = { at: Date.now(), sessions: [], error: e instanceof Error ? e.message : String(e) };
+    return listCache;
+  })();
+  const tracked = promise.finally(() => {
+    if (liveSessionsInFlight === tracked) liveSessionsInFlight = null;
+  });
+  liveSessionsInFlight = tracked;
+  return tracked;
+}
+
+let stateCache: { at: number; key: string; value: any } | null = null;
+let stateInFlight: Promise<any> | null = null;
+
+function ledgerStateSignature() {
+  try {
+    let maxMtimeMs = 0;
+    let count = 0;
+    let totalSize = 0;
+    for (const file of readdirSync(ledgerDir)) {
+      if (!file.endsWith('.jsonl')) continue;
+      count += 1;
+      try {
+        const st = statSync(join(ledgerDir, file));
+        maxMtimeMs = Math.max(maxMtimeMs, st.mtimeMs);
+        totalSize += st.size;
+      } catch {
+      }
+    }
+    return `${count}:${maxMtimeMs}:${totalSize}`;
+  } catch {
+    return 'unreadable';
   }
-  return listCache;
 }
 
 async function state() {
-  const live = await liveSessions();
+  const key = ledgerStateSignature();
+  if (stateCache && stateCache.key === key && Date.now() - stateCache.at < 1500) return stateCache.value;
+  if (stateInFlight) return stateInFlight;
+  const promise = buildState().then((value) => {
+    stateCache = { at: Date.now(), key: ledgerStateSignature(), value };
+    return value;
+  });
+  const tracked = promise.finally(() => {
+    if (stateInFlight === tracked) stateInFlight = null;
+  });
+  stateInFlight = tracked;
+  return tracked;
+}
+
+async function buildState() {
+  if (listCache.at === 0 || Date.now() - listCache.at > 30_000) void refreshLiveSessions();
+  const live = listCache;
+  const psSnapshot = await getProcessSnapshot();
   const priorities = readSessionPriorities();
   const ids = new Set<string>([...ledgerSessions()]);
   for (const s of live.sessions) ids.add(String((s as any).sessionId ?? (s as any).id ?? (s as any).name));
@@ -491,7 +548,7 @@ async function state() {
     const compactState = readCompactState(compactStatePath(path));
     return {
       id,
-      watching: liveWatcherPid(id) !== null,
+      watching: liveWatcherPid(id, psSnapshot) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
       ...summary,
       usage: computed.usage,
@@ -510,9 +567,9 @@ async function state() {
   const locals = localRows.map((l) => {
     const ledger = sessionById.get(l.id);
     const liveHook = liveHooks.get(l.id) ?? null;
-    const watcherPid = liveWatcherPid(l.id);
+    const watcherPid = liveWatcherPid(l.id, psSnapshot);
     const watching = ledger?.watching ?? watcherPid !== null;
-    const lock = liveAcpLock(l.id);
+    const lock = liveAcpLock(l.id, psSnapshot);
     const lockOwner = lock ? (lock.ppid === watcherPid ? 'devinpp' : 'external') : null;
     const catalogEntry = findModelCatalogEntry(modelCatalog.entries, l.model);
     const contextWindow = ledger?.ctx?.size ?? catalogEntry?.contextTokens ?? null;
@@ -584,7 +641,7 @@ async function state() {
   }
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
-  const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId) !== null).map((q) => q.sessionId))];
+  const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId, psSnapshot) !== null).map((q) => q.sessionId))];
   const pedPolicy = loadPedPolicy();
   const doomLoopSessions = visibleLocals.filter((local) => local.liveHook?.doomLoop?.active === true).length;
   const shieldBlocks = visibleLocals.reduce((total, local) => total + Math.max(0, Number(local.liveHook?.shieldBlocks ?? 0) || 0), 0);
@@ -923,10 +980,11 @@ function notificationKeys() {
 
 async function proofsReport() {
   const current = await state();
+  const usage = await usageReportAsync();
   return {
     generatedAt: new Date().toISOString(),
     items: buildProofs({
-      usageSessions: usageReport().sessions,
+      usageSessions: usage.sessions,
       queue: readQueue(join(ledgerDir, 'queue.json')),
       probe: current.probe,
       policy: loadPolicy(),
@@ -979,9 +1037,16 @@ function localSessionModelMap() {
   return models;
 }
 
-function usageReport() {
+function sessionsDbSigPaths(dbPath: string) {
+  return [dbPath, `${dbPath}-wal`, `${dbPath}-shm`];
+}
+
+function passiveMetricsViaWorker(dbPath: string): Promise<Map<string, PassiveMetrics>> {
+  return cachedDbTask<Map<string, PassiveMetrics>>('passive-metrics', { dbPath }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath) });
+}
+
+function usageReport(passiveMetrics: Map<string, PassiveMetrics>) {
   const sessions = [];
-  const passiveMetrics = readPassiveMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
   const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
   const catalog = readModelCatalog();
@@ -1097,6 +1162,12 @@ function usageReport() {
   };
 }
 
+async function usageReportAsync() {
+  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
+  const passiveMetrics = await passiveMetricsViaWorker(dbPath);
+  return usageReport(passiveMetrics);
+}
+
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
 export const LOCAL_WRITE_TOKEN = process.env.DEVINPP_LOCAL_WRITE_TOKEN ?? randomBytes(24).toString('hex');
 
@@ -1168,6 +1239,23 @@ export interface StartServerOpts {
 }
 
 export function serve(opts: StartServerOpts = {}) {
+  const startedAt = new Date().toISOString();
+  const bootMs = Date.now();
+  let latestLagMs = 0;
+  let maxLagMs = 0;
+  const lagWindow: Array<{ at: number; lagMs: number }> = [];
+  let lagExpected = performance.now() + 1000;
+  const lagSampler = setInterval(() => {
+    const now = performance.now();
+    const lagMs = Math.max(0, now - lagExpected);
+    lagExpected = now + 1000;
+    latestLagMs = lagMs;
+    const nowMs = Date.now();
+    lagWindow.push({ at: nowMs, lagMs });
+    while (lagWindow.length && lagWindow[0].at < nowMs - 30_000) lagWindow.shift();
+    maxLagMs = lagWindow.reduce((max, entry) => Math.max(max, entry.lagMs), 0);
+  }, 1000);
+  lagSampler.unref();
   const middleware = new MiddlewareHost();
   void middleware.load();
   interactionBroker = new InteractionBroker({
@@ -1337,6 +1425,22 @@ export function serve(opts: StartServerOpts = {}) {
         return res.end(SERVICE_WORKER_JS);
       }
       if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
+      if (url.pathname === '/api/health') {
+        return jsonFor(req, res, {
+          ok: true,
+          service: 'devinpp',
+          version: packageVersion,
+          pid: process.pid,
+          port: PORT,
+          repoRoot,
+          startedAt,
+          uptimeSec: Math.max(0, Math.floor((Date.now() - bootMs) / 1000)),
+          eventLoopLagMs: Math.round(latestLagMs * 100) / 100,
+          maxEventLoopLagMs: Math.round(maxLagMs * 100) / 100,
+          injectorState: activeInjector?.state ?? 'detached',
+          injectorError: activeInjector?.lastError ?? null,
+        });
+      }
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/live-hooks') return jsonFor(req, res, { hooks: [...readLiveHookStatuses().values()] });
       if (url.pathname === '/api/ped/status' && req.method === 'GET') {
@@ -1362,11 +1466,20 @@ export function serve(opts: StartServerOpts = {}) {
       }
       if (url.pathname === '/api/hygiene' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
-        return jsonFor(req, res, auditDevinStorage({ logRetentionDays: url.searchParams.get('days') ? Number(url.searchParams.get('days')) : undefined }));
+        const logRetentionDays = url.searchParams.get('days') ? Number(url.searchParams.get('days')) : undefined;
+        const shareDir = devinShareRoot();
+        const hygieneReport = await cachedDbTask('hygiene', { shareDir, logRetentionDays }, { cacheKey: `${shareDir}:${logRetentionDays ?? 'default'}`, sigPaths: sessionsDbSigPaths(join(shareDir, 'cli', 'sessions.db')) });
+        return jsonFor(req, res, hygieneReport);
       }
       if (url.pathname === '/api/diagnostics' && req.method === 'GET') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
-        return jsonFor(req, res, auditDesktopHealth({ includeSecrets: url.searchParams.get('secrets') === '1' }));
+        const includeSecrets = url.searchParams.get('secrets') === '1';
+        const health = auditDesktopHealth({ includeSecrets: false });
+        if (includeSecrets) {
+          const dbPath = localSessionsDbPath();
+          (health as any).secrets = await cachedDbTask('diagnostics-secrets', { dbPath }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath) });
+        }
+        return jsonFor(req, res, health);
       }
       if (url.pathname === '/api/diagnostics/clean-broken-skills' && req.method === 'POST') {
         if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
@@ -1402,7 +1515,7 @@ export function serve(opts: StartServerOpts = {}) {
         }
         return jsonFor(req, res, { entries: listMemoryVault() });
       }
-      if (url.pathname === '/api/usage') return jsonFor(req, res, usageReport());
+      if (url.pathname === '/api/usage') return jsonFor(req, res, await usageReportAsync());
       if (url.pathname === '/api/search') {
         const role = url.searchParams.get('role');
         return jsonFor(req, res, searchSessions(localSessionsDbPath(), url.searchParams.get('q') ?? '', {
@@ -1424,13 +1537,18 @@ export function serve(opts: StartServerOpts = {}) {
         return jsonFor(req, res, transcript);
       }
       if (url.pathname === '/api/analytics') {
-        return jsonFor(req, res, readLocalAnalytics(localSessionsDbPath(), { includeSessionBytes: url.searchParams.get('fast') !== '1' }));
+        const dbPath = localSessionsDbPath();
+        const includeSessionBytes = url.searchParams.get('fast') !== '1';
+        const report = await cachedDbTask('analytics', { dbPath, includeSessionBytes }, { cacheKey: `${dbPath}:${includeSessionBytes}`, sigPaths: sessionsDbSigPaths(dbPath) });
+        return jsonFor(req, res, report);
       }
       if (url.pathname === '/api/usage/export') {
         const format = url.searchParams.get('format') ?? 'json';
         const section = ['sessions', 'models', 'days', 'projects'].includes(url.searchParams.get('section') ?? '') ? url.searchParams.get('section') as 'sessions' | 'models' | 'days' | 'projects' : 'sessions';
-        const report = usageReport();
-        const projects = readLocalAnalytics(localSessionsDbPath(), { includeSessionBytes: false }).projects;
+        const report = await usageReportAsync();
+        const exportDbPath = localSessionsDbPath();
+        const exportAnalytics = await cachedDbTask<any>('analytics', { dbPath: exportDbPath, includeSessionBytes: false }, { cacheKey: `${exportDbPath}:false`, sigPaths: sessionsDbSigPaths(exportDbPath) });
+        const projects = exportAnalytics.projects;
         if (format === 'csv') return attachment(res, renderUsageCsv(report, section, projects), 'text/csv; charset=utf-8', `devinpp-${section}.csv`);
         if (format === 'md') return attachment(res, renderUsageMarkdown(report, projects), 'text/markdown; charset=utf-8', 'devinpp-usage.md');
         const data = section === 'projects' ? { section, projects, generatedAt: report.generatedAt } : { section, rows: section === 'sessions' ? report.sessions : section === 'models' ? report.modelUsage : report.days, generatedAt: report.generatedAt };
@@ -1752,7 +1870,7 @@ export function serve(opts: StartServerOpts = {}) {
       }
 
       if (url.pathname === '/api/official') {
-        return jsonFor(req, res, officialCapabilities());
+        return jsonFor(req, res, await officialCapabilitiesAsync());
       }
 
       if (url.pathname === '/api/cache-keepalive' && req.method === 'POST') {
@@ -2279,7 +2397,9 @@ export function serve(opts: StartServerOpts = {}) {
     return nextDispatchableQueueItem(items);
   };
   const rescueScheduler = setInterval(() => {
-    if (anyLiveDispatch()) return;
+    void (async () => {
+      const psSnap = await getProcessSnapshot();
+      if (anyLiveDispatch(psSnap)) return;
     const queuePath = join(ledgerDir, 'queue.json');
     const item = chooseAutoDispatchItem(readQueue(queuePath));
     if (item && !probeInFlight) {
@@ -2306,8 +2426,28 @@ export function serve(opts: StartServerOpts = {}) {
         finally { probeInFlight = false; }
       })();
     }
+    })().catch((e) => console.error(`auto-rescue scan failed: ${e instanceof Error ? e.message : String(e)}`));
   }, rescueScanMs);
   rescueScheduler.unref();
+  void refreshLiveSessions();
+  server.on('close', () => {
+    clearInterval(lagSampler);
+    clearInterval(notificationScanner);
+    clearInterval(continuityScanner);
+    clearInterval(cacheKeepaliveScanner);
+    clearInterval(officialCloudScanner);
+    clearInterval(middlewareTicker);
+    clearInterval(rescueScheduler);
+    try { injector.stop(); } catch {
+    }
+    for (const client of sseClients) {
+      try { client.end(); } catch {
+      }
+    }
+    sseClients.clear();
+    terminateDbWorker();
+    void stopRemoteServer();
+  });
   server.listen(PORT, '127.0.0.1', () => console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`));
   return server;
 }

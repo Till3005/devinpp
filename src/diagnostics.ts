@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { devinShareRoot } from './hygiene.ts';
+import { getCachedProcessSnapshot, type ProcessEntry } from './process-table.ts';
 import { redactHookSecrets } from './live-hooks.ts';
 
 export interface DevinProcessEntry {
@@ -75,13 +76,23 @@ function isAcpFamily(role: DevinProcessEntry['role']) {
   return role === 'acp' || role === 'summarizer' || role === 'codemap';
 }
 
-export function auditDevinProcesses(opts: { psOutput?: string; acpWarnBytes?: number; acpCritBytes?: number; rendererWarnBytes?: number; cpuSpinPct?: number } = {}): ProcessHealthReport {
-  let output = opts.psOutput;
-  if (output == null) {
-    const result = spawnSync('ps', ['-eo', 'pid=,ppid=,rss=,%cpu=,etime=,command='], { encoding: 'utf8', timeout: 3000 });
-    output = typeof result.stdout === 'string' ? result.stdout : '';
-  }
-  const processes = parsePsOutput(output);
+export function auditDevinProcessesFromSnapshot(entries: Array<{ pid: number; ppid: number; rssBytes: number; cpuPct: number; command: string }>, opts: { acpWarnBytes?: number; acpCritBytes?: number; rendererWarnBytes?: number; cpuSpinPct?: number } = {}): ProcessHealthReport {
+  const processes = entries
+    .filter((entry) => isDevinProcessCommand(entry.command))
+    .map((entry) => ({
+      pid: entry.pid,
+      ppid: entry.ppid,
+      role: classifyProcess(entry.command),
+      rssBytes: entry.rssBytes,
+      cpuPct: entry.cpuPct,
+      elapsed: '',
+      command: redactHookSecrets(entry.command).slice(0, 1000),
+    }))
+    .sort((a, b) => b.rssBytes - a.rssBytes || a.pid - b.pid);
+  return buildProcessReport(processes, opts);
+}
+
+function buildProcessReport(processes: DevinProcessEntry[], opts: { acpWarnBytes?: number; acpCritBytes?: number; rendererWarnBytes?: number; cpuSpinPct?: number }): ProcessHealthReport {
   const acpWarnBytes = opts.acpWarnBytes ?? 1024 ** 3;
   const acpCritBytes = opts.acpCritBytes ?? 2.5 * 1024 ** 3;
   const rendererWarnBytes = opts.rendererWarnBytes ?? 1.5 * 1024 ** 3;
@@ -124,6 +135,15 @@ export function auditDevinProcesses(opts: { psOutput?: string; acpWarnBytes?: nu
   };
 }
 
+export function auditDevinProcesses(opts: { psOutput?: string; acpWarnBytes?: number; acpCritBytes?: number; rendererWarnBytes?: number; cpuSpinPct?: number } = {}): ProcessHealthReport {
+  let output = opts.psOutput;
+  if (output == null) {
+    const result = spawnSync('ps', ['-eo', 'pid=,ppid=,rss=,%cpu=,etime=,command='], { encoding: 'utf8', timeout: 3000 });
+    output = typeof result.stdout === 'string' ? result.stdout : '';
+  }
+  return buildProcessReport(parsePsOutput(output), opts);
+}
+
 let processCache: { key: string; atMs: number; report: ProcessHealthReport } | null = null;
 
 function copyProcessReport(report: ProcessHealthReport): ProcessHealthReport {
@@ -140,7 +160,10 @@ export function auditDevinProcessesCached(opts: { psOutput?: string; acpWarnByte
   });
   const nowMs = Date.now();
   if (processCache && processCache.key === key && nowMs - processCache.atMs < 8000) return copyProcessReport(processCache.report);
-  const report = auditDevinProcesses(opts);
+  const shared = getCachedProcessSnapshot();
+  const report = shared && nowMs - shared.at < 8000
+    ? auditDevinProcessesFromSnapshot(shared.entries as ProcessEntry[], opts)
+    : auditDevinProcesses(opts);
   processCache = { key, atMs: nowMs, report: copyProcessReport(report) };
   return report;
 }
