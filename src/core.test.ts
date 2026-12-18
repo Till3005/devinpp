@@ -14,7 +14,7 @@ import { buildProofs } from './proofs.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
@@ -53,6 +53,10 @@ import { clearSessionUnread, readUnreadMap, setSessionUnread, unreadStatePath } 
 import { getProcessSnapshot, parsePsTable, resetProcessSnapshotCache } from './process-table.ts';
 import { resetDbTaskCache } from './db-tasks.ts';
 import { officialCapabilities, officialCapabilitiesAsync } from './official.ts';
+import { findDevinDesktopMainProcess, assessRuntimeHealth } from './runtime-health.ts';
+import { selectMacosLaunchAction } from './desktop.ts';
+import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, MAX_RESTARTS_PER_HOUR } from './auto-takeover.ts';
+import { servicePlist } from './service.ts';
 import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
 const fakeDevinBin = fileURLToPath(new URL('../fixtures/fake-acp-cooldown.mjs', import.meta.url));
@@ -6050,4 +6054,268 @@ test('server close releases worker threads and timers cleanly', { timeout: 20_00
   assert.notEqual(exitCode, 'timeout', `close-test process did not exit: ${output}`);
   assert.ok(Date.now() - start < 12_000);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('findDevinDesktopMainProcess selects only the main Electron process', () => {
+  const entry = (pid: number, ppid: number, command: string) => ({ pid, ppid, rssBytes: 0, cpuPct: 0, lstart: 'Thu Dec 18 21:00:00 2026', command });
+  const entries = [
+    entry(100, 1, '/Applications/Devin.app/Contents/Frameworks/Devin Helper.app/Contents/MacOS/Devin Helper --type=renderer'),
+    entry(101, 100, '/Applications/Devin.app/Contents/MacOS/Devin --type=renderer'),
+    entry(102, 1, '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin/devin acp'),
+    entry(99, 1, '/Applications/Devin.app/Contents/MacOS/Devin'),
+    entry(98, 99, '/Applications/Devin.app/Contents/MacOS/Devin --type=gpu-process'),
+  ];
+  const found = findDevinDesktopMainProcess(entries);
+  assert.equal(found?.pid, 99);
+  assert.equal(findDevinDesktopMainProcess(entries.filter((e) => e.pid !== 99)), null);
+  const withArgs = [entry(50, 1, '/Applications/Devin.app/Contents/MacOS/Devin --remote-debugging-port=9222')];
+  assert.equal(findDevinDesktopMainProcess(withArgs)?.pid, 50);
+  assert.equal(findDevinDesktopMainProcess([]), null);
+});
+
+test('assessRuntimeHealth covers all four overall states', () => {
+  const mainProc = { pid: 42, ppid: 1, rssBytes: 0, cpuPct: 0, lstart: 'Thu Dec 18 21:00:00 2026', command: '/Applications/Devin.app/Contents/MacOS/Devin' };
+  const daemon = { status: 'running' as const, pid: 1, port: 3426, address: 'http://127.0.0.1:3426', uptimeSec: 10, eventLoopLagMs: 1, maxEventLoopLagMs: 5, launchdInstalled: true, launchdRunning: true };
+  const base = { entries: [mainProc], cdpPort: 9222, cdpReachable: true, injectorState: 'live' as const, injectorError: null, activeTurnsCount: 0, daemon };
+  const ready = assessRuntimeHealth(base);
+  assert.equal(ready.overall, 'ready');
+  assert.equal(ready.devinApp.status, 'running_attached');
+  assert.equal(ready.devinApp.unattached, false);
+  assert.equal(ready.nextAction.kind, 'none');
+
+  const needsMount = assessRuntimeHealth({ ...base, cdpReachable: false });
+  assert.equal(needsMount.overall, 'needs_mount');
+  assert.equal(needsMount.devinApp.status, 'running_unattached');
+  assert.equal(needsMount.devinApp.unattached, true);
+  assert.equal(needsMount.nextAction.kind, 'restart_mount_desktop');
+
+  const stopped = assessRuntimeHealth({ ...base, entries: [] });
+  assert.equal(stopped.overall, 'desktop_stopped');
+  assert.equal(stopped.devinApp.status, 'stopped');
+  assert.equal(stopped.nextAction.kind, 'launch_desktop');
+
+  const degraded = assessRuntimeHealth({ ...base, injectorState: 'detached' });
+  assert.equal(degraded.overall, 'degraded');
+  const degradedDaemon = assessRuntimeHealth({ ...base, daemon: { ...daemon, status: 'degraded' as const } });
+  assert.equal(degradedDaemon.overall, 'degraded');
+  const notInstalled = assessRuntimeHealth({ ...base, entries: [], appInstalled: false });
+  assert.equal(notInstalled.overall, 'desktop_stopped');
+  assert.equal(notInstalled.devinApp.status, 'not_installed');
+});
+
+test('selectMacosLaunchAction implements the truth table', () => {
+  assert.equal(selectMacosLaunchAction(false, false), 'launch_new');
+  assert.equal(selectMacosLaunchAction(false, true), 'launch_new');
+  assert.equal(selectMacosLaunchAction(true, true), 'reuse_running');
+  assert.equal(selectMacosLaunchAction(true, false), 'restart_and_mount');
+});
+
+test('AutoTakeoverController enforces grace, consecutive misses, pauses, and backoff', async () => {
+  let nowMs = 100_000;
+  const takeovers: Array<{ pid: number; lstart: string }> = [];
+  let nextResult: { ok: boolean; error?: string } = { ok: true };
+  const controller = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async (input) => {
+      takeovers.push(input);
+      return nextResult;
+    },
+  });
+  const running = { appRunning: true, pid: 42, lstart: 'Thu Dec 18 21:00:00 2026', cdpReachable: false, injectorState: 'detached' as const, activeTurnsCount: 0 };
+
+  controller.markManagedLaunch();
+  assert.equal((await controller.observe(running)).status, 'watching');
+  assert.equal(takeovers.length, 0);
+
+  nowMs += 11_000;
+  assert.equal((await controller.observe({ ...running, appRunning: false })).status, 'watching');
+
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 1);
+  assert.equal(takeovers.length, 0);
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 2);
+  assert.equal(takeovers.length, 0);
+
+  const activeTurn = await controller.observe({ ...running, activeTurnsCount: 1 });
+  assert.equal(activeTurn.status, 'paused_active_turn');
+  assert.equal(takeovers.length, 0);
+
+  const third = await controller.observe(running);
+  assert.equal(third.consecutiveUnattached, CONSECUTIVE_FAILS_BEFORE_TAKEOVER);
+  assert.equal(third.status, 'taking_over');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(takeovers.length, 1);
+  assert.deepEqual(takeovers[0], { pid: 42, lstart: 'Thu Dec 18 21:00:00 2026' });
+
+  nowMs += 11_000;
+  const ready = await controller.observe({ ...running, cdpReachable: true, injectorState: 'live' as const });
+  assert.equal(ready.status, 'ready');
+  const degraded = await controller.observe({ ...running, cdpReachable: true, injectorState: 'detached' });
+  assert.equal(degraded.status, 'degraded');
+  assert.equal(takeovers.length, 1);
+
+  nowMs += 11_000;
+  nextResult = { ok: false, error: 'quit_timeout' };
+  const controller2 = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async (input) => { takeovers.push(input); return nextResult; },
+  });
+  for (let i = 0; i < CONSECUTIVE_FAILS_BEFORE_TAKEOVER; i += 1) await controller2.observe(running);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(takeovers.length, 2);
+  const paused = await controller2.observe(running);
+  assert.equal(paused.status, 'paused_instance');
+  assert.equal(paused.lastError, 'quit_timeout');
+  const beforeLen = takeovers.length;
+  for (let i = 0; i < 5; i += 1) await controller2.observe(running);
+  assert.equal(takeovers.length, beforeLen);
+  const newInstance = await controller2.observe({ ...running, pid: 43 });
+  assert.notEqual(newInstance.status, 'paused_instance');
+
+  const controller3 = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async () => ({ ok: true }),
+  });
+  (controller3 as any)['#restartTimestamps'] = [];
+  const state3 = await controller3.observe({ ...running, cdpReachable: true, injectorState: 'live' as const });
+  assert.equal(state3.status, 'ready');
+  controller3.setEnabled(false);
+  assert.equal((await controller3.observe(running)).status, 'off');
+});
+
+test('AutoTakeoverController backoff engages after hourly restart cap', async () => {
+  let nowMs = 200_000;
+  const controller = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async () => ({ ok: true }),
+  });
+  const running = { appRunning: true, pid: 42, lstart: 'x', cdpReachable: false, injectorState: 'detached' as const, activeTurnsCount: 0 };
+  for (let round = 0; round < MAX_RESTARTS_PER_HOUR; round += 1) {
+    nowMs += 11_000;
+    for (let i = 0; i < CONSECUTIVE_FAILS_BEFORE_TAKEOVER; i += 1) {
+      await controller.observe(running);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const mid = controller.getState();
+    if (mid.restartsInLastHour >= MAX_RESTARTS_PER_HOUR) break;
+    nowMs += 11_000;
+    await controller.observe({ ...running, cdpReachable: true, injectorState: 'live' as const });
+    nowMs += 11_000;
+  }
+  nowMs += 11_000;
+  let state = controller.getState();
+  assert.equal(state.restartsInLastHour, MAX_RESTARTS_PER_HOUR);
+  for (let i = 0; i < CONSECUTIVE_FAILS_BEFORE_TAKEOVER; i += 1) {
+    state = await controller.observe(running);
+  }
+  assert.equal(state.status, 'backoff');
+});
+
+test('servicePlist PATH includes node bin dir, ~/.local/bin, and Devin.app bin', () => {
+  const plist = servicePlist('/repo');
+  const pathMatch = plist.match(/<key>PATH<\/key><string>([^<]+)<\/string>/);
+  assert.ok(pathMatch, 'PATH key present');
+  const dirs = pathMatch![1].split(':');
+  assert.equal(dirs[0], dirname(process.execPath));
+  assert.equal(new Set(dirs).size, dirs.length, 'PATH entries deduplicated');
+  assert.ok(dirs.some((dir) => dir.endsWith('.local/bin')));
+  assert.ok(dirs.includes('/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin'));
+  assert.ok(dirs.includes('/opt/homebrew/bin'));
+});
+
+test('doctor and desktop routes enforce remote fail-closed scope', () => {
+  assert.equal(requiredRemoteScope('GET', '/api/doctor'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/doctor/fix'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/desktop/launch'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/desktop/activate'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/desktop/auto-takeover'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/api/health'), 'read');
+});
+
+test('daemon doctor health and auto-takeover HTTP routes work locally', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-doctor-api-'));
+  const ledgerDir = join(dir, 'ledger');
+  const cliDir = join(dir, '.local', 'share', 'devin', 'cli');
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(cliDir, { recursive: true });
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, JSON.stringify({ features: {} }));
+  const dbPath = join(cliDir, 'sessions.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, last_activity_at INTEGER)');
+  db.exec('CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT)');
+  db.close();
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_CONFIG_PATH: configPath,
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19992',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-devin-noop.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  const local = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}`, init);
+  const postJson = (path: string, body: any) => local(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    let ready = false;
+    for (let index = 0; index < 160 && !ready; index++) {
+      try { ready = (await local('/api/health')).ok; } catch { await new Promise((resolve) => setTimeout(resolve, 25)); }
+    }
+    assert.equal(ready, true, output);
+
+    const healthRes = await local('/api/health');
+    const health = await healthRes.json() as any;
+    assert.equal('runtimeHealth' in health, true);
+    assert.equal('autoTakeover' in health, true);
+    assert.equal(health.autoTakeover.enabled, false);
+
+    const doctorRes = await local('/api/doctor');
+    assert.equal(doctorRes.status, 200);
+    const doctor = await doctorRes.json() as any;
+    assert.ok(['pass', 'warn', 'fail'].includes(doctor.overall));
+    const checkIds = doctor.checks.map((check: any) => check.id);
+    for (const required of ['node', 'daemon', 'desktop', 'hud', 'devin_cli', 'hooks', 'processes', 'skills']) {
+      assert.ok(checkIds.includes(required), `missing check ${required}`);
+    }
+    assert.equal(doctor.checks.find((check: any) => check.id === 'node').status, 'pass');
+    assert.ok(doctor.runtimeHealth, 'doctor includes runtimeHealth');
+    assert.ok(['running_attached', 'running_unattached', 'stopped', 'not_installed'].includes(doctor.runtimeHealth.devinApp.status));
+    assert.equal(typeof doctor.runtimeHealth.devinApp.unattached, 'boolean');
+
+    const toggleOn = await postJson('/api/desktop/auto-takeover', { enabled: true });
+    assert.equal(toggleOn.status, 200);
+    const toggleBody = await toggleOn.json() as any;
+    assert.equal(toggleBody.autoTakeover.enabled, true);
+    const persisted = JSON.parse(readFileSync(configPath, 'utf8'));
+    assert.equal(persisted.features.autoTakeover, true);
+    const toggleOff = await postJson('/api/desktop/auto-takeover', { enabled: false });
+    assert.equal((await toggleOff.json() as any).autoTakeover.enabled, false);
+    assert.equal((await postJson('/api/desktop/auto-takeover', {})).status, 400);
+
+    const activate = await postJson('/api/desktop/activate', {});
+    assert.equal(activate.status, 200);
+
+    const unknownFix = await postJson('/api/doctor/fix', { action: 'nonsense' });
+    assert.equal(unknownFix.status, 400);
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

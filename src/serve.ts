@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { appendFileSync, readFileSync, writeFileSync, unlinkSync, existsSync, readdirSync, openSync, closeSync, mkdirSync, statSync, renameSync } from 'node:fs';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, execFile, execFileSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from 
 import { officialCapabilitiesAsync } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
-import { readLiveHookStatuses } from './live-hooks.ts';
+import { readLiveHookStatuses, liveStatusDir } from './live-hooks.ts';
 import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, mergeDailyUsage, usageStops } from './usage.ts';
 import { readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
@@ -22,7 +22,10 @@ import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { serviceStatus } from './service.ts';
+import { serviceStatus, serviceStatusAsync, installService } from './service.ts';
+import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.ts';
+import { AutoTakeoverController } from './auto-takeover.ts';
+import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
 import { buildProofs } from './proofs.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
@@ -31,7 +34,7 @@ import { CACHE_KEEPALIVE_PROMPT, CACHE_KEEPALIVE_TTL_SEC, cacheKeepaliveDue, rea
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
 import { fetchOfficialCloudSnapshot } from './cloud-official.ts';
-import { findModelCatalogEntry, officialModelFree, readModelCatalog } from './model-catalog.ts';
+import { findModelCatalogEntry, officialModelFree, readModelCatalog, readModelCatalogAsync } from './model-catalog.ts';
 import { readSessionTranscript, searchSessions } from './history.ts';
 import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from './export.ts';
 import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
@@ -46,7 +49,7 @@ import { WorktreeFleet } from './worktree-fleet.ts';
 import { cleanSafeArtifacts, devinShareRoot, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
 import { getProcessSnapshot, type ProcessSnapshot } from './process-table.ts';
 import { cachedDbTask, terminateDbWorker } from './db-tasks.ts';
-import { auditDesktopHealth, auditDevinProcessesCached, cleanBrokenSkillSymlinks } from './diagnostics.ts';
+import { auditDesktopHealth, auditDevinProcessesCached, auditDevinSkills, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
 
@@ -495,6 +498,9 @@ function refreshLiveSessions() {
   return tracked;
 }
 
+let sharedRuntimeHealth: RuntimeHealthReport | null = null;
+let sharedAutoTakeover: AutoTakeoverController | null = null;
+
 let stateCache: { at: number; key: string; value: any } | null = null;
 let stateInFlight: Promise<any> | null = null;
 
@@ -561,7 +567,7 @@ async function buildState() {
   const localRows = localSessions();
   const cacheState = readCacheKeepaliveState(ledgerDir);
   const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
-  const modelCatalog = readModelCatalog();
+  const modelCatalog = await readModelCatalogAsync();
   const liveHooks = readLiveHookStatuses();
   const unreadState = readUnreadMap();
   const locals = localRows.map((l) => {
@@ -682,7 +688,7 @@ async function buildState() {
     cacheWarmthSec: cacheWarm?.remaining ?? 0,
     cacheWarmthSessionId: cacheWarm?.id ?? null,
   };
-  return { sessions, locals: visibleLocals, diagnosticsSummary, globalRisks, liveError: live.error, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)), ped };
+  return { sessions, locals: visibleLocals, diagnosticsSummary, globalRisks, liveError: live.error, runtimeHealth: sharedRuntimeHealth, autoTakeover: sharedAutoTakeover?.getState() ?? null, port: PORT, repoRoot, policy: loadPolicy(), features: loadFeatures(), priorities, probe: decorateProbeState(readProbeState(ledgerDir)), queue, dispatching, injectorState: activeInjector?.state ?? 'detached', injectorError: activeInjector?.lastError ?? null, officialCloud: officialCloudStatus, pendingInteractions: interactionBroker?.list() ?? [], activeTurns: (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)), ped };
 }
 
 
@@ -1184,6 +1190,10 @@ function trustedBrowserOrigin(req: IncomingMessage) {
   return null;
 }
 
+function readdirSyncSafe(dir: string) {
+  try { return readdirSync(dir); } catch { return []; }
+}
+
 function validApiSessionId(value: unknown) {
   const id = String(value ?? '');
   return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) ? id : null;
@@ -1439,7 +1449,171 @@ export function serve(opts: StartServerOpts = {}) {
           maxEventLoopLagMs: Math.round(maxLagMs * 100) / 100,
           injectorState: activeInjector?.state ?? 'detached',
           injectorError: activeInjector?.lastError ?? null,
+          runtimeHealth: latestRuntimeHealth,
+          autoTakeover: autoTakeover.getState(),
         });
+      }
+
+      if (url.pathname === '/api/doctor' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        await refreshRuntimeHealth();
+        const health = latestRuntimeHealth ?? sharedRuntimeHealth;
+        const checks: Array<{ id: string; title: string; status: 'pass' | 'warn' | 'fail'; detail: string; fixAction?: { id: string; label: string; destructive?: boolean } }> = [];
+        const nodeMajor = Number(process.versions.node.split('.')[0]);
+        checks.push({ id: 'node', title: 'Node.js 运行时', status: nodeMajor >= 24 ? 'pass' : 'fail', detail: `${process.version}${nodeMajor >= 24 ? '' : '；需要 >= 24'}` });
+        const lagMs = health?.daemon.maxEventLoopLagMs ?? maxLagMs;
+        const daemonOk = (health?.daemon.status ?? 'running') === 'running' && lagMs < 200;
+        checks.push({
+          id: 'daemon',
+          title: 'Devin++ Daemon',
+          status: daemonOk ? 'pass' : 'warn',
+          detail: `pid ${process.pid} · :${PORT} · 滞后 ${Math.round(lagMs)}ms · launchd ${health?.daemon.launchdInstalled ? (health.daemon.launchdRunning ? '运行中' : '已安装未运行') : '未安装'}`,
+          fixAction: health?.daemon.launchdInstalled ? undefined : { id: 'install_service', label: '安装 launchd 服务' },
+        });
+        const devinApp = health?.devinApp;
+        checks.push({
+          id: 'desktop',
+          title: 'Devin Desktop',
+          status: devinApp?.status === 'running_attached' ? 'pass' : devinApp?.status === 'running_unattached' ? 'warn' : 'fail',
+          detail: devinApp?.message ?? '状态未知',
+          fixAction: devinApp && devinApp.status !== 'running_attached' && devinApp.installed ? { id: 'mount_desktop', label: devinApp.status === 'running_unattached' ? '重启并挂载 Devin Desktop' : '启动 Devin Desktop' } : undefined,
+        });
+        const hudStatus = health?.debugger.status ?? 'detached';
+        checks.push({ id: 'hud', title: 'HUD 注入器', status: hudStatus === 'live' || hudStatus === 'attached' ? 'pass' : hudStatus === 'stale' ? 'warn' : 'fail', detail: health?.debugger.message ?? hudStatus });
+        const cliBin = (() => { try { return devinBinary(); } catch { return null; } })();
+        const dbExists = existsSync(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'));
+        checks.push({ id: 'devin_cli', title: 'Devin CLI 与本地存储', status: cliBin && dbExists ? 'pass' : 'fail', detail: `${cliBin ?? 'devin CLI 缺失'} · sessions.db ${dbExists ? '存在' : '缺失'}` });
+        const guardInstalled = existsSync(join(process.env.HOME ?? '', '.config/devinpp/plugins/devinpp-context-guard'));
+        const hooksActive = readdirSyncSafe(liveStatusDir()).length > 0;
+        checks.push({
+          id: 'hooks',
+          title: 'Context Guard 与实时钩子',
+          status: guardInstalled && hooksActive ? 'pass' : guardInstalled ? 'warn' : 'fail',
+          detail: guardInstalled ? (hooksActive ? '插件已安装，钩子有实时状态' : '插件已安装，尚无实时钩子状态') : 'context-guard 插件未安装',
+          fixAction: guardInstalled ? undefined : { id: 'configure_hooks', label: '配置 Context Guard 钩子' },
+        });
+        try {
+          const processHealth = auditDevinProcessesCached();
+          const totalGb = (processHealth.totalRssBytes / 1024 ** 3).toFixed(1);
+          checks.push({
+            id: 'processes',
+            title: 'Devin 进程内存',
+            status: processHealth.alerts.some((alert) => alert.severity === 'critical') ? 'fail' : processHealth.alerts.length ? 'warn' : 'pass',
+            detail: `${processHealth.processes.length} 个进程共 ${totalGb}GB RSS${processHealth.alerts.length ? ` · ${processHealth.alerts[0].message}` : ''}`,
+          });
+        } catch {
+          checks.push({ id: 'processes', title: 'Devin 进程内存', status: 'warn', detail: '进程快照不可用' });
+        }
+        try {
+          const skills = auditDevinSkills();
+          checks.push({
+            id: 'skills',
+            title: '技能软链健康',
+            status: skills.totalBrokenSymlinks > 0 ? 'warn' : 'pass',
+            detail: `${skills.totalValid} 个有效技能 · ${skills.totalBrokenSymlinks} 个坏软链`,
+            fixAction: skills.totalBrokenSymlinks > 0 ? { id: 'clean_broken_skills', label: '清理坏软链', destructive: true } : undefined,
+          });
+        } catch {
+          checks.push({ id: 'skills', title: '技能软链健康', status: 'warn', detail: '技能审计不可用' });
+        }
+        const overall = checks.some((check) => check.status === 'fail') ? 'fail' : checks.some((check) => check.status === 'warn') ? 'warn' : 'pass';
+        return jsonFor(req, res, { generatedAt: new Date().toISOString(), overall, runtimeHealth: health, autoTakeover: autoTakeover.getState(), checks });
+      }
+
+      if (url.pathname === '/api/desktop/launch' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        const result = await launchOrMountDesktop({
+          port: typeof patch.port === 'number' ? patch.port : cdpPort,
+          restartIfUnattached: patch.restartIfUnattached === true,
+          force: patch.force === true,
+          activeTurnsCount: liveActiveTurnsCount(),
+          onCdpReady: async () => {
+            autoTakeover.markManagedLaunch();
+            await activeInjector?.tick();
+          },
+        });
+        await refreshRuntimeHealth();
+        publishSse('change', { kind: 'desktop-launch', action: result.action, ok: result.ok });
+        return jsonFor(req, res, result, result.ok || result.needsConfirm ? 200 : 500);
+      }
+
+      if (url.pathname === '/api/desktop/activate' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const ok = await activateDesktop();
+        return jsonFor(req, res, { ok });
+      }
+
+      if (url.pathname === '/api/desktop/auto-takeover' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        if (typeof patch.enabled !== 'boolean') return jsonFor(req, res, { error: 'enabled must be boolean' }, 400);
+        const features = loadFeatures();
+        features.autoTakeover = patch.enabled;
+        saveFeatures(features);
+        autoTakeover.setEnabled(patch.enabled);
+        publishSse('change', { kind: 'auto-takeover' });
+        return jsonFor(req, res, { ok: true, autoTakeover: autoTakeover.getState() });
+      }
+
+      if (url.pathname === '/api/doctor/fix' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req);
+        const action = String(patch.action ?? '');
+        if (action === 'install_service') {
+          const installed = installService();
+          publishSse('change', { kind: 'doctor-fix' });
+          return jsonFor(req, res, { ok: true, ...installed });
+        }
+        if (action === 'restart_service') {
+          setTimeout(() => {
+            try {
+              const child = spawn('launchctl', ['kickstart', '-k', `gui/${process.getuid!()}/ai.devinpp.daemon`], { detached: true, stdio: 'ignore' });
+              child.unref();
+            } catch {
+            }
+          }, 150).unref();
+          return jsonFor(req, res, { ok: true, restarting: true });
+        }
+        if (action === 'configure_hooks') {
+          const script = join(repoRoot, 'scripts', 'install-context-guard-plugin.sh');
+          const result = await new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
+            execFile('sh', [script], { encoding: 'utf8', timeout: 30_000 }, (error, stdout, stderr) => {
+              resolve({
+                status: error ? (typeof (error as { code?: number }).code === 'number' ? (error as { code?: number }).code! : 1) : 0,
+                stdout: typeof stdout === 'string' ? stdout : '',
+                stderr: typeof stderr === 'string' ? stderr : '',
+              });
+            });
+          });
+          if (result.status !== 0) {
+            return jsonFor(req, res, { ok: false, error: (result.stderr || result.stdout || 'install-context-guard-plugin.sh failed').trim().slice(0, 500) }, 500);
+          }
+          publishSse('change', { kind: 'doctor-fix' });
+          return jsonFor(req, res, { ok: true, detail: result.stdout.trim().slice(0, 500) || 'context-guard 插件已安装' });
+        }
+        if (action === 'clean_broken_skills') {
+          const dryRun = patch.confirm !== true;
+          const result = cleanBrokenSkillSymlinks({ dryRun });
+          publishSse('change', { kind: 'doctor-fix' });
+          return jsonFor(req, res, { ok: true, dryRun, result });
+        }
+        if (action === 'mount_desktop') {
+          const result = await launchOrMountDesktop({
+            port: cdpPort,
+            restartIfUnattached: patch.confirm === true,
+            force: false,
+            activeTurnsCount: liveActiveTurnsCount(),
+            onCdpReady: async () => {
+              autoTakeover.markManagedLaunch();
+              await activeInjector?.tick();
+            },
+          });
+          await refreshRuntimeHealth();
+          publishSse('change', { kind: 'desktop-launch', action: result.action, ok: result.ok });
+          return jsonFor(req, res, result, result.ok || result.needsConfirm ? 200 : 500);
+        }
+        return jsonFor(req, res, { error: 'unsupported fix action' }, 400);
       }
       if (url.pathname === '/api/state') return jsonFor(req, res, await state());
       if (url.pathname === '/api/live-hooks') return jsonFor(req, res, { hooks: [...readLiveHookStatuses().values()] });
@@ -2331,9 +2505,107 @@ export function serve(opts: StartServerOpts = {}) {
   const server = createServer((req, res) => { void handleRequest(req, res, 'local'); });
   const initialRemoteConfig = loadRemoteConfig(remoteStore.configPath);
   if (initialRemoteConfig.enabled) void applyRemoteConfig(initialRemoteConfig);
-  const injector = new CdpInjector(Number(process.env.DEVINPP_CDP_PORT ?? 9222), async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));
+  const cdpPort = Number(process.env.DEVINPP_CDP_PORT ?? 9222);
+  const injector = new CdpInjector(cdpPort, async () => ({ ...(await state() as object), localWriteToken: LOCAL_WRITE_TOKEN }));
   activeInjector = injector;
   injector.start();
+
+  const liveActiveTurnsCount = () => {
+    const turnCount = (turnRunner?.list() ?? []).filter((turn) => ['starting', 'running', 'awaiting_input'].includes(turn.status)).length;
+    let hookCount = 0;
+    for (const hook of readLiveHookStatuses().values()) {
+      if (['starting', 'working', 'waiting_question', 'waiting_permission'].includes(hook.state)) hookCount += 1;
+    }
+    return Math.max(turnCount, hookCount);
+  };
+
+  let latestRuntimeHealth: RuntimeHealthReport | null = null;
+  let launchdStatusCache = { at: 0, installed: false, running: false };
+  let launchdRefreshing = false;
+  let runtimeHealthInFlight: Promise<void> | null = null;
+  const autoTakeoverExplicitlyEnabled = process.env.DEVINPP_ENABLE_AUTO_TAKEOVER === '1';
+  const nonDefaultCdp = process.env.DEVINPP_CDP_PORT != null && process.env.DEVINPP_CDP_PORT !== '9222';
+  const autoTakeoverAllowed = process.env.DEVINPP_DISABLE_AUTO_TAKEOVER !== '1' && (!nonDefaultCdp || autoTakeoverExplicitlyEnabled);
+  const autoTakeover = new AutoTakeoverController({
+    enabled: loadFeatures().autoTakeover === true,
+    onTakeover: async () => {
+      const result = await launchOrMountDesktop({
+        port: cdpPort,
+        restartIfUnattached: true,
+        force: false,
+        activeTurnsCount: 0,
+        onCdpReady: async () => { await injector.tick(); },
+      });
+      return { ok: result.ok, error: result.ok ? undefined : result.message };
+    },
+  });
+
+  sharedAutoTakeover = autoTakeover;
+  async function refreshRuntimeHealth() {
+    if (runtimeHealthInFlight) return runtimeHealthInFlight;
+    const tracked = refreshRuntimeHealthInner().finally(() => {
+      if (runtimeHealthInFlight === tracked) runtimeHealthInFlight = null;
+    });
+    runtimeHealthInFlight = tracked;
+    return tracked;
+  }
+
+  async function refreshRuntimeHealthInner() {
+    try {
+      const [snapshot, cdpReachable] = await Promise.all([getProcessSnapshot(), isCdpUp(cdpPort)]);
+      if (launchdStatusCache.at === 0) {
+        try {
+          const status = await serviceStatusAsync();
+          launchdStatusCache = { at: Date.now(), installed: status.installed, running: status.running };
+        } catch {
+        }
+      } else if (Date.now() - launchdStatusCache.at > 30_000 && !launchdRefreshing) {
+        launchdRefreshing = true;
+        void serviceStatusAsync()
+          .then((status) => { launchdStatusCache = { at: Date.now(), installed: status.installed, running: status.running }; })
+          .catch(() => {})
+          .finally(() => { launchdRefreshing = false; });
+      }
+      const activeTurnsCount = liveActiveTurnsCount();
+      const daemonStatus: 'running' | 'degraded' = maxLagMs > 2000 || (launchdStatusCache.installed && !launchdStatusCache.running) ? 'degraded' : 'running';
+      latestRuntimeHealth = assessRuntimeHealth({
+        entries: snapshot.entries,
+        cdpPort,
+        cdpReachable,
+        injectorState: injector.state,
+        injectorError: injector.lastError ?? null,
+        activeTurnsCount,
+        appInstalled: existsSync('/Applications/Devin.app'),
+        daemon: {
+          status: daemonStatus,
+          pid: process.pid,
+          port: PORT,
+          address: `http://127.0.0.1:${PORT}`,
+          uptimeSec: Math.max(0, Math.floor((Date.now() - bootMs) / 1000)),
+          eventLoopLagMs: Math.round(latestLagMs * 100) / 100,
+          maxEventLoopLagMs: Math.round(maxLagMs * 100) / 100,
+          launchdInstalled: launchdStatusCache.installed,
+          launchdRunning: launchdStatusCache.running,
+        },
+      });
+      sharedRuntimeHealth = latestRuntimeHealth;
+      if (autoTakeoverAllowed && autoTakeover.getState().enabled) {
+        void autoTakeover.observe({
+          appRunning: latestRuntimeHealth.devinApp.status === 'running_attached' || latestRuntimeHealth.devinApp.status === 'running_unattached',
+          pid: latestRuntimeHealth.devinApp.pid,
+          lstart: latestRuntimeHealth.devinApp.lstart,
+          cdpReachable,
+          injectorState: injector.state,
+          activeTurnsCount,
+        }).catch((e) => console.error(`auto-takeover observe failed: ${e instanceof Error ? e.message : String(e)}`));
+      }
+    } catch (e) {
+      console.error(`runtime health refresh failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const runtimeHealthTicker = setInterval(() => { void refreshRuntimeHealth(); }, 4000);
+  runtimeHealthTicker.unref();
+  void refreshRuntimeHealth();
   const notifyScanMs = Math.max(1_000, Number(process.env.DEVINPP_NOTIFY_SCAN_MS ?? 15_000));
   let notificationScanning = false;
   const notificationScanner = setInterval(() => {
@@ -2438,6 +2710,7 @@ export function serve(opts: StartServerOpts = {}) {
     clearInterval(officialCloudScanner);
     clearInterval(middlewareTicker);
     clearInterval(rescueScheduler);
+    clearInterval(runtimeHealthTicker);
     try { injector.stop(); } catch {
     }
     for (const client of sseClients) {

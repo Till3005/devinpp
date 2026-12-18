@@ -15,6 +15,7 @@ export interface Features {
   pasteFix: boolean;
   cacheKeepalive: boolean;
   cloudOfficial: boolean;
+  autoTakeover: boolean;
 }
 
 export const DEFAULT_FEATURES: Features = {
@@ -31,6 +32,7 @@ export const DEFAULT_FEATURES: Features = {
   pasteFix: true,
   cacheKeepalive: false,
   cloudOfficial: true,
+  autoTakeover: false,
 };
 
 const configPath = devinppConfigPath();

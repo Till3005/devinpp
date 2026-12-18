@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,6 +21,19 @@ export function servicePlistPath() {
   return join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`);
 }
 
+export function servicePathEnv() {
+  const dirs = [
+    dirname(process.execPath),
+    join(homedir(), '.local', 'bin'),
+    '/Applications/Devin.app/Contents/Resources/app/extensions/windsurf/devin/bin',
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin',
+  ];
+  return [...new Set(dirs)].join(':');
+}
+
 export function servicePlist(repoRoot: string) {
   const cli = join(repoRoot, 'src', 'cli.ts');
   const log = join(homedir(), 'Library', 'Logs', 'devinpp.log');
@@ -41,7 +54,7 @@ export function servicePlist(repoRoot: string) {
   <key>StandardOutPath</key><string>${escapeXml(log)}</string>
   <key>StandardErrorPath</key><string>${escapeXml(log)}</string>
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <dict><key>PATH</key><string>${escapeXml(servicePathEnv())}</string></dict>
 </dict>
 </plist>
 `;
@@ -170,4 +183,18 @@ export function serviceStatus() {
   } catch {
     return { installed: true, running: false, label: SERVICE_LABEL, path };
   }
+}
+
+export function serviceStatusAsync(): Promise<{ installed: boolean; running: boolean; pid?: number | null; label: string; path: string }> {
+  const path = servicePlistPath();
+  if (!existsSync(path)) return Promise.resolve({ installed: false, running: false, label: SERVICE_LABEL, path });
+  return new Promise((resolve) => {
+    execFile('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', timeout: 4000 }, (error, stdout) => {
+      if (error || typeof stdout !== 'string' || !stdout) {
+        resolve({ installed: true, running: false, label: SERVICE_LABEL, path });
+        return;
+      }
+      resolve({ installed: true, running: stdout.includes('state = running'), pid: parseLaunchctlPid(stdout), label: SERVICE_LABEL, path });
+    });
+  });
 }

@@ -109,6 +109,9 @@ function printUsage() {
   console.log(`devinpp ${VERSION} — local rescue plane for Devin ACP sessions
 
 usage:
+  devinpp status [--json]
+  devinpp start
+  devinpp restart
   devinpp doctor
   devinpp proofs
   devinpp setup [--no-launcher]
@@ -361,6 +364,71 @@ async function main() {
     throw new Error('usage: devinpp remote status|enable|disable|pair|devices|revoke');
   }
 
+  const healthFetch = async (timeoutMs = 2000) => {
+    try {
+      const res = await fetch(`http://127.0.0.1:${process.env.DEVINPP_PORT ?? 3426}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
+      if (!res.ok) return null;
+      return await res.json() as any;
+    } catch {
+      return null;
+    }
+  };
+
+  if (cmd === 'status') {
+    const service = serviceStatus();
+    const health = await healthFetch(2000);
+    if (args.includes('--json')) {
+      console.log(JSON.stringify({ service, health }, null, 2));
+      return;
+    }
+    console.log(`devinpp status · v${VERSION}`);
+    if (health) {
+      const rt = health.runtimeHealth;
+      console.log(`Daemon:       运行中 (pid ${health.pid} · :${health.port} · 滞后 ${health.eventLoopLagMs}ms / 峰值 ${health.maxEventLoopLagMs}ms · uptime ${health.uptimeSec}s)`);
+      console.log(`LaunchAgent:  ${service.installed ? (service.running ? '已安装并运行' : '已安装未运行') : '未安装'}`);
+      if (rt) {
+        console.log(`Devin Desktop: ${rt.devinApp.message}`);
+        console.log(`HUD/CDP:      ${rt.debugger.message}${rt.debugger.lastError ? ` (${rt.debugger.lastError})` : ''}`);
+        console.log(`总体:         ${rt.summary}`);
+      }
+      const at = health.autoTakeover;
+      if (at) console.log(`自动接管:     ${at.enabled ? `${at.status} — ${at.detail}` : '未启用'}`);
+    } else {
+      console.log('Daemon:       已离线（/api/health 不可达）');
+      console.log(`LaunchAgent:  ${service.installed ? (service.running ? '已安装并运行（但健康检查失败）' : '已安装未运行') : '未安装'}`);
+      console.log('提示:         devinpp start 启动或修复 daemon');
+    }
+    return;
+  }
+
+  if (cmd === 'start' || cmd === 'restart') {
+    const existing = await healthFetch(1500);
+    if (cmd === 'start' && existing) {
+      console.log(`devinpp daemon 已在运行 (pid ${existing.pid} · :${existing.port} · 滞后 ${existing.eventLoopLagMs}ms)`);
+      return;
+    }
+    const service = serviceStatus();
+    if (cmd === 'restart' || service.installed) {
+      const restarted = restartService();
+      console.log(`restarted ${restarted.label}`);
+    } else {
+      const installed = installService();
+      console.log(`installed ${installed.label}: ${installed.path}`);
+    }
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+      const health = await healthFetch(1000);
+      if (health) {
+        console.log(`daemon 已就绪 (pid ${health.pid} · :${health.port} · 滞后 ${health.eventLoopLagMs}ms)`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    console.log('warning: daemon 6 秒内未通过 /api/health；查看 ~/Library/Logs/devinpp.log');
+    process.exitCode = 1;
+    return;
+  }
+
   if (cmd === 'service') {
     const sub = args[1];
     if (sub === 'install') {
@@ -515,8 +583,16 @@ async function main() {
     }
     add(service.installed ? 'ok' : 'missing', 'daemon launchd', service.installed ? `installed running=${service.running}` : '未安装；运行 devinpp service install 或 devinpp setup');
     add(service.running ? 'ok' : 'warn', 'daemon 运行', service.running ? 'launchd 已启动' : '已安装但未运行');
-    add(await urlReachable('http://127.0.0.1:3426/api/state') ? 'ok' : 'warn', 'Web 控制台', 'http://127.0.0.1:3426');
-    add(await urlReachable('http://127.0.0.1:9222/json/version') ? 'ok' : 'warn', 'Desktop CDP', '9222 不可达时用 devinpp desktop 启动');
+    const health = await healthFetch(2500);
+    add(health ? 'ok' : 'warn', 'daemon 健康端点', health ? `滞后 ${health.eventLoopLagMs}ms / 峰值 ${health.maxEventLoopLagMs}ms · uptime ${health.uptimeSec}s` : '/api/health 不可达；devinpp start');
+    const rt = health?.runtimeHealth;
+    if (rt) {
+      add(rt.devinApp.status === 'running_attached' ? 'ok' : 'warn', 'Devin Desktop 挂载', rt.devinApp.message);
+      add(rt.debugger.status === 'live' || rt.debugger.status === 'attached' ? 'ok' : 'warn', 'HUD 注入', rt.debugger.message);
+    } else {
+      add(await urlReachable('http://127.0.0.1:9222/json/version') ? 'ok' : 'warn', 'Desktop CDP', '9222 不可达时用 devinpp desktop 启动');
+    }
+    add(await urlReachable('http://127.0.0.1:3426/api/health') ? 'ok' : 'warn', 'Web 控制台', 'http://127.0.0.1:3426');
     add(existsSync('/Applications/Devin++.app/Contents/MacOS/Devin++') ? 'ok' : 'warn', 'Devin++ 启动器', existsSync('/Applications/Devin++.app/Contents/MacOS/Devin++') ? '原生 launcher 已安装' : '未安装；运行 devinpp install-launcher');
     add(existsSync('/Applications/Devin++ Menu.app/Contents/MacOS/Devin++ Menu') ? 'ok' : 'warn', 'Devin++ 菜单栏应用', existsSync('/Applications/Devin++ Menu.app/Contents/MacOS/Devin++ Menu') ? '原生菜单栏应用已安装' : '未安装；运行 devinpp install-menubar');
     add(existsSync(`${process.env.HOME}/Library/Application Support/xbar/plugins/devinpp-menubar.1m.sh`) ? 'ok' : 'warn', 'xbar 菜单栏', '可选组件');

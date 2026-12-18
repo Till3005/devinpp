@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { devinBinary } from './plugins.ts';
 
 export interface ModelCatalogEntry {
@@ -109,6 +109,65 @@ export function readModelCatalog(opts: { bin?: string; maxAgeMs?: number; nowMs?
   const catalog = { entries, fetchedAt: new Date(nowMs).toISOString(), source, ...(entries.length ? {} : { error: 'no models parsed from devin models list' }) };
   catalogCache.set(source, catalog);
   return catalog;
+}
+
+function execFileText(file: string, args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { encoding: 'utf8', timeout: 10_000 }, (error, stdout, stderr) => {
+      resolve({
+        status: error ? (typeof (error as { code?: number }).code === 'number' ? (error as { code?: number }).code! : 1) : 0,
+        stdout: typeof stdout === 'string' ? stdout : '',
+        stderr: typeof stderr === 'string' ? stderr : '',
+      });
+    });
+  });
+}
+
+const catalogInFlight = new Map<string, Promise<ModelCatalog>>();
+
+export function readModelCatalogAsync(opts: { bin?: string; maxAgeMs?: number; nowMs?: number } = {}): Promise<ModelCatalog> {
+  const nowMs = opts.nowMs ?? Date.now();
+  const maxAgeMs = opts.maxAgeMs ?? 60 * 60 * 1000;
+  let source: string;
+  try {
+    source = opts.bin ?? devinBinary();
+  } catch (error) {
+    source = opts.bin ?? 'devin';
+    const failure = { entries: [], fetchedAt: new Date(nowMs).toISOString(), source, error: error instanceof Error ? error.message : String(error) };
+    catalogCache.set(source, failure);
+    return Promise.resolve(failure);
+  }
+  const cached = catalogCache.get(source);
+  if (cached && nowMs - Date.parse(cached.fetchedAt) < maxAgeMs) return Promise.resolve(cached);
+  const existing = catalogInFlight.get(source);
+  if (existing) return existing;
+  const promise = (async (): Promise<ModelCatalog> => {
+    const jsonRes = await execFileText(source, ['models', 'list', '--format', 'json']);
+    if (jsonRes.status === 0) {
+      const jsonEntries = parseModelCatalogJson(jsonRes.stdout);
+      if (jsonEntries.length) {
+        const catalog = { entries: jsonEntries, fetchedAt: new Date(Date.now()).toISOString(), source };
+        catalogCache.set(source, catalog);
+        return catalog;
+      }
+    }
+    const res = await execFileText(source, ['models', 'list']);
+    if (res.status !== 0) {
+      const error = (res.stderr || res.stdout || 'devin models list failed').trim().slice(0, 300);
+      const failure = { entries: [], fetchedAt: new Date(Date.now()).toISOString(), source, error };
+      catalogCache.set(source, failure);
+      return failure;
+    }
+    const entries = parseModelCatalog(res.stdout);
+    const catalog = { entries, fetchedAt: new Date(Date.now()).toISOString(), source, ...(entries.length ? {} : { error: 'no models parsed from devin models list' }) };
+    catalogCache.set(source, catalog);
+    return catalog;
+  })();
+  const tracked = promise.finally(() => {
+    if (catalogInFlight.get(source) === tracked) catalogInFlight.delete(source);
+  });
+  catalogInFlight.set(source, tracked);
+  return tracked;
 }
 
 function modelKey(value: unknown) {
