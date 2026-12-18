@@ -27,6 +27,9 @@ import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.
 import { AutoTakeoverController } from './auto-takeover.ts';
 import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
 import { buildProofs } from './proofs.ts';
+import { readCliBridgeSnapshot, updateDevinConfig, toggleMcpServer, addMcpServer, removeMcpServer, controlDevinDaemon, runPluginsOp, startCloudForward, stopCloudForward, stopAllCloudForwards } from './cli-bridge.ts';
+import { listPromptPresets, upsertPromptPreset, deletePromptPreset, expandPromptPreset } from './prompt-presets.ts';
+import { listTasks, createTask, updateTask, deleteTask, formatTaskPrompt } from './task-board.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
 import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
@@ -1428,6 +1431,191 @@ export function serve(opts: StartServerOpts = {}) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         return res.end(trayHtml);
       }
+      // ---- phase F1: cli-bridge / prompt presets / task board (strictly local-only, fail-closed on remote) ----
+      if (url.pathname.startsWith('/api/cli-bridge') || url.pathname.startsWith('/api/prompts') || url.pathname.startsWith('/api/tasks')) {
+        if (remoteDevice) return jsonFor(req, res, { error: 'forbidden' }, 403);
+      }
+      if (url.pathname === '/api/cli-bridge' && req.method === 'GET') {
+        const snapshot = await readCliBridgeSnapshot({
+          force: url.searchParams.get('refresh') === '1',
+          cwd: url.searchParams.get('cwd') ?? undefined,
+        });
+        return jsonFor(req, res, snapshot);
+      }
+      if (url.pathname === '/api/cli-bridge/config' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          const config = updateDevinConfig({
+            ...(patch && typeof patch === 'object' && 'compactionThresholdTokens' in patch ? { compactionThresholdTokens: patch.compactionThresholdTokens } : {}),
+            ...(patch && typeof patch === 'object' && 'subagentModel' in patch ? { subagentModel: patch.subagentModel } : {}),
+            ...(patch && typeof patch === 'object' && 'approvalMode' in patch ? { approvalMode: patch.approvalMode } : {}),
+            ...(patch && typeof patch === 'object' && 'respectWorkspaceTrust' in patch ? { respectWorkspaceTrust: patch.respectWorkspaceTrust } : {}),
+          });
+          return jsonFor(req, res, { ok: true, config });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/mcp/toggle' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (typeof patch?.name !== 'string' || typeof patch?.enabled !== 'boolean') return jsonFor(req, res, { error: 'name (string) and enabled (boolean) required' }, 400);
+          return jsonFor(req, res, await toggleMcpServer(patch.name, patch.enabled));
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/mcp/add' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          return jsonFor(req, res, await addMcpServer({
+            name: String(patch?.name ?? ''),
+            transport: patch?.transport,
+            ...(typeof patch?.url === 'string' ? { url: patch.url } : {}),
+            ...(typeof patch?.command === 'string' ? { command: patch.command } : {}),
+            ...(Array.isArray(patch?.args) ? { args: patch.args } : {}),
+          }));
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/mcp/remove' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (typeof patch?.name !== 'string') return jsonFor(req, res, { error: 'name required' }, 400);
+          return jsonFor(req, res, await removeMcpServer(patch.name));
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/daemon' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (!['start', 'stop'].includes(patch?.action)) return jsonFor(req, res, { error: 'action must be start|stop' }, 400);
+          return jsonFor(req, res, await controlDevinDaemon(patch.action));
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/plugins' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (!['update', 'prune'].includes(patch?.action)) return jsonFor(req, res, { error: 'action must be update|prune' }, 400);
+          return jsonFor(req, res, await runPluginsOp(patch.action));
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/forward/start' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          const forward = await startCloudForward({ session: String(patch?.session ?? ''), localPort: Number(patch?.localPort), remotePort: Number(patch?.remotePort) });
+          return jsonFor(req, res, { ok: true, forward });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/cli-bridge/forward/stop' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (typeof patch?.id !== 'string') return jsonFor(req, res, { error: 'id required' }, 400);
+        const stopped = stopCloudForward(patch.id);
+        return jsonFor(req, res, { ok: stopped }, stopped ? 200 : 404);
+      }
+      if (url.pathname === '/api/prompts' && req.method === 'GET') {
+        return jsonFor(req, res, { presets: listPromptPresets() });
+      }
+      if (url.pathname === '/api/prompts' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          const preset = upsertPromptPreset({
+            ...(typeof patch?.id === 'string' ? { id: patch.id } : {}),
+            slug: String(patch?.slug ?? ''),
+            title: String(patch?.title ?? ''),
+            ...(typeof patch?.description === 'string' ? { description: patch.description } : {}),
+            body: String(patch?.body ?? ''),
+            ...(Array.isArray(patch?.tags) ? { tags: patch.tags } : {}),
+          });
+          return jsonFor(req, res, { ok: true, preset });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/prompts/delete' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (typeof patch?.id !== 'string') return jsonFor(req, res, { error: 'id required' }, 400);
+          const deleted = deletePromptPreset(patch.id);
+          return jsonFor(req, res, { ok: deleted }, deleted ? 200 : 404);
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/prompts/expand' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (typeof patch?.preset !== 'string') return jsonFor(req, res, { error: 'preset required' }, 400);
+        const expanded = expandPromptPreset(patch.preset, typeof patch.args === 'string' ? patch.args : '');
+        if (!expanded.ok) return jsonFor(req, res, { ok: false, error: expanded.error ?? null, missing: expanded.missing ?? null }, expanded.error ? 404 : 400);
+        return jsonFor(req, res, { ok: true, text: expanded.text, preset: { id: expanded.preset.id, slug: expanded.preset.slug, title: expanded.preset.title } });
+      }
+      if (url.pathname === '/api/tasks' && req.method === 'GET') {
+        return jsonFor(req, res, { tasks: listTasks() });
+      }
+      if (url.pathname === '/api/tasks' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          const task = createTask({
+            title: String(patch?.title ?? ''),
+            ...(typeof patch?.body === 'string' ? { body: patch.body } : {}),
+            ...(typeof patch?.priority === 'string' ? { priority: patch.priority } : {}),
+            ...(typeof patch?.cwd === 'string' ? { cwd: patch.cwd } : {}),
+          });
+          return jsonFor(req, res, { ok: true, task });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/tasks/update' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        try {
+          if (typeof patch?.id !== 'string') return jsonFor(req, res, { error: 'id required' }, 400);
+          const task = updateTask(patch.id, {
+            ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
+            ...(typeof patch.body === 'string' ? { body: patch.body } : {}),
+            ...(typeof patch.status === 'string' ? { status: patch.status } : {}),
+            ...(typeof patch.priority === 'string' ? { priority: patch.priority } : {}),
+            ...('cwd' in (patch ?? {}) ? { cwd: patch.cwd ?? null } : {}),
+            ...('sessionId' in (patch ?? {}) ? { sessionId: patch.sessionId ?? null } : {}),
+          });
+          if (!task) return jsonFor(req, res, { error: 'task not found' }, 404);
+          return jsonFor(req, res, { ok: true, task });
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+      }
+      if (url.pathname === '/api/tasks/delete' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (typeof patch?.id !== 'string') return jsonFor(req, res, { error: 'id required' }, 400);
+        const deleted = deleteTask(patch.id);
+        return jsonFor(req, res, { ok: deleted }, deleted ? 200 : 404);
+      }
+      if (url.pathname === '/api/tasks/start' && req.method === 'POST') {
+        const patch = await readJsonBody(req);
+        if (typeof patch?.id !== 'string') return jsonFor(req, res, { error: 'id required' }, 400);
+        const task = listTasks().find((t) => t.id === patch.id);
+        if (!task) return jsonFor(req, res, { error: 'task not found' }, 404);
+        if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
+        let cwd: string;
+        try {
+          cwd = validateWorkspacePath(String(task.cwd ?? patch.cwd ?? ''), discoverWorkspaces(), channel === 'local');
+        } catch (error) {
+          return jsonFor(req, res, { error: error instanceof Error ? error.message : String(error) }, 400);
+        }
+        const prompt = formatTaskPrompt(task).slice(0, 8000);
+        const turn = await turnRunner.startCreate({ cwd, prompt, modelId: null, wait: false });
+        updateTask(task.id, { status: 'in_progress', sessionId: turn.sessionId ?? null });
+        publishSse('change', { kind: 'task-start', taskId: task.id, sessionId: turn.sessionId });
+        return jsonFor(req, res, { ok: true, task: { ...task, status: 'in_progress', sessionId: turn.sessionId }, turn }, 202);
+      }
       if (url.pathname === '/design/devinpp-logo.svg' || url.pathname === '/design/devinpp-favicon.svg') {
         res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-cache' });
         return res.end(readFileSync(join(repoRoot, 'design', url.pathname.endsWith('favicon.svg') ? 'devinpp-favicon.svg' : 'devinpp-logo.svg')));
@@ -2730,6 +2918,8 @@ export function serve(opts: StartServerOpts = {}) {
     sseClients.clear();
     terminateDbWorker();
     void stopRemoteServer();
+    try { stopAllCloudForwards(); } catch {
+    }
   });
   server.listen(PORT, '127.0.0.1', () => console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`));
   return server;

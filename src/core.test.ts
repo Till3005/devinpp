@@ -11,6 +11,9 @@ import { aggregateUsageEvents, aggregateUsageEventsByModel, mergeDailyUsage } fr
 import { analyzePassiveMessages, readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
 import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
 import { buildProofs } from './proofs.ts';
+import { expandPromptTemplate, upsertPromptPreset, listPromptPresets, deletePromptPreset } from './prompt-presets.ts';
+import { createTask, listTasks, updateTask, deleteTask, formatTaskPrompt } from './task-board.ts';
+import { readDevinConfig, updateDevinConfig, discoverDevinBinaries, readCliBridgeSnapshot } from './cli-bridge.ts';
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6233,6 +6236,16 @@ test('doctor and desktop routes enforce remote fail-closed scope', () => {
   assert.equal(requiredRemoteScope('POST', '/api/desktop/activate'), 'deny');
   assert.equal(requiredRemoteScope('POST', '/api/desktop/auto-takeover'), 'deny');
   assert.equal(requiredRemoteScope('GET', '/tray'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/api/cli-bridge'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/cli-bridge/config'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/cli-bridge/mcp/toggle'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/cli-bridge/forward/start'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/api/prompts'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/prompts'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/prompts/expand'), 'deny');
+  assert.equal(requiredRemoteScope('GET', '/api/tasks'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/tasks'), 'deny');
+  assert.equal(requiredRemoteScope('POST', '/api/tasks/start'), 'deny');
   assert.equal(requiredRemoteScope('GET', '/api/health'), 'read');
 });
 
@@ -6266,6 +6279,10 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
       DEVINPP_CDP_PORT: '19992',
       DEVINPP_NOTIFY: '0',
       DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-devin-noop.mjs'),
+      DEVIN_CLI_BIN: join(process.cwd(), 'fixtures', 'fake-devin-cli.mjs'),
+      DEVINPP_PROMPTS_PATH: join(dir, 'prompt-presets.json'),
+      DEVINPP_TASKS_PATH: join(dir, 'task-board.json'),
+      DEVIN_CONFIG_PATH: join(dir, 'devin-config.json'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -6316,6 +6333,67 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
     const unknownFix = await postJson('/api/doctor/fix', { action: 'nonsense' });
     assert.equal(unknownFix.status, 400);
 
+    // phase F1: cli-bridge / prompts / tasks
+    const bridgeRes = await local('/api/cli-bridge');
+    assert.equal(bridgeRes.status, 200);
+    const bridge = await bridgeRes.json() as any;
+    assert.equal(bridge.binaryError, null);
+    assert.ok(bridge.binaries.preferredBinary?.endsWith('fake-devin-cli.mjs'));
+    assert.equal(bridge.daemon.running, true);
+    assert.equal(bridge.daemon.pid, 4242);
+    assert.equal(bridge.daemon.sessionsLoaded, 7);
+    assert.equal(bridge.sandbox.supported, true);
+    assert.equal(bridge.mcp.servers.length, 2);
+    assert.equal(bridge.mcp.servers[0].name, 'linear');
+    assert.equal(bridge.rules.items.length, 2);
+    assert.equal(bridge.plugins.items.length, 2);
+    assert.equal(bridge.doctor.ok, true);
+    assert.equal(bridge.doctor.checks.length, 2);
+    assert.equal(bridge.config.exists, false);
+
+    const cfgWrite = await postJson('/api/cli-bridge/config', { compactionThresholdTokens: 200000, approvalMode: 'smart' });
+    assert.equal(cfgWrite.status, 200);
+    const cfgBody = await cfgWrite.json() as any;
+    assert.equal(cfgBody.config.compactionThresholdTokens, 200000);
+    assert.equal(cfgBody.config.approvalMode, 'smart');
+    const cfgBad = await postJson('/api/cli-bridge/config', { compactionThresholdTokens: 10 });
+    assert.equal(cfgBad.status, 400);
+
+    const promptsRes = await local('/api/prompts');
+    assert.equal(promptsRes.status, 200);
+    const promptsBody = await promptsRes.json() as any;
+    assert.equal(promptsBody.presets.length, 5);
+    assert.ok(promptsBody.presets.every((p: any) => p.builtin === true));
+
+    const expandRes = await postJson('/api/prompts/expand', { preset: 'root-cause', args: '登录按钮失效' });
+    assert.equal(expandRes.status, 200);
+    const expandBody = await expandRes.json() as any;
+    assert.equal(expandBody.ok, true);
+    assert.match(expandBody.text, /登录按钮失效/);
+    assert.match(expandBody.text, /根因/);
+
+    const newPreset = await postJson('/api/prompts', { slug: 'my-test', title: '测试预设', body: 'do $1 now', tags: ['x'] });
+    assert.equal(newPreset.status, 200);
+    const expandCustom = await postJson('/api/prompts/expand', { preset: 'my-test', args: 'that' });
+    assert.equal((await expandCustom.json() as any).text, 'do that now');
+
+    const tasksRes = await local('/api/tasks');
+    assert.equal(tasksRes.status, 200);
+    assert.equal((await tasksRes.json() as any).tasks.length, 0);
+    const createRes = await postJson('/api/tasks', { title: '第一件事', body: '细节', priority: 'high' });
+    assert.equal(createRes.status, 200);
+    const created = (await createRes.json() as any).task;
+    assert.equal(created.id, 'T-1');
+    assert.equal(created.status, 'todo');
+    const updRes = await postJson('/api/tasks/update', { id: 'T-1', status: 'in_progress' });
+    assert.equal((await updRes.json() as any).task.status, 'in_progress');
+    const badUpd = await postJson('/api/tasks/update', { id: 'T-1', status: 'bogus' });
+    assert.equal(badUpd.status, 400);
+    const delRes = await postJson('/api/tasks/delete', { id: 'T-1' });
+    assert.equal(delRes.status, 200);
+    const create2 = await postJson('/api/tasks', { title: '第二件事' });
+    assert.equal((await create2.json() as any).task.id, 'T-2');
+
     const trayRes = await local('/tray');
     assert.equal(trayRes.status, 200);
     assert.match(await trayRes.text(), /__devinppTrayRefresh/);
@@ -6328,5 +6406,190 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
   } finally {
     child.kill();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------- phase F1 unit tests ----------
+
+test('updateDevinConfig validates, preserves unknown keys, and writes atomically with 0600', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-devincfg-'));
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, JSON.stringify({
+    secrets_do_not_touch: { api_key: 'sk-test-preserved' },
+    agent: { custom_unknown: 'keepme', compaction_threshold_tokens: 100000 },
+    theme_mode: 'dark',
+  }));
+  const updated = updateDevinConfig({ compactionThresholdTokens: 250000, subagentModel: 'swe-2.1', approvalMode: 'accept-edits', respectWorkspaceTrust: true }, configPath);
+  assert.equal(updated.compactionThresholdTokens, 250000);
+  assert.equal(updated.subagentModel, 'swe-2.1');
+  assert.equal(updated.approvalMode, 'accept-edits');
+  assert.equal(updated.respectWorkspaceTrust, true);
+  const raw = JSON.parse(readFileSync(configPath, 'utf8'));
+  assert.equal(raw.secrets_do_not_touch.api_key, 'sk-test-preserved');
+  assert.equal(raw.agent.custom_unknown, 'keepme');
+  assert.equal(raw.theme_mode, 'dark');
+  const mode = statSync(configPath).mode & 0o777;
+  assert.equal(mode, 0o600, `expected 0600, got ${mode.toString(8)}`);
+  // null deletes keys
+  const cleared = updateDevinConfig({ compactionThresholdTokens: null, subagentModel: null }, configPath);
+  assert.equal(cleared.compactionThresholdTokens, null);
+  assert.equal(cleared.subagentModel, null);
+  assert.equal(JSON.parse(readFileSync(configPath, 'utf8')).agent.custom_unknown, 'keepme');
+  // validation rejects before writing
+  const before = readFileSync(configPath, 'utf8');
+  assert.throws(() => updateDevinConfig({ compactionThresholdTokens: 10 }, configPath), /50000/);
+  assert.throws(() => updateDevinConfig({ compactionThresholdTokens: 999999 }, configPath), /500000/);
+  assert.throws(() => updateDevinConfig({ approvalMode: 'yolo' as any }, configPath), /approvalMode/);
+  assert.throws(() => updateDevinConfig({ subagentModel: 'bad model!' }, configPath), /subagentModel/);
+  assert.equal(readFileSync(configPath, 'utf8'), before, 'rejected writes must not touch the file');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('readDevinConfig never exposes raw file contents, only safe typed fields', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-devincfg-read-'));
+  const configPath = join(dir, 'config.json');
+  writeFileSync(configPath, JSON.stringify({
+    token: 'secret-token',
+    permissions: { allow: ['a', 'b', 'c'] },
+    local_tools_approval_mode: 'normal',
+  }));
+  const cfg = readDevinConfig(configPath);
+  assert.equal(cfg.exists, true);
+  assert.equal(cfg.permissionsAllowCount, 3);
+  assert.equal(cfg.approvalMode, 'normal');
+  assert.equal('token' in cfg, false);
+  assert.equal(JSON.stringify(cfg).includes('secret-token'), false);
+  const missing = readDevinConfig(join(dir, 'nope.json'));
+  assert.equal(missing.exists, false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('expandPromptTemplate handles positional, quoted, named, $ARGUMENTS and $$ escapes', () => {
+  const r1 = expandPromptTemplate('do $1 then $2', 'alpha beta');
+  assert.deepEqual(r1, { ok: true, text: 'do alpha then beta' });
+  const r2 = expandPromptTemplate('x[$1]y[$2]', '"two words" single');
+  assert.deepEqual(r2, { ok: true, text: 'x[two words]y[single]' });
+  const r3 = expandPromptTemplate("q[$1]", "'quoted arg'");
+  assert.deepEqual(r3, { ok: true, text: 'q[quoted arg]' });
+  const r4 = expandPromptTemplate('all: $ARGUMENTS', '  a b c  ');
+  assert.deepEqual(r4, { ok: true, text: 'all: a b c' });
+  const r5 = expandPromptTemplate('literal $$1 $$ARGUMENTS', 'x');
+  assert.deepEqual(r5, { ok: true, text: 'literal $1 $ARGUMENTS' });
+  const r6 = expandPromptTemplate('env $TARGET end', 'TARGET=prod extra');
+  assert.deepEqual(r6, { ok: true, text: 'env prod end' });
+  const r7 = expandPromptTemplate('need $MISSING_VAR', 'nothing');
+  assert.equal(r7.ok, false);
+  if (!r7.ok) assert.deepEqual(r7.missing, ['MISSING_VAR']);
+  const r8 = expandPromptTemplate('$3 missing', 'one');
+  assert.deepEqual(r8, { ok: true, text: ' missing' });
+  const r9 = expandPromptTemplate('$1$2$3$4$5$6$7$8$9', 'a b c d e f g h i');
+  assert.deepEqual(r9, { ok: true, text: 'abcdefghi' });
+});
+
+test('prompt preset store seeds builtins and supports crud lifecycle', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-presets-'));
+  process.env.DEVINPP_PROMPTS_PATH = join(dir, 'presets.json');
+  try {
+    const initial = listPromptPresets();
+    assert.equal(initial.length, 5);
+    assert.ok(initial.every((p) => p.builtin === true));
+    assert.equal(initial[0].slug, 'root-cause');
+    const custom = upsertPromptPreset({ slug: 'my-slug', title: '自定义', body: 'run $ARGUMENTS', tags: ['t'] });
+    assert.equal(custom.slug, 'my-slug');
+    assert.equal(listPromptPresets().length, 6);
+    const updated = upsertPromptPreset({ slug: 'my-slug', title: '自定义v2', body: 'v2 body' });
+    assert.equal(updated.id, custom.id);
+    assert.equal(updated.body, 'v2 body');
+    assert.equal(listPromptPresets().length, 6);
+    assert.throws(() => upsertPromptPreset({ slug: 'root-cause', title: 'x', body: 'y' }), /slug already exists/);
+    assert.equal(deletePromptPreset(custom.id), true);
+    assert.equal(listPromptPresets().length, 5);
+    assert.throws(() => deletePromptPreset(initial[0].id), /builtin/);
+    assert.throws(() => upsertPromptPreset({ slug: 'BAD SLUG', title: 'x', body: 'y' }), /slug/);
+  } finally {
+    delete process.env.DEVINPP_PROMPTS_PATH;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('task board uses monotonic T-N numbering that survives deletes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-tasks-'));
+  process.env.DEVINPP_TASKS_PATH = join(dir, 'tasks.json');
+  try {
+    const t1 = createTask({ title: 'first', body: 'body1', priority: 'high' });
+    assert.equal(t1.id, 'T-1');
+    assert.equal(t1.status, 'todo');
+    assert.equal(t1.priority, 'high');
+    const t2 = createTask({ title: 'second' });
+    assert.equal(t2.id, 'T-2');
+    assert.equal(t2.priority, 'normal');
+    assert.equal(deleteTask('T-1'), true);
+    const t3 = createTask({ title: 'third' });
+    assert.equal(t3.id, 'T-3', 'numbering must never reuse deleted T-2/T-1 slots');
+    const updated = updateTask('T-2', { status: 'in_progress', sessionId: 'sess-abc' });
+    assert.equal(updated?.status, 'in_progress');
+    assert.equal(updated?.sessionId, 'sess-abc');
+    const cleared = updateTask('T-2', { sessionId: null });
+    assert.equal(cleared && 'sessionId' in cleared, false);
+    assert.throws(() => updateTask('T-2', { status: 'bogus' as any }), /status/);
+    assert.equal(updateTask('T-999', { status: 'done' }), null);
+    assert.equal(formatTaskPrompt(t3), '[T-3] third');
+    assert.equal(formatTaskPrompt({ ...t3, body: 'details here' }), '[T-3] third\n\ndetails here');
+    const mode = statSync(join(dir, 'tasks.json')).mode & 0o777;
+    assert.equal(mode, 0o600);
+    assert.equal(listTasks().length, 2);
+  } finally {
+    delete process.env.DEVINPP_TASKS_PATH;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cli-bridge snapshot parses fake devin cli output deterministically', async () => {
+  process.env.DEVIN_CLI_BIN = join(process.cwd(), 'fixtures', 'fake-devin-cli.mjs');
+  try {
+    const discovery = await discoverDevinBinaries(true);
+    const fakeEntry = discovery.binaries.find((b) => b.path.includes('fake-devin-cli'));
+    assert.ok(fakeEntry, 'fake binary discovered');
+    assert.equal(fakeEntry.version, '3000.17.22');
+    const snapshot = await readCliBridgeSnapshot({ force: true });
+    assert.equal(snapshot.binaryError, null);
+    assert.equal(snapshot.daemon.running, true);
+    assert.equal(snapshot.daemon.pid, 4242);
+    assert.equal(snapshot.daemon.sessionsLoaded, 7);
+    assert.equal(snapshot.sandbox.supported, true);
+    assert.equal(snapshot.mcp.servers.length, 2);
+    assert.equal(snapshot.mcp.servers[0].name, 'linear');
+    assert.equal(snapshot.mcp.servers[0].transport, 'http');
+    assert.equal(snapshot.mcp.servers[1].enabled, false);
+    assert.equal(snapshot.rules.items.length, 2);
+    assert.equal(snapshot.plugins.items.length, 2);
+    assert.equal(snapshot.plugins.items[0].id, 'devinpp-context-guard');
+    assert.equal(snapshot.plugins.items[0].version, '1.2.0');
+    assert.equal(snapshot.doctor.ok, true);
+    assert.equal(snapshot.doctor.checks[0].check, 'auth');
+  } finally {
+    delete process.env.DEVIN_CLI_BIN;
+  }
+});
+
+test('cli-bridge handles empty mcp list and missing binary cleanly', async () => {
+  process.env.DEVIN_CLI_BIN = join(process.cwd(), 'fixtures', 'fake-devin-cli.mjs');
+  process.env.FAKE_MCP_EMPTY = '1';
+  try {
+    const snapshot = await readCliBridgeSnapshot({ force: true });
+    assert.deepEqual(snapshot.mcp.servers, []);
+  } finally {
+    delete process.env.FAKE_MCP_EMPTY;
+  }
+  process.env.DEVIN_CLI_BIN = join(tmpdir(), 'definitely-not-a-real-binary-xyz');
+  try {
+    const snapshot = await readCliBridgeSnapshot({ force: true });
+    // the bogus env path does not exist on disk, so it is skipped entirely;
+    // discovery may still find real machine binaries — just assert no crash and coherent shape
+    assert.equal(typeof snapshot.binaryError === 'string' || snapshot.binaryError === null, true);
+    assert.ok(Array.isArray(snapshot.mcp.servers));
+    assert.ok(Array.isArray(snapshot.forwards));
+  } finally {
+    delete process.env.DEVIN_CLI_BIN;
   }
 });
