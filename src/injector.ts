@@ -252,31 +252,87 @@ const HUD_PAYLOAD_RAW = `
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     };
   }
+  function diagnosticsState() {
+    const diagState = window.__devinppDiagnostics = window.__devinppDiagnostics || {};
+    if (!Array.isArray(diagState.queue)) diagState.queue = [];
+    return diagState;
+  }
+  function flushDiagnostics() {
+    const diagState = diagnosticsState();
+    if (diagState.busy || !diagState.queue.length) return;
+    diagState.busy = true;
+    const item = diagState.queue[0];
+    try {
+      const port = (cur && cur.port) || (state && state.port) || 3426;
+      const token = String((cur && cur.localWriteToken) || (state && state.localWriteToken) || '');
+      let rateLimited = false;
+      fetch('http://127.0.0.1:' + port + '/api/diagnostics/log', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-devinpp-token': token },
+        body: JSON.stringify({ role: 'hud', event: item.event, detail: item.detail }),
+      })
+        .then((r) => {
+          rateLimited = r.status === 429;
+          if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429)) diagState.queue.shift();
+        })
+        .catch(() => {})
+        .finally(() => {
+          diagState.busy = false;
+          if (rateLimited && diagState.queue.length) setTimeout(flushDiagnostics, 300);
+        });
+    } catch (e) {
+      diagState.busy = false;
+    }
+  }
+  function diagnosticsLog(event, detail) {
+    try {
+      const diagState = diagnosticsState();
+      diagState.queue.push({ event, detail: { ...(detail || {}), occurredAt: new Date().toISOString() } });
+      if (diagState.queue.length > 20) diagState.queue.splice(0, diagState.queue.length - 20);
+      flushDiagnostics();
+    } catch (e) {}
+  }
+  function noteDaemonUnreachable(error) {
+    const now = Date.now();
+    const diagState = window.__devinppDiagnostics = window.__devinppDiagnostics || {};
+    if (now - (diagState.unreachableAt || 0) < 60000) return;
+    diagState.unreachableAt = now;
+    diagnosticsLog('hud.daemon-unreachable', { error: String(error && error.message || error).slice(0, 180) });
+  }
+  function daemonFetch(url, init) {
+    return fetch(url, init)
+      .then((r) => { flushDiagnostics(); return r; })
+      .catch((e) => { noteDaemonUnreachable(e); throw e; });
+  }
+  function noteCommandFailed(path, error) {
+    diagnosticsLog('hud.command-failed', { path: String(path || '').slice(0, 120), error: String(error && error.message || error).slice(0, 180) });
+  }
   function queueNextPrompt(sessionId, prefill, onDone) {
     let text = typeof prefill === 'string' ? prefill.trim() : '';
     if (!text) text = String(prompt('输入要在当前回合结束后自动续跑的 prompt：') || '').trim();
     if (!text) return false;
-    fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/chain/add', localWriteInit({ sessionId, prompt: text }))
+    daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/chain/add', localWriteInit({ sessionId, prompt: text }))
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
         if (typeof onDone === 'function') onDone(null, body);
       })
       .catch((error) => {
+        noteCommandFailed('/api/chain/add', error);
         if (typeof onDone === 'function') onDone(error);
         else alert('排队下轮失败：' + (error && error.message || error));
       });
     return true;
   }
   function completeCloudAction(port, payload) {
-    return fetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', localWriteInit(payload)).catch(() => {});
+    return daemonFetch('http://127.0.0.1:' + port + '/api/cloud-actions/complete', localWriteInit(payload)).catch(() => {});
   }
   function pollCloudActions(port, org) {
     if (cloud.actionsBusy) return;
     const token = getToken();
     if (!token || !org) return;
     cloud.actionsBusy = true;
-    fetch('http://127.0.0.1:' + port + '/api/cloud-actions/pending', localReadInit())
+    daemonFetch('http://127.0.0.1:' + port + '/api/cloud-actions/pending', localReadInit())
       .then((r) => (r.ok ? r.json() : { actions: [] }))
       .then(async (d) => {
         for (const action of (d.actions || []).slice(0, 3)) {
@@ -394,7 +450,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       if (localId) payload.sessionId = localId;
       const uuid = openSessionUuid();
       if (uuid) payload.sessionUuid = uuid;
-      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(payload)).catch(() => {});
+      daemonFetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(payload)).catch(() => {});
       return;
     }
   }
@@ -523,14 +579,14 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   function postPaletteCommand(path, payload, label) {
     commandFeedback(label + ' 执行中…', '#d9a13c');
-    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
+    daemonFetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
         commandFeedback(label + ' 完成', '#00ec7e');
         if (commandPaletteOpen()) renderCommandPalette();
       })
-      .catch((e) => commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'));
+      .catch((e) => { noteCommandFailed(path, e); commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'); });
   }
   // ---- palette data plane: cli-bridge / prompts / tasks -------------------
   function paletteData() {
@@ -540,7 +596,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   function paletteFetch(key, path, apply) {
     const data = paletteData();
     if (data[key] && Date.now() - data[key + 'At'] < 8000) { apply(data[key]); return; }
-    fetch('http://127.0.0.1:' + commandPort() + path, localReadInit())
+    daemonFetch('http://127.0.0.1:' + commandPort() + path, localReadInit())
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
@@ -552,7 +608,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   function palettePost(path, payload, label, refreshKey) {
     commandFeedback(label + ' 执行中…', '#d9a13c');
-    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
+    daemonFetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(payload))
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
@@ -561,7 +617,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         if (refreshKey) { data[refreshKey] = null; data[refreshKey + 'At'] = 0; }
         if (commandPaletteOpen()) renderCommandPalette();
       })
-      .catch((e) => commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'));
+      .catch((e) => { noteCommandFailed(path, e); commandFeedback(label + ' 失败: ' + String(e && e.message || e).slice(0, 160), '#f53b3a'); });
   }
   // ---- slate-safe composer engine ------------------------------------------
   // devin desktop 3.x uses a slate.js editor: [data-input-container]
@@ -703,13 +759,13 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   }
   function expandPresetAndInsert(slug, argsText, replaceSlashPrefix) {
     commandFeedback('展开模板 /pp:' + slug + ' …', '#d9a13c');
-    fetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: slug, args: argsText }))
+    daemonFetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: slug, args: argsText }))
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok || !body.ok) throw new Error(body.error || (body.missing ? '缺少命名参数: ' + body.missing.join(', ') : 'expand failed'));
         insertIntoComposer(body.text, { replaceSlashPrefix: replaceSlashPrefix === true });
       })
-      .catch((e) => commandFeedback('模板展开失败: ' + String(e && e.message || e).slice(0, 140), '#f53b3a'));
+      .catch((e) => { noteCommandFailed('/api/prompts/expand', e); commandFeedback('模板展开失败: ' + String(e && e.message || e).slice(0, 140), '#f53b3a'); });
   }
   function installComposerExpandHook() {
     if (window.__devinppComposerHookInstalled) return;
@@ -829,7 +885,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     const cloudRead = window.__devinppCloudRead = window.__devinppCloudRead || { at: 0, pct: null, busy: false };
     if (!cloudQ && !(stateQ && typeof stateQ.weekly_percentage === 'number') && !cloudRead.busy && Date.now() - cloudRead.at > 30000) {
       cloudRead.busy = true;
-      fetch('http://127.0.0.1:' + commandPort() + '/api/cloud', localReadInit())
+      daemonFetch('http://127.0.0.1:' + commandPort() + '/api/cloud', localReadInit())
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           const p = d && d.quota && typeof d.quota.weekly_percentage === 'number' ? d.quota.weekly_percentage : null;
@@ -1275,7 +1331,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           }
           delete window.__devinppArm[takeoverKey];
           btn.textContent = '接管中';
-          fetch('http://127.0.0.1:' + port + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
+          daemonFetch('http://127.0.0.1:' + port + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
             .then(() => { btn.textContent = '已接管'; })
             .catch(() => { btn.textContent = '失败'; });
         }, armedNow());
@@ -1283,7 +1339,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       } else if (!l.watching) {
         btnRow.appendChild(actionBtn('观察', '让 Devin++ watch 这个 session，记录用量并在上下文危险时自动压缩', () => {
           if (!confirm('让 Devin++ watch ' + l.id + '？这会接管本地 ACP 观察，不会发送新 prompt。')) return;
-          fetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(l.id), localWriteInit())
+          daemonFetch('http://127.0.0.1:' + port + '/api/watch?session=' + encodeURIComponent(l.id), localWriteInit())
             .then(() => commandFeedback('已开始观察', '#00ec7e'))
             .catch(() => commandFeedback('观察失败', '#f53b3a'));
         }));
@@ -1300,7 +1356,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           }
           delete window.__devinppArm[cancelKey];
           btn.textContent = '取消中';
-          fetch('http://127.0.0.1:' + port + '/api/queue/cancel', localWriteInit({ sessionId: l.id }))
+          daemonFetch('http://127.0.0.1:' + port + '/api/queue/cancel', localWriteInit({ sessionId: l.id }))
             .then(async (r) => {
               const body = await r.json().catch(() => ({}));
               btn.textContent = r.ok && body.cancelled ? '已取消' : '失败';
@@ -1584,14 +1640,14 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         fillBtn.classList.add('primary');
         btnRow.appendChild(fillBtn);
         btnRow.appendChild(actionBtn('复制', '展开后复制到剪贴板', () => {
-          fetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: p.slug, args: argInput.value || '' }))
+          daemonFetch('http://127.0.0.1:' + commandPort() + '/api/prompts/expand', localWriteInit({ preset: p.slug, args: argInput.value || '' }))
             .then(async (r) => {
               const body = await r.json().catch(() => ({}));
               if (!r.ok || !body.ok) throw new Error(body.error || 'expand failed');
               try { await navigator.clipboard.writeText(body.text); } catch (e) {}
               commandFeedback('已复制展开结果', '#00ec7e');
             })
-            .catch((e) => commandFeedback('复制失败: ' + String(e && e.message || e).slice(0, 120), '#f53b3a'));
+            .catch((e) => { noteCommandFailed('/api/prompts/expand', e); commandFeedback('复制失败: ' + String(e && e.message || e).slice(0, 120), '#f53b3a'); });
         }));
         btnRow.appendChild(actionBtn('编辑', '编辑此模板（内置模板将保存为自定义覆盖）', () => renderPromptEditor(list, p)));
         if (p.builtin && p.customized) {
@@ -1831,7 +1887,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     });
   }
   function taskPost(path, body, after) {
-    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(body))
+    daemonFetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(body))
       .then((r) => r.json().catch(() => ({})))
       .then(() => {
         const data = paletteData();
@@ -1839,7 +1895,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         fetchTasksIntoCache();
         if (typeof after === 'function') after();
       })
-      .catch(() => { if (typeof after === 'function') after(); });
+      .catch((e) => { noteCommandFailed(path, e); if (typeof after === 'function') after(); });
   }
   const TASK_STATUS_NEXT = { todo: 'in_progress', in_progress: 'review', review: 'done', done: 'todo' };
   const TASK_STATUS_LABEL = { todo: '待办', in_progress: '进行', review: '复审', done: '完成' };
@@ -1998,9 +2054,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         if (!target) return;
         const text = window.prompt('排队下轮 prompt：');
         if (!text || !text.trim()) return;
-        fetch('http://127.0.0.1:' + commandPort() + '/api/chain/add', localWriteInit({ sessionId: target.id, prompt: text.trim() }))
+        daemonFetch('http://127.0.0.1:' + commandPort() + '/api/chain/add', localWriteInit({ sessionId: target.id, prompt: text.trim() }))
           .then(() => commandFeedback('已排队', '#00ec7e'))
-          .catch(() => commandFeedback('排队失败', '#f53b3a'));
+          .catch((e) => { noteCommandFailed('/api/chain/add', e); commandFeedback('排队失败', '#f53b3a'); });
       }, 'var(--dpp-green)'],
       ['沙箱新会话', 'CLI 独占 · macOS Seatbelt 隔离后台会话', () => {
         const text = window.prompt('沙箱会话任务 prompt：');
@@ -2314,7 +2370,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             delete window.__devinppArm[cancelKey];
             cancel.disabled = true;
             cancel.textContent = '取消中';
-            fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue/cancel', {
+            daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue/cancel', {
               method: 'POST',
               headers: { 'content-type': 'application/json', 'x-devinpp-token': String((cur && cur.localWriteToken) || '') },
               body: JSON.stringify({ sessionId: l.id }),
@@ -2340,7 +2396,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           const idx = order.indexOf(currentPriority);
           const next = order[(idx + 1) % order.length];
           prio.disabled = true;
-          fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/priority', localWriteInit({ sessionId: l.id, priority: next }))
+          daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/priority', localWriteInit({ sessionId: l.id, priority: next }))
             .then(() => { prio.textContent = 'P' + next; prio.disabled = false; })
             .catch(() => { prio.textContent = 'P' + currentPriority; prio.disabled = false; });
         };
@@ -2366,7 +2422,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             delete window.__devinppArm[armKey];
             take.disabled = true;
             take.textContent = '启动…';
-            fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
+            daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/watch?force=1&session=' + encodeURIComponent(l.id), localWriteInit())
               .then(async (r) => {
                 const body = await r.json().catch(() => ({}));
                 take.textContent = !r.ok ? '失败' : body.pending ? '启动中' : '已接管';
@@ -2446,7 +2502,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               }
               delete window.__devinppArm[armKey];
               warm.disabled = true;
-              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id }))
+              daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id }))
                 .then(() => { warm.textContent = '已排队'; })
                 .catch(() => { warm.textContent = '失败'; warm.disabled = false; });
             };
@@ -2466,7 +2522,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               }
               delete window.__devinppArm[armKey];
               auto.disabled = true;
-              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id, auto: next }))
+              daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/cache-keepalive', localWriteInit({ sessionId: l.id, auto: next }))
                 .then(() => { auto.textContent = next ? '已开启' : '已关闭'; })
                 .catch(() => { auto.textContent = '失败'; auto.disabled = false; });
             };
@@ -2490,7 +2546,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
               const text = input.value.trim();
               if (!text) return;
               send.disabled = true;
-              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
+              daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/steer', localWriteInit({ sessionId: l.id, text }))
                 .then(async (response) => {
                   const body = await response.json().catch(() => ({}));
                   if (!response.ok) {
@@ -2530,7 +2586,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
             btn.onclick = (ev) => {
               ev.stopPropagation();
               btn.disabled = true;
-              fetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue', localWriteInit({ sessionId: l.id }))
+              daemonFetch('http://127.0.0.1:' + (cur && cur.port || 3426) + '/api/queue', localWriteInit({ sessionId: l.id }))
                 .then(() => { btn.textContent = '已排队'; })
                 .catch(() => { btn.textContent = '失败'; btn.disabled = false; });
             };
@@ -2636,13 +2692,13 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
           };
         }),
       };
-      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud', localWriteInit(snapshot)).catch(() => {});
+      daemonFetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud', localWriteInit(snapshot)).catch(() => {});
     }
     scanDesktopRateLimitNotification();
     const mwCache = window.__devinppMiddleware = window.__devinppMiddleware || { at: 0, data: null };
     if (!mwCache.at || now - mwCache.at > 30000) {
       mwCache.at = now;
-      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/middleware', localReadInit())
+      daemonFetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/middleware', localReadInit())
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) mwCache.data = d; })
         .catch(() => {});
@@ -2651,7 +2707,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (!burnCache.busy && (!burnCache.at || now - burnCache.at > 300000) && now - burnCache.triedAt > 30000) {
       burnCache.busy = true;
       burnCache.triedAt = now;
-      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud-usage', localReadInit())
+      daemonFetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/cloud-usage', localReadInit())
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) { burnCache.data = d; burnCache.at = now; } })
         .catch(() => {})
@@ -2661,7 +2717,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (!usageCache.busy && (!usageCache.at || now - usageCache.at > 300000) && now - usageCache.triedAt > 30000) {
       usageCache.busy = true;
       usageCache.triedAt = now;
-      fetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/usage', localReadInit())
+      daemonFetch('http://127.0.0.1:' + ((cur && cur.port) || 3426) + '/api/usage', localReadInit())
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d) { usageCache.data = d; usageCache.at = now; } })
         .catch(() => {})
@@ -2704,6 +2760,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   installCommandPaletteHotkey();
   installTasksPolling();
   installDismissal();
+  diagnosticsLog('hud.installed', { version: VERSION });
   return runtime;
   }
   // ---- bootstrap: install or reuse versioned runtime ---------------------------
