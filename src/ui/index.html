@@ -67,6 +67,7 @@
 
 
 
+
   :root {
     color-scheme: dark;
     --bg: rgb(20 20 20);
@@ -1584,7 +1585,7 @@
     <span id="nav-dyn"></span>
   </nav>
   <span class="top-actions" id="nav-actions">
-    <button class="conn-pill" data-tone="muted" data-no-drag="true" onclick="connPillAction()"><i class="conn-dot"></i><span>正在连接…</span></button>
+    <button class="conn-pill" data-tone="muted" data-no-drag="true" onclick="connPillAction()"><i class="conn-dot"></i><span>待挂载</span></button>
     <button class="icon" data-no-drag="true" data-tab="search" onclick="openPalette()" title="搜索或跳转 (⌘K)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg></button>
     <button class="icon theme-toggle" data-no-drag="true" onclick="toggleTheme()" title="切换主题" aria-label="切换主题"></button>
     <button class="icon" id="mp-refresh" data-no-drag="true" onclick="mpRefresh()" title="刷新"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/><path d="M13.7 2.2v2.6h-2.6"/></svg></button>
@@ -1619,6 +1620,7 @@
 
 
 
+
 /* ============ Phase C: connection state machine, theme, home launchpad, settings mode, palette ============ */
 const SETTINGS_SUBS = ['doctor', 'service', 'onboarding', 'policy', 'features', 'takeover', 'remote', 'notify', 'about'];
 let connState = 'connecting';
@@ -1640,16 +1642,23 @@ function computeConnState() {
   return 'syncing';
 }
 function connMeta() {
+  /* one quiet pill: green 已挂载 / amber 待挂载; full state stays in title */
+  const detail = {
+    connecting: '正在连接 Daemon…',
+    connected: '运行就绪',
+    needs_mount: 'Desktop 待挂载',
+    desktop_stopped: 'Daemon 就绪 · Desktop 未启动',
+    degraded: '部分降级',
+    syncing: 'Daemon 在线 · 同步中…',
+    reconnecting: `重连中 (${Math.min(healthFails, 3)}/3)…`,
+    offline: 'Daemon 离线',
+  }[connState] || connState;
+  const attached = connState === 'connected' || connState === 'syncing';
   return {
-    connecting: { label: '正在连接 Daemon…', tone: 'muted' },
-    connected: { label: '运行就绪', tone: 'ok' },
-    needs_mount: { label: 'Desktop 待挂载', tone: 'warn' },
-    desktop_stopped: { label: 'Daemon 就绪 · Desktop 未启动', tone: 'ok' },
-    degraded: { label: '部分降级', tone: 'warn' },
-    syncing: { label: 'Daemon 在线 · 同步中…', tone: 'ok' },
-    reconnecting: { label: `重连中 (${Math.min(healthFails, 3)}/3)…`, tone: 'warn' },
-    offline: { label: 'Daemon 离线', tone: 'err' },
-  }[connState] || { label: connState, tone: 'muted' };
+    label: attached ? '已挂载' : '待挂载',
+    tone: attached ? 'ok' : (connState === 'offline' ? 'err' : 'warn'),
+    detail,
+  };
 }
 function refreshConnState() {
   const next = computeConnState();
@@ -1692,7 +1701,7 @@ function renderConnPill() {
   document.querySelectorAll('.conn-pill').forEach((el) => {
     el.dataset.tone = meta.tone;
     el.innerHTML = `<i class="conn-dot"></i><span>${esc(meta.label)}</span>`;
-    el.title = '点击查看配置体检';
+    el.title = `${meta.detail} · 点击查看配置体检`;
   });
 }
 function renderConnBanner() {
@@ -1951,8 +1960,7 @@ async function renderDoctorPage() {
   const statusMeta = { pass: ['通过', 'ok'], warn: ['注意', 'warn'], fail: ['失败', 'err'] };
   const overallMeta = statusMeta[d.overall] || ['未知', 'muted'];
   $('#content').innerHTML = `<div class="settings-page">
-    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span></div>
-    <div class="doctor-actions"><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div>
+    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div></div>
     <div class="card-rows">
       ${(d.checks || []).map((check) => `<div class="card-row" data-check="${esc(check.id)}">
         <div class="card-row-main"><div class="card-row-title"><span class="status-badge ${statusMeta[check.status]?.[1] || 'muted'}">${statusMeta[check.status]?.[0] || check.status}</span><b>${esc(check.title)}</b></div><div class="card-row-sub">${esc(check.detail)}${doctorImpact(check)}</div></div>
@@ -3818,13 +3826,15 @@ function renderPedBoost() {
     return policy.continuityCapsule === ped.continuityCapsule && policy.safetyShield === ped.safetyShield && policy.doomLoop === ped.doomLoop && (currentCost.mode || 'off') === (cost.mode === 'warn' ? 'warn' : 'enforce') && Boolean(currentCost.requireStandardSpeed) === cost.requireStandardSpeed;
   });
   const presetHtml = boostData?.remote ? '' : `<section class="boost-section"><header><b>一键护航场景</b><span>不懂参数也能用：选一个最贴近你场景的组合，立即生效，随时可再微调</span></header><div class="boost-body"><div class="ped-presets">${presetDefs.map(([id, name, desc]) => `<button class="ped-preset ${activePreset && activePreset[0] === id ? 'on' : ''}" onclick="applyPedPreset('${id}')"><b>${name}</b><span>${desc}</span></button>`).join('')}</div></div></section>`;
-  return `${presetHtml}<section class="boost-section"><header><b>核心护航开关</b><span>每个开关下方都写清了它解决什么问题</span>${remoteNote}</header><div class="boost-body"><div class="boost-form">
-    <label>上下文防丢胶囊<span class="label-hint">压缩前自动保存进度摘要，防止长任务失忆返工</span><select ${disabled} onchange="savePedPolicy({continuityCapsule:this.value==='on'})"><option value="on" ${policy.continuityCapsule !== false ? 'selected' : ''}>开启（推荐：压缩前自动存进度摘要）</option><option value="off" ${policy.continuityCapsule === false ? 'selected' : ''}>关闭</option></select></label>
-    <label>危险操作防护盾<span class="label-hint">拦截 rm -rf 等高危命令，防止误删不可逆损失</span><select ${disabled} onchange="savePedPolicy({safetyShield:this.value})"><option value="protect" ${policy.safetyShield === 'protect' ? 'selected' : ''}>严格保护（拦截 rm -rf 等高危命令）</option><option value="warn" ${policy.safetyShield === 'warn' ? 'selected' : ''}>仅告警</option><option value="off" ${policy.safetyShield === 'off' ? 'selected' : ''}>关闭</option></select></label>
-    <label>死循环熔断器<span class="label-hint">重复报错/复读时强行纠偏，防止空转烧钱</span><select ${disabled} onchange="savePedPolicy({doomLoop:this.value})"><option value="intervene" ${policy.doomLoop === 'intervene' ? 'selected' : ''}>自动介入（重复报错/复读3次强行纠偏）</option><option value="warn" ${policy.doomLoop === 'warn' ? 'selected' : ''}>仅提醒</option><option value="off" ${policy.doomLoop === 'off' ? 'selected' : ''}>关闭</option></select></label>
-    <label>拒答自动降级模型<span class="label-hint">模型拒答时自动换备选模型重试，防止任务卡死</span><input id="ped-refusal" ${disabled} value="${esc((policy.refusalFallback || []).join(', '))}" placeholder="swe-2.1-medium, gpt-5"></label>
+  return `${presetHtml}<section class="boost-section"><header><b>核心护航开关</b><span>每个开关下方都写清了它解决什么问题</span>${remoteNote}</header><div class="boost-body">
+    <div class="mp-list">
+    <div class="mp-row"><div class="who"><div class="mp-row-title">上下文防丢胶囊</div><div class="mp-row-sub">压缩前自动保存进度摘要，防止长任务失忆返工</div></div><select ${disabled} onchange="savePedPolicy({continuityCapsule:this.value==='on'})"><option value="on" ${policy.continuityCapsule !== false ? 'selected' : ''}>开启 · 推荐</option><option value="off" ${policy.continuityCapsule === false ? 'selected' : ''}>关闭</option></select></div>
+    <div class="mp-row"><div class="who"><div class="mp-row-title">危险操作防护盾</div><div class="mp-row-sub">拦截 rm -rf 等高危命令，防止误删不可逆损失</div></div><select ${disabled} onchange="savePedPolicy({safetyShield:this.value})"><option value="protect" ${policy.safetyShield === 'protect' ? 'selected' : ''}>严格保护</option><option value="warn" ${policy.safetyShield === 'warn' ? 'selected' : ''}>仅告警</option><option value="off" ${policy.safetyShield === 'off' ? 'selected' : ''}>关闭</option></select></div>
+    <div class="mp-row"><div class="who"><div class="mp-row-title">死循环熔断器</div><div class="mp-row-sub">重复报错/复读时强行纠偏，防止空转烧钱</div></div><select ${disabled} onchange="savePedPolicy({doomLoop:this.value})"><option value="intervene" ${policy.doomLoop === 'intervene' ? 'selected' : ''}>自动介入</option><option value="warn" ${policy.doomLoop === 'warn' ? 'selected' : ''}>仅提醒</option><option value="off" ${policy.doomLoop === 'off' ? 'selected' : ''}>关闭</option></select></div>
+    </div>
+    <div class="boost-form" style="margin-top:10px"><label>拒答自动降级模型<span class="label-hint">模型拒答时自动换备选模型重试，防止任务卡死</span><input id="ped-refusal" ${disabled} value="${esc((policy.refusalFallback || []).join(', '))}" placeholder="swe-2.1-medium, gpt-5"></label>
     ${!boostData?.remote ? `<div class="model-chips">${['swe-2.1-medium', 'gpt-5', 'gemini-2.5-pro'].map((m) => `<button class="model-chip" onclick="addRefusalModel('${m}')">+ ${m}</button>`).join('')}</div>` : ''}
-  </div>${!boostData?.remote ? '<div class="boost-actions"><button class="btn primary" onclick="savePedRefusal()">保存降级模型</button></div>' : ''}</div></section>
+    </div>${!boostData?.remote ? '<div class="boost-actions"><button class="btn primary" onclick="savePedRefusal()">保存降级模型</button></div>' : ''}</div></section>
   <section class="boost-section"><header><b>交付前自动验收门禁</b><span>回合结束时自动跑验证命令；不通过会阻断自动续跑，防止半成品被当成完成</span></header><div class="boost-body">
     ${!boostData?.remote ? `<div class="gate-starters"><span class="label-hint">一键填入常用验证：</span><button class="model-chip" onclick="fillGateTemplate('npm test')">+ Node 测试 (npm test)</button><button class="model-chip" onclick="fillGateTemplate('npx tsc --noEmit')">+ TS 类型检查 (npx tsc --noEmit)</button><button class="model-chip" onclick="fillGateTemplate('git diff --check')">+ Git 格式检查 (git diff --check)</button></div><div class="boost-form"><label>范围<select id="gate-scope"><option value="cwd">整个项目目录</option><option value="session">单个会话</option></select></label><label>目标<input id="gate-target" placeholder="/path/project 或 session id"></label><label>验证命令<input id="gate-command" placeholder="npm test"></label><label>最多重试<input id="gate-loops" type="number" min="1" max="10" value="3"></label><label>超时秒<input id="gate-timeout" type="number" min="5" max="180" value="30"></label></div><div class="boost-actions"><button class="btn primary" onclick="saveFinishGate()">添加 / 更新门禁</button></div>` : ''}
     <div class="boost-list" style="margin-top:10px">${(policy.finishGates || []).map((gate) => `<div class="boost-row"><div class="boost-row-main"><div class="boost-row-title">${esc(gate.command)}</div><div class="boost-row-meta">${esc(gate.id)} · loops ${gate.maxLoops} · timeout ${gate.timeoutSec}s · ${gate.enabled ? 'enabled' : 'disabled'}</div></div>${!boostData?.remote ? `<button class="btn danger" onclick="removeFinishGate(${esc(JSON.stringify(gate.id))})">删除</button>` : ''}</div>`).join('') || '<div class="empty-block"><b>暂无门禁</b><span>给项目或 session 配一个验证命令。</span></div>'}</div>
@@ -4659,19 +4669,37 @@ async function renderUsage() {
   const card = (label, value, sub) => `<div class="metric-card"><div class="metric-label"><span>${label}</span></div><div class="metric-value">${value}</div><div class="metric-sub">${sub}</div></div>`;
   const storageTotal = (a.storage?.dbBytes || 0) + (a.storage?.walBytes || 0) + (a.storage?.logsBytes || 0) + (a.storage?.summariesBytes || 0);
   wrap.insertAdjacentHTML('beforeend', `<div class="metric-grid">${card('TTFT p50 / p95', `${msText(a.latency?.ttftP50Ms)} / ${msText(a.latency?.ttftP95Ms)}`, '完成回合首个 token 延迟')}${card('TPS p50 / p95', `${tpsText(a.latency?.tpsP50)} / ${tpsText(a.latency?.tpsP95)}`, '完成回合输出吞吐')}${card('DB + WAL', `${bytes((a.storage?.dbBytes || 0) + (a.storage?.walBytes || 0))}`, `logs ${bytes(a.storage?.logsBytes || 0)} · summaries ${bytes(a.storage?.summariesBytes || 0)}`)}${card('本地存储合计', bytes(storageTotal), 'sessions.db、WAL、logs、summaries')}</div><section class="usage-section"><header><h3>按项目归因</h3><span>sessions、turns、token 与 subagent 分布</span></header><div class="section-body"><div class="table-scroll"><table class="utable"><tr><th>项目</th><th>sessions</th><th>turns</th><th>input</th><th>output</th><th>cache hit</th><th>subagents</th><th>models</th></tr>${(a.projects || []).map((p) => `<tr><td>${esc(p.project)}</td><td>${p.sessions}</td><td>${p.turns}</td><td>${fmt(p.inputTokens)}</td><td>${fmt(p.outputTokens)}</td><td>${p.cacheHitPct == null ? '–' : Number(p.cacheHitPct).toFixed(1) + '%'}</td><td>${p.subagents}</td><td>${esc((p.models || []).join(', '))}</td></tr>`).join('')}</table></div></div></section><section class="usage-section"><header><h3>工具调用与 Subagent</h3><span>完成、失败、运行中工具调用</span></header><div class="section-body">${(a.tools || []).map((t) => `<div style="margin:7px 0"><b>${esc(t.kind)}</b> total ${t.total} / completed ${t.completed} / failed ${t.failed} / running ${t.running}<div class="analytics-bar"><i style="width:${t.total ? Math.round(t.completed / t.total * 100) : 0}%"></i></div></div>`).join('') || '<div class="empty-block"><b>暂无工具调用</b><span>session transcript 中出现工具活动后显示。</span></div>'}<div class="metric-grid" style="margin-top:12px">${card('Subagents', a.subagents?.total ?? 0, '本地 transcript 观测')}${card('含 subagent sessions', a.subagents?.sessionsWithSubagents ?? 0, '去重 session 数')}${card('近期活跃', a.subagents?.activeRecent ?? 0, '最近 120s 更新')}</div></div></section><section class="usage-section"><header><h3>延迟与完成分布</h3><span>只统计可观测完成回合</span></header><div class="section-body"><div class="metric-grid">${card('TTFT p50', msText(a.latency?.ttftP50Ms), '中位数')}${card('TTFT p95', msText(a.latency?.ttftP95Ms), '尾延迟')}${card('TPS p50', tpsText(a.latency?.tpsP50), '中位输出吞吐')}${card('TPS p95', tpsText(a.latency?.tpsP95), '高吞吐尾部分位')}</div><div style="margin-top:10px">${Object.entries(a.latency?.finishReasons || {}).map(([k, v]) => `<span class="scope-chip">${esc(k)} ${v}</span>`).join('') || '<span class="scope-chip">暂无 finish reason</span>'}</div></div></section><section class="usage-section"><header><h3>本地存储健康</h3><span>本地索引与日志体积</span></header><div class="section-body"><div class="metric-grid">${card('DB', bytes(a.storage?.dbBytes || 0), 'sessions.db')}${card('WAL', bytes(a.storage?.walBytes || 0), 'SQLite WAL')}${card('Logs', bytes(a.storage?.logsBytes || 0), 'daemon logs')}${card('Summaries', bytes(a.storage?.summariesBytes || 0), '本地摘要')}</div><div class="table-scroll" style="margin-top:10px"><table class="utable"><tr><th>session</th><th>nodes</th><th>bytes</th></tr>${(a.storage?.largestSessions || []).map((x) => `<tr><td>${esc(x.title || x.sessionId)}</td><td>${x.nodes}</td><td>${bytes(x.bytes)}</td></tr>`).join('')}</table></div>${(a.storage?.advice || []).length ? `<div class="setting-note">${esc(a.storage.advice.join(' '))}</div>` : ''}</div></section>`);
-  /* quiet summary strip: the numbers live in the tables below */
+  /* quiet usage composition: one summary strip + one 3-row card; the flat
+     attribution tables below stay exactly as rendered */
   const cloud = await fetchCloudCached().catch(() => null);
   const pct = cloud?.quota?.weekly_percentage;
-  const tps = a.latency?.tpsP50 != null ? Number(a.latency.tpsP50).toFixed(0) : null;
-  const summaryBits = [
-    typeof pct === 'number' ? '周额度 ' + Math.round(pct) + '%' : '',
-    tps ? '平均 ' + tps + ' TPS' : '',
-  ].filter(Boolean).join(' · ');
-  wrap.querySelectorAll('.metric-grid, .board-kpis').forEach((el) => el.remove());
-  wrap.querySelectorAll('h1, h2.usage-title, .usage-hero').forEach((el) => el.remove());
+  const byLabel = {};
+  wrap.querySelectorAll('.metric-card').forEach((c) => {
+    const l = c.querySelector('.metric-label span')?.textContent.trim();
+    if (l) byLabel[l] = c;
+  });
+  const mv = (el) => el?.querySelector('.metric-value')?.textContent.trim() || '–';
+  const msub = (el) => [el?.querySelector('.metric-sub'), el?.querySelector('.metric-note')]
+    .map((n) => n?.textContent.trim()).filter(Boolean).join(' · ');
+  const quotaCard = byLabel['组织周额度'];
+  const quotaPct = quotaCard?.querySelector('.quota-ring b')?.textContent.trim() || mv(quotaCard);
+  const quotaSub = msub(quotaCard) || '等待官方云端同步';
+  const acuVal = mv(byLabel['官方计费 ACU']);
+  const acuSub = msub(byLabel['官方计费 ACU']);
+  const burnVal = mv(byLabel['周额度消耗']);
+  const turnsVal = mv(byLabel['本地完成轮次']);
+  const turnsSub = msub(byLabel['本地完成轮次']);
+  const catalogVal = mv(byLabel['官方模型目录']);
+  const avgTpsVal = mv(byLabel['平均 TPS']);
+  wrap.querySelectorAll('.usage-hero, .metric-grid, .board-kpis, h1').forEach((el) => el.remove());
   const strip = document.createElement('div');
   strip.className = 'mp-toolbar';
-  strip.innerHTML = `<span style="flex:1;font-size:12px;color:var(--mp-muted)">${esc(summaryBits || '用量观测 · 非账单')}</span>`;
+  strip.innerHTML = `<span style="flex:1;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums">${esc([
+    pct != null ? '周额度 ' + Math.round(pct) + '%' : (quotaPct !== '–' ? '周额度 ' + quotaPct : ''),
+    turnsVal !== '–' ? turnsVal + ' 轮' : '',
+    catalogVal !== '–' && catalogVal !== '不可用' ? catalogVal : '',
+    avgTpsVal !== '–' ? '平均 ' + avgTpsVal + ' TPS' : '',
+  ].filter(Boolean).join(' · ') || '用量观测 · 非账单')}</span>`;
   const exportBtn = document.createElement('button');
   exportBtn.type = 'button';
   exportBtn.className = 'mp-pop-btn';
@@ -4682,13 +4710,23 @@ async function renderUsage() {
       { value: 'models', label: 'CSV (Models)' },
       { value: 'projects', label: 'CSV (Projects)' },
       { value: 'days', label: 'CSV (Days)' },
-      { value: 'report', label: 'Markdown 报告' },
+      { value: 'md', label: 'Markdown 报告' },
     ], '', (val) => {
-      window.open('/api/usage/export?kind=' + encodeURIComponent(val), '_blank');
+      window.open(val === 'md' ? '/api/usage/export?format=md' : `/api/usage/export?format=csv&section=${val}`, '_blank');
     });
   });
   strip.appendChild(exportBtn);
   wrap.prepend(strip);
+  const qNum = parseFloat(quotaPct);
+  const summary = document.createElement('div');
+  summary.className = 'mp-list';
+  summary.innerHTML = `<div class="mp-row"><div class="who"><div class="mp-row-title">组织周额度</div><div class="mp-row-sub">${esc(quotaSub)}</div></div>
+      <span class="mp-quota-bar"><i style="width:${Number.isFinite(qNum) ? Math.max(0, Math.min(100, qNum)) : 0}%"></i></span><b class="mp-num">${esc(quotaPct)}</b></div>
+    <div class="mp-row"><div class="who"><div class="mp-row-title">云端 ACU 与 24h 变化</div><div class="mp-row-sub">${esc(acuSub || '官方计费 · 实测窗口')}</div></div>
+      <span class="mp-num">${esc(acuVal)}</span>${burnVal !== '–' ? `<span class="mp-badge warn">${esc(burnVal)}</span>` : ''}</div>
+    <div class="mp-row"><div class="who"><div class="mp-row-title">本地观测汇总</div><div class="mp-row-sub">${esc(turnsSub || 'tokens in/out · 官方免费模型目录')}</div></div>
+      <span class="mp-num">${esc(turnsVal)} 轮 · ${esc(avgTpsVal)} TPS</span></div>`;
+  strip.insertAdjacentElement('afterend', summary);
   wrap.classList.add('mp-page');
   mpifySelects(wrap);
 }
@@ -4775,12 +4813,18 @@ window.renderSettingsMode = async function () {
   if (remoteDevice) { renderSettings(); return; }
   if (g === 'health') {
     await renderDoctorPage();
-    mpSettingsPostProcess(mpSettingsStrip() + `<div style="display:flex;gap:6px;margin-bottom:12px">
-      <button class="mp-act" onclick="runDoctorFix ? renderDoctorPage() : renderSettingsMode()">重新体检</button>
-      <button class="mp-act" onclick="mpServicePage()">本地服务</button>
-      <button class="mp-act" onclick="mpOnboardPage()">上手引导</button>
-      <button class="mp-act" onclick="mpProofsPage()">运行证据</button>
-    </div>`);
+    mpSettingsPostProcess(mpSettingsStrip());
+    /* diagnostics sub-views as quiet rows inside the same page — no second pill row */
+    const page = $('#content .mp-page');
+    if (page) {
+      const subs = document.createElement('div');
+      subs.className = 'mp-list';
+      subs.innerHTML = `<div class="mp-list-h">诊断子视图</div>
+        <div class="mp-row clickable" onclick="mpServicePage()"><div class="who"><div class="mp-row-title">本地服务</div><div class="mp-row-sub">Daemon 进程 · LaunchAgent · HUD 注入器状态与修复</div></div><span class="rowtime">打开</span></div>
+        <div class="mp-row clickable" onclick="mpOnboardPage()"><div class="who"><div class="mp-row-title">上手引导</div><div class="mp-row-sub">两步完成挂载与守护配置</div></div><span class="rowtime">打开</span></div>
+        <div class="mp-row clickable" onclick="mpProofsPage()"><div class="who"><div class="mp-row-title">运行证据</div><div class="mp-row-sub">探测、接管与守护的运行记录</div></div><span class="rowtime">打开</span></div>`;
+      page.appendChild(subs);
+    }
     return;
   }
   if (g === 'plugins') {
