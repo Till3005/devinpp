@@ -22,7 +22,7 @@ import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, recordDesktopRateLimit, runRateLimitProbeExclusive } from './probe.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { serviceStatus, serviceStatusAsync, installService } from './service.ts';
+import { serviceStatus, serviceStatusAsync, installService, portOwners, portSquatterKind } from './service.ts';
 import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.ts';
 import { AutoTakeoverController } from './auto-takeover.ts';
 import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
@@ -1337,6 +1337,14 @@ export interface StartServerOpts {
 }
 
 export function serve(opts: StartServerOpts = {}) {
+  process.on('uncaughtException', (error) => {
+    console.error(`[${new Date().toISOString()}] devinpp daemon: uncaughtException: ${error?.stack ?? error}`);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error(`[${new Date().toISOString()}] devinpp daemon: unhandledRejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
+    process.exit(1);
+  });
   const startedAt = new Date().toISOString();
   const bootMs = Date.now();
   let latestLagMs = 0;
@@ -3095,13 +3103,52 @@ export function serve(opts: StartServerOpts = {}) {
   server.on('close', () => {
     if (bridgeWarmTimer) clearTimeout(bridgeWarmTimer);
   });
+  const daemonInfoPath = join(ledgerDir, 'daemon.json');
+  let wroteDaemonInfo = false;
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error?.code !== 'EADDRINUSE') {
+      console.error(`[${new Date().toISOString()}] devinpp daemon: listen failed: ${error?.message ?? String(error)}`);
+      process.exit(1);
+      return;
+    }
+    void (async () => {
+      let identity: { service?: unknown; repoRoot?: unknown } | null = null;
+      let answered = false;
+      try {
+        const res = await fetch(`http://127.0.0.1:${PORT}/api/identity`, { signal: AbortSignal.timeout(1500) });
+        answered = true;
+        if (res.ok) identity = await res.json().catch(() => null) as typeof identity;
+      } catch {
+      }
+      const kind = portSquatterKind(answered ? (identity ?? {}) : null, repoRoot);
+      const owners = portOwners(PORT).map((owner) => `${owner.command || 'process'}(pid ${owner.pid})`).join(', ');
+      console.error(`[${new Date().toISOString()}] devinpp daemon: port ${PORT} already in use by ${kind === 'own' ? 'our own devinpp daemon' : `${kind} listener${owners ? ` (${owners})` : ''}`}; exiting 0 so launchd does not churn${kind === 'own' ? '' : ' — free the port or set DEVINPP_PORT, then devinpp start'}`);
+      process.exit(0);
+    })();
+  });
   server.listen(PORT, '127.0.0.1', () => {
-    console.log(`devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`);
+    try {
+      mkdirSync(ledgerDir, { recursive: true });
+      const tmp = `${daemonInfoPath}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ pid: process.pid, port: PORT, repoRoot, version: packageVersion, startedAt }));
+      renameSync(tmp, daemonInfoPath);
+      wroteDaemonInfo = true;
+    } catch (error) {
+      console.error(`[${new Date().toISOString()}] devinpp daemon: failed to write daemon.json: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    console.log(`[${new Date().toISOString()}] devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`);
     bridgeWarmTimer = setTimeout(() => {
       try { warmCliBridgeSnapshot(); } catch {
       }
     }, 1200);
     bridgeWarmTimer.unref?.();
+  });
+  server.on('close', () => {
+    if (wroteDaemonInfo) {
+      wroteDaemonInfo = false;
+      try { unlinkSync(daemonInfoPath); } catch {
+      }
+    }
   });
   return server;
 }

@@ -49,7 +49,11 @@ export function servicePlist(repoRoot: string) {
     <string>serve</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>Crashed</key><true/>
+    <key>SuccessfulExit</key><false/>
+  </dict>
   <key>WorkingDirectory</key><string>${escapeXml(repoRoot)}</string>
   <key>StandardOutPath</key><string>${escapeXml(log)}</string>
   <key>StandardErrorPath</key><string>${escapeXml(log)}</string>
@@ -93,7 +97,13 @@ function launchctlServiceOutput() {
   }
 }
 
-function portOwners(port = SERVICE_PORT) {
+export function portSquatterKind(identity: { service?: unknown; repoRoot?: unknown } | null, repoRoot: string) {
+  if (identity?.service === 'devinpp' && identity?.repoRoot === repoRoot) return 'own' as const;
+  if (identity) return 'foreign' as const;
+  return 'unresponsive' as const;
+}
+
+export function portOwners(port = SERVICE_PORT) {
   try {
     return parseLsofPortOwners(execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpcn'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
@@ -129,7 +139,7 @@ export function stopUnmanagedDaemonPortOwners(port = SERVICE_PORT) {
     const endpointRoot = daemonRepoRootOnPort(port);
     const canonicalEndpointRoot = endpointRoot ? canonicalPath(endpointRoot) : null;
     if (canonicalEndpointRoot !== canonicalPath(defaultRepoRoot)) {
-      throw new Error(`port ${port} is owned by pid ${owner.pid}, but the HTTP endpoint is not the devinpp daemon for ${defaultRepoRoot}`);
+      throw new Error(`port ${port} is owned by ${owner.command || 'a process'} (pid ${owner.pid}), but the HTTP endpoint is not the devinpp daemon for ${defaultRepoRoot}; kill ${owner.pid} or set DEVINPP_PORT`);
     }
     try {
       process.kill(owner.pid, 'SIGTERM');
@@ -176,25 +186,33 @@ export function uninstallService() {
 
 export function serviceStatus() {
   const path = servicePlistPath();
-  if (!existsSync(path)) return { installed: false, running: false, label: SERVICE_LABEL, path };
-  try {
-    const out = execFileSync('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return { installed: true, running: out.includes('state = running'), pid: parseLaunchctlPid(out), label: SERVICE_LABEL, path };
-  } catch {
-    return { installed: true, running: false, label: SERVICE_LABEL, path };
-  }
+  const installed = existsSync(path);
+  const out = launchctlServiceOutput();
+  const loaded = out.length > 0;
+  return {
+    installed,
+    loaded,
+    running: loaded && out.includes('state = running'),
+    pid: parseLaunchctlPid(out),
+    label: SERVICE_LABEL,
+    path,
+  };
 }
 
-export function serviceStatusAsync(): Promise<{ installed: boolean; running: boolean; pid?: number | null; label: string; path: string }> {
+export function serviceStatusAsync(): Promise<{ installed: boolean; loaded: boolean; running: boolean; pid?: number | null; label: string; path: string }> {
   const path = servicePlistPath();
-  if (!existsSync(path)) return Promise.resolve({ installed: false, running: false, label: SERVICE_LABEL, path });
+  const installed = existsSync(path);
   return new Promise((resolve) => {
     execFile('launchctl', ['print', `gui/${uid()}/${SERVICE_LABEL}`], { encoding: 'utf8', timeout: 4000 }, (error, stdout) => {
-      if (error || typeof stdout !== 'string' || !stdout) {
-        resolve({ installed: true, running: false, label: SERVICE_LABEL, path });
-        return;
-      }
-      resolve({ installed: true, running: stdout.includes('state = running'), pid: parseLaunchctlPid(stdout), label: SERVICE_LABEL, path });
+      const loaded = !error && typeof stdout === 'string' && stdout.length > 0;
+      resolve({
+        installed,
+        loaded,
+        running: loaded && stdout.includes('state = running'),
+        pid: loaded ? parseLaunchctlPid(stdout) : null,
+        label: SERVICE_LABEL,
+        path,
+      });
     });
   });
 }

@@ -407,12 +407,18 @@ async function main() {
       return;
     }
     const service = serviceStatus();
-    if (cmd === 'restart' || service.installed) {
-      const restarted = restartService();
-      console.log(`restarted ${restarted.label}`);
-    } else {
-      const installed = installService();
-      console.log(`installed ${installed.label}: ${installed.path}`);
+    try {
+      if (service.loaded) {
+        const restarted = restartService();
+        console.log(`restarted ${restarted.label}`);
+      } else {
+        const installed = installService();
+        console.log(`${service.installed ? 'reinstalled (was unloaded)' : 'installed'} ${installed.label}: ${installed.path}`);
+      }
+    } catch (error) {
+      console.error(`devinpp ${cmd} 失败: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+      return;
     }
     const deadline = Date.now() + 6000;
     while (Date.now() < deadline) {

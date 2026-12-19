@@ -118,6 +118,12 @@ final class TitlebarDragView: NSView {
 
 // MARK: - appearance helper
 
+func htmlEscape(_ s: String) -> String {
+  s.replacingOccurrences(of: "&", with: "&amp;")
+    .replacingOccurrences(of: "<", with: "&lt;")
+    .replacingOccurrences(of: ">", with: "&gt;")
+}
+
 func canvasColor(for appearance: NSAppearance?) -> NSColor {
   let dark = appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
   return dark ? NSColor(red: 20/255, green: 20/255, blue: 20/255, alpha: 1)
@@ -168,17 +174,21 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
 
   private func loadOfflineFallback() {
     trayLoaded = false
+    let cliError = (NSApp.delegate as? AppDelegate)?.lastCliError ?? ""
+    let errorHtml = cliError.isEmpty ? "" : "<div class=\"err\">\(htmlEscape(cliError))</div>"
     let html = """
     <!doctype html><html><head><meta charset="utf-8"><style>
     :root { color-scheme: light dark; }
     body { margin: 0; font: 13px/1.5 -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 24px; box-sizing: border-box; background: transparent; user-select: none; }
-    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); } .hint { color: rgb(255 255 255 / .52); } button { background: rgb(249 249 249); color: black; } }
-    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); } .hint { color: rgb(25 25 25 / .56); } button { background: rgb(54 54 54); color: white; } }
+    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); } .hint { color: rgb(255 255 255 / .52); } .err { color: rgb(255 149 128 / .85); } button { background: rgb(249 249 249); color: black; } }
+    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); } .hint { color: rgb(25 25 25 / .56); } .err { color: rgb(180 60 50 / .9); } button { background: rgb(54 54 54); color: white; } }
     button { border: none; border-radius: 8px; height: 34px; padding: 0 18px; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 14px; }
     .hint { font-size: 11.5px; margin-top: 14px; }
+    .err { font: 11px/1.45 ui-monospace, monospace; margin-top: 12px; max-width: 300px; word-break: break-all; }
     </style></head><body>
     <div style="font-size:15px;font-weight:600">Devin++ 后台服务未运行</div>
     <div class="hint">菜单栏图标还在，正在自动拉起本地服务…</div>
+    \(errorHtml)
     <button onclick="window.webkit.messageHandlers.devinpp.postMessage({action:'startDaemon'})">一键启动 Devin++ 后台服务</button>
     <div class="hint">或在终端运行 <b>devinpp start</b> 排查</div>
     </body></html>
@@ -209,6 +219,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   private let baseURL = "http://127.0.0.1:3426"
   var onAction: ((String, [String: Any]?) -> Void)?
   private(set) var loaded = false
+  private var lastLoadURL: URL?
 
   private func makeWindow() -> NSWindow {
     let rect = NSRect(x: 0, y: 0, width: 1180, height: 780)
@@ -279,11 +290,13 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
       let tab = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "tab" })?.value ?? ""
       let sub = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "sub" })?.value ?? ""
       wv.evaluateJavaScript("window.__devinppNavigate && window.__devinppNavigate('\(tab)','\(sub)')") { _, _ in }
-    } else if !loaded || wv.url == nil {
+    } else if !loaded || wv.url == nil || wv.url?.host != "127.0.0.1" {
       if let url = URL(string: urlString) {
+        lastLoadURL = url
         wv.load(URLRequest(url: url, timeoutInterval: 8))
       }
     } else if let q2 = query, !q2.isEmpty, let url = URL(string: urlString), wv.url?.absoluteString != urlString {
+      lastLoadURL = url
       wv.load(URLRequest(url: url, timeoutInterval: 8))
     }
     if win.isMiniaturized { win.deminiaturize(nil) }
@@ -309,18 +322,56 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     offlineDragStrip?.isHidden = true
   }
 
+  private func loadOfflineFallback() {
+    loaded = false
+    offlineDragStrip?.isHidden = false
+    let cliError = (NSApp.delegate as? AppDelegate)?.lastCliError ?? ""
+    let errorHtml = cliError.isEmpty ? "" : "<div class=\"err\">\(htmlEscape(cliError))</div>"
+    let html = """
+    <!doctype html><html><head><meta charset="utf-8"><style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font: 14px/1.6 -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 40px; box-sizing: border-box; background: transparent; user-select: none; }
+    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); background: rgb(20 20 20); } .hint { color: rgb(255 255 255 / .52); } .err { color: rgb(255 149 128 / .85); } button { background: rgb(249 249 249); color: black; } button.ghost { background: transparent; color: rgb(255 255 255 / .75); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .25); } }
+    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); background: rgb(252 252 252); } .hint { color: rgb(25 25 25 / .56); } .err { color: rgb(180 60 50 / .9); } button { background: rgb(54 54 54); color: white; } button.ghost { background: transparent; color: rgb(25 25 25 / .75); box-shadow: inset 0 0 0 1px rgb(25 25 25 / .22); } }
+    button { border: none; border-radius: 9px; height: 36px; padding: 0 20px; font-size: 13.5px; font-weight: 600; cursor: pointer; margin-top: 16px; }
+    button.ghost { margin-left: 10px; }
+    .hint { font-size: 12px; margin-top: 16px; }
+    .err { font: 11.5px/1.5 ui-monospace, monospace; margin-top: 16px; max-width: 560px; word-break: break-all; text-align: left; }
+    </style></head><body>
+    <div style="font-size:19px;font-weight:700">Devin++ 后台服务未运行</div>
+    <div class="hint">主窗口连不上本地 daemon（127.0.0.1:3426）— 菜单栏图标仍在自动拉起</div>
+    \(errorHtml)
+    <div>
+    <button onclick="window.webkit.messageHandlers.devinpp.postMessage({action:'startDaemon'})">一键启动 Devin++ 后台服务</button>
+    <button class="ghost" onclick="window.webkit.messageHandlers.devinpp.postMessage({action:'retryLoad'})">重试连接</button>
+    </div>
+    <div class="hint">或在终端运行 <b>devinpp start</b> / <b>devinpp doctor</b> 排查</div>
+    </body></html>
+    """
+    webView?.loadHTMLString(html, baseURL: nil)
+  }
+
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
     offlineDragStrip?.isHidden = false
+    if (error as NSError).code == NSURLErrorCancelled { return }
+    loadOfflineFallback()
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
     offlineDragStrip?.isHidden = false
+    if (error as NSError).code == NSURLErrorCancelled { return }
+    loadOfflineFallback()
   }
 
   func reload() {
     loaded = false
     offlineDragStrip?.isHidden = false
-    webView?.reload()
+    if let url = webView?.url, url.host == "127.0.0.1" {
+      webView?.reload()
+    } else {
+      let url = lastLoadURL ?? URL(string: baseURL + "/?native=1")!
+      webView?.load(URLRequest(url: url, timeoutInterval: 8))
+    }
   }
 
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -342,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let baseURL = "http://127.0.0.1:3426"
   private let cliPath = NSHomeDirectory() + "/.local/bin/devinpp"
   private var launchedInBackground = false
+  var lastCliError: String?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let args = CommandLine.arguments
@@ -395,43 +447,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       guard let self else { return }
       if self.healthUp() { return }
       let uid = getuid()
-      let kick = Process()
-      kick.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-      kick.arguments = ["kickstart", "-k", "gui/\(uid)/ai.devinpp.daemon"]
-      kick.standardOutput = FileHandle.nullDevice
-      kick.standardError = FileHandle.nullDevice
-      try? kick.run()
+      // never `kickstart -k` a live pid: a stalled-but-alive daemon fails a short
+      // probe exactly like a dead one, and killing it turns a stall into an outage.
+      if !self.serviceRunning(uid: uid) && !self.portAnswers() {
+        let kick = Process()
+        kick.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        kick.arguments = ["kickstart", "gui/\(uid)/ai.devinpp.daemon"]
+        kick.standardOutput = FileHandle.nullDevice
+        kick.standardError = FileHandle.nullDevice
+        try? kick.run()
+        kick.waitUntilExit()
+      }
       var attempts = 0
       while attempts < 30 {
-        usleep(200_000)
+        usleep(300_000)
         if self.healthUp() {
           DispatchQueue.main.async { self.poll() }
           return
         }
         attempts += 1
-        if attempts == 10, FileManager.default.fileExists(atPath: self.cliPath) {
-          let cli = Process()
-          cli.executableURL = URL(fileURLWithPath: self.cliPath)
-          cli.arguments = ["start"]
-          cli.standardOutput = FileHandle.nullDevice
-          cli.standardError = FileHandle.nullDevice
-          try? cli.run()
-        }
+        if attempts == 10 { self.runCli(["start"]) }
       }
+      NSLog("devinpp-app: daemon still unreachable after bootstrap patience")
     }
+  }
+
+  private func serviceRunning(uid: uid_t) -> Bool {
+    let probe = Process()
+    probe.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+    probe.arguments = ["print", "gui/\(uid)/ai.devinpp.daemon"]
+    let pipe = Pipe()
+    probe.standardOutput = pipe
+    probe.standardError = FileHandle.nullDevice
+    guard (try? probe.run()) != nil else { return false }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    probe.waitUntilExit()
+    let out = String(data: data, encoding: .utf8) ?? ""
+    return probe.terminationStatus == 0 && out.contains("state = running")
+  }
+
+  private func portAnswers() -> Bool {
+    guard let url = URL(string: baseURL + "/api/identity") else { return false }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 2.0
+    let semaphore = DispatchSemaphore(value: 0)
+    var answered = false
+    URLSession.shared.dataTask(with: request) { _, response, _ in
+      if response != nil { answered = true }
+      semaphore.signal()
+    }.resume()
+    _ = semaphore.wait(timeout: .now() + 2.5)
+    return answered
   }
 
   private func healthUp() -> Bool {
     guard let url = URL(string: baseURL + "/api/health") else { return false }
     var request = URLRequest(url: url)
-    request.timeoutInterval = 1.0
+    request.timeoutInterval = 3.0
     let semaphore = DispatchSemaphore(value: 0)
     var ok = false
     URLSession.shared.dataTask(with: request) { data, response, _ in
       if let http = response as? HTTPURLResponse, http.statusCode == 200, data != nil { ok = true }
       semaphore.signal()
     }.resume()
-    _ = semaphore.wait(timeout: .now() + 1.5)
+    _ = semaphore.wait(timeout: .now() + 3.5)
     return ok
   }
 
@@ -607,8 +686,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       consecutiveHealthFails = 0
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
         self?.trayVC.loadTray()
+        self?.mainWC.reload()
         self?.poll()
       }
+      // daemon can take several seconds to come up; retry once more before giving up
+      DispatchQueue.main.asyncAfter(deadline: .now() + 7.0) { [weak self] in
+        guard let self, !self.mainWC.loaded else { return }
+        self.mainWC.reload()
+        self.poll()
+      }
+    case "retryLoad":
+      consecutiveHealthFails = 0
+      mainWC.reload()
+      bootstrapDaemon()
+      poll()
     case "restartDaemon":
       restartDaemon()
     case "quit":
@@ -761,14 +852,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func runCli(_ arguments: [String]) {
-    guard FileManager.default.fileExists(atPath: cliPath) else { return }
+    guard FileManager.default.fileExists(atPath: cliPath) else {
+      lastCliError = "devinpp CLI 未安装：\(cliPath)"
+      NSLog("devinpp-app: %@", lastCliError!)
+      return
+    }
     DispatchQueue.global(qos: .utility).async {
       let process = Process()
       process.executableURL = URL(fileURLWithPath: self.cliPath)
       process.arguments = arguments
-      process.standardOutput = FileHandle.nullDevice
-      process.standardError = FileHandle.nullDevice
-      try? process.run()
+      let outPipe = Pipe()
+      let errPipe = Pipe()
+      process.standardOutput = outPipe
+      process.standardError = errPipe
+      do {
+        try process.run()
+      } catch {
+        let message = "devinpp \(arguments.joined(separator: " ")) 启动失败: \(error.localizedDescription)"
+        NSLog("devinpp-app: %@", message)
+        DispatchQueue.main.async { self.lastCliError = message }
+        return
+      }
+      process.waitUntilExit()
+      let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let detail = !stderr.isEmpty ? stderr : stdout
+      NSLog("devinpp-app: devinpp %@ exited %d%@", arguments.joined(separator: " "), process.terminationStatus, detail.isEmpty ? "" : ": \(detail)")
+      DispatchQueue.main.async {
+        self.lastCliError = process.terminationStatus == 0
+          ? nil
+          : (detail.isEmpty ? "devinpp \(arguments.joined(separator: " ")) 退出码 \(process.terminationStatus)" : detail)
+      }
     }
   }
 
