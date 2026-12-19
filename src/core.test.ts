@@ -3449,6 +3449,10 @@ test('unified app installer compiles the Swift app into an override directory', 
   assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
   assert.match(plist, /<string>devinpp<\/string>/);
   assert.match(plist, /ai\.devinpp\.app/);
+  const appSwift = readFileSync(join(process.cwd(), 'scripts', 'devinpp-app.swift'), 'utf8');
+  assert.match(appSwift, /func applicationShouldHandleReopen\(/);
+  assert.match(appSwift, /performDrag\(with:/);
+  assert.match(appSwift, /override func willOpenMenu\(/);
   rmSync(dir, { recursive: true, force: true });
 });
 

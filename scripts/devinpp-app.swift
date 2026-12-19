@@ -266,7 +266,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   func openMainWindow(query: String?) {
     if window == nil { window = makeWindow() }
     guard let win = window, let wv = webView else { return }
-    NSApp.setActivationPolicy(.regular)
+    NSApp.unhide(nil)
+    if NSApp.activationPolicy() != .regular {
+      NSApp.setActivationPolicy(.regular)
+    }
     win.backgroundColor = canvasColor(for: win.effectiveAppearance)
     let q = (query?.isEmpty == false) ? query! : "native=1"
     let urlString = baseURL + "/?" + q + (q.contains("native=") ? "" : "&native=1")
@@ -281,8 +284,17 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     } else if let q2 = query, !q2.isEmpty, let url = URL(string: urlString), wv.url?.absoluteString != urlString {
       wv.load(URLRequest(url: url, timeoutInterval: 8))
     }
+    if win.isMiniaturized { win.deminiaturize(nil) }
+    win.orderFrontRegardless()
     win.makeKeyAndOrderFront(nil)
+    NSRunningApplication.current.activate(options: [.activateAllWindows])
     NSApp.activate(ignoringOtherApps: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+      NSRunningApplication.current.activate(options: [.activateAllWindows])
+      NSApp.activate(ignoringOtherApps: true)
+      win.orderFrontRegardless()
+      win.makeKeyAndOrderFront(nil)
+    }
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -451,7 +463,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = mainMenu
   }
 
-  // MARK: devinpp:// url scheme + distributed notifications
+  // MARK: reopen + devinpp:// url scheme + distributed notifications
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    openMainWindow(nil)
+    return true
+  }
 
   func application(_ application: NSApplication, open urls: [URL]) {
     for url in urls {
@@ -501,6 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } else {
       NSApp.activate(ignoringOtherApps: true)
       popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+      popover.contentViewController?.view.window?.makeKey()
       if self.trayVC.trayLoaded {
         self.trayVC.refreshContent()
       } else {
@@ -679,24 +697,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard let button = statusItem.button else { return }
     let metrics = menubarMode() == "metrics"
     let pct = quotaPct()
-    let pctSuffix = pct != nil ? " · \(pct!)%" : ""
+    let pctShort = pct != nil ? "\(pct!)%" : ""
     let attention = attentionCount()
     let running = activeTurnsCount()
     let daemonLine: String
     if !daemonOnline() {
-      setBadge(metrics ? " 离线" : " !", color: .systemRed)
+      setBadge(" !", color: .systemRed)
       daemonLine = "后台服务：离线"
     } else if attention > 0 {
-      setBadge(metrics ? " \(attention)待\(pctSuffix)" : " \(attention)", color: .systemOrange)
+      setBadge(metrics ? (pctShort.isEmpty ? " \(attention)待" : " \(attention)·\(pctShort)") : " \(attention)", color: .systemOrange)
       daemonLine = "后台服务：正常"
     } else if running > 0 {
-      setBadge(metrics ? " \(running)跑\(pctSuffix)" : "", color: .labelColor)
+      setBadge(metrics ? (pctShort.isEmpty ? " \(running)跑" : " \(pctShort)") : "", color: .labelColor)
       daemonLine = "后台服务：正常"
     } else if desktopNeedsMount() {
-      setBadge(metrics ? " 待挂载\(pctSuffix)" : " •", color: .systemOrange)
+      setBadge(metrics ? (pctShort.isEmpty ? " •" : " •\(pctShort)") : " •", color: .systemOrange)
       daemonLine = "后台服务：正常"
     } else {
-      setBadge(metrics && pct != nil ? " \(pct!)%" : "", color: .labelColor)
+      setBadge(metrics && !pctShort.isEmpty ? " \(pctShort)" : "", color: .labelColor)
       daemonLine = "后台服务：正常"
     }
     let lines = [
