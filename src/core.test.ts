@@ -3299,12 +3299,10 @@ test('passive metrics reuse idle sessions but refresh recently active in-place u
   assert.equal(second.get('active')?.inputTokens, 300);
 });
 
-test('paste fix ignores clipboard files and still intercepts plain text', () => {
+test('paste fix passes plain text through untouched and downgrades rich pastes via synthetic redispatch', () => {
   const handlers: any[] = [];
-  const execCalls: any[][] = [];
   const fakeDocument = {
     addEventListener: (type: string, handler: any) => { if (type === 'paste') handlers.push(handler); },
-    execCommand: (...args: any[]) => { execCalls.push(args); return true; },
     getElementById: () => null,
     querySelectorAll: () => [],
     querySelector: () => null,
@@ -3313,30 +3311,56 @@ test('paste fix ignores clipboard files and still intercepts plain text', () => 
     body: null,
   };
   const fakeWindow: any = {};
+  const redispatched: any[] = [];
+  (globalThis as any).DataTransfer = class {
+    store = new Map<string, string>();
+    setData(type: string, value: string) { this.store.set(type, value); }
+    getData(type: string) { return this.store.get(type) ?? ''; }
+  };
+  (globalThis as any).ClipboardEvent = class {
+    type = 'paste';
+    defaultPrevented = false;
+    constructor(_type: string, opts: any) { this.clipboardData = opts?.clipboardData; }
+    clipboardData: any;
+  };
   try {
     new Function('window', 'document', buildExpression({ features: { pasteFix: true }, locals: [], sessions: [], queue: [], dispatching: [] }))(fakeWindow, fakeDocument);
   } catch {
   }
   assert.equal(handlers.length, 1);
   const handler = handlers[0];
+  const target = { dispatchEvent: (ev: any) => { redispatched.push(ev); return true; } };
   const event = (clipboardData: any) => ({
     clipboardData,
+    target,
     prevented: false,
     stopped: false,
     preventDefault() { this.prevented = true; },
     stopImmediatePropagation() { this.stopped = true; },
   });
-  const fileEvent = event({ files: { length: 1 }, items: [{ kind: 'file' }], getData: () => 'plain text' });
+  const plainOnly = event({ types: ['text/plain'], files: { length: 0 }, getData: (t: string) => t === 'text/plain' ? 'plain text' : '' });
+  handler(plainOnly);
+  assert.equal(plainOnly.prevented, false);
+  assert.equal(plainOnly.stopped, false);
+  assert.equal(redispatched.length, 0);
+  const fileEvent = event({ types: ['text/plain', 'Files'], files: { length: 1 }, getData: () => 'plain text' });
   handler(fileEvent);
   assert.equal(fileEvent.prevented, false);
-  assert.equal(fileEvent.stopped, false);
-  assert.equal(execCalls.length, 0);
-  const textEvent = event({ files: { length: 0 }, items: [{ kind: 'string' }], getData: (type: string) => type === 'text/plain' ? 'plain text' : '' });
-  handler(textEvent);
-  assert.equal(textEvent.prevented, true);
-  assert.equal(textEvent.stopped, true);
-  assert.deepEqual(execCalls, [['insertText', false, 'plain text']]);
+  assert.equal(redispatched.length, 0);
+  const rich = event({ types: ['text/plain', 'text/html'], files: { length: 0 }, getData: (t: string) => t === 'text/plain' ? 'word content' : '<b>word content</b>' });
+  handler(rich);
+  assert.equal(rich.prevented, true);
+  assert.equal(rich.stopped, true);
+  assert.equal(redispatched.length, 1);
+  assert.equal(redispatched[0].__devinppSynthetic, true);
+  assert.equal(redispatched[0].clipboardData.getData('text/plain'), 'word content');
+  assert.equal(redispatched[0].clipboardData.getData('text/html'), '');
+  const longRich = event({ types: ['text/plain', 'text/html'], files: { length: 0 }, getData: (t: string) => t === 'text/plain' ? 'x'.repeat(20001) : '<b>x</b>' });
+  handler(longRich);
+  assert.equal(longRich.prevented, false);
+  assert.equal(redispatched.length, 1);
 });
+
 
 test('menubar script resolves its action helper without a hardcoded user path', () => {
   const source = readFileSync(join(process.cwd(), 'scripts', 'devinpp-menubar.1m.sh'), 'utf8');
