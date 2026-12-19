@@ -57,6 +57,7 @@ import { getProcessSnapshot, parsePsTable, resetProcessSnapshotCache } from './p
 import { resetDbTaskCache } from './db-tasks.ts';
 import { officialCapabilities, officialCapabilitiesAsync } from './official.ts';
 import { findDevinDesktopMainProcess, assessRuntimeHealth } from './runtime-health.ts';
+import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
 import { selectMacosLaunchAction } from './desktop.ts';
 import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, MAX_RESTARTS_PER_HOUR } from './auto-takeover.ts';
 import { servicePlist } from './service.ts';
@@ -3549,8 +3550,8 @@ test('session assessment prioritizes live hook states and remains backward compa
 });
 
 test('unified app installer compiles the Swift app into an override directory', (t) => {
-  if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
-    t.skip('swiftc unavailable');
+  if (process.platform !== 'darwin' || spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
+    t.skip('macOS swiftc unavailable');
     return;
   }
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-app-install-'));
@@ -6744,6 +6745,28 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
     assert.equal('autoTakeover' in health, true);
     assert.equal(health.autoTakeover.enabled, false);
 
+    const diagWrite = await postJson('/api/diagnostics/log', { role: 'test-client', event: 'test.event', detail: { state: 'ok', count: 1 } });
+    assert.equal(diagWrite.status, 202);
+    const diagInvalid = await postJson('/api/diagnostics/log', { role: 'test-client', event: 'test.invalid', detail: { nested: { no: true } } });
+    assert.equal(diagInvalid.status, 400);
+    const rateResults = await Promise.all(Array.from({ length: 5 }, (_, index) => postJson('/api/diagnostics/log', { role: 'rate-test', event: `rate.${index}` })));
+    assert.equal(rateResults.filter((res) => res.status === 202).length, 4);
+    assert.equal(rateResults.filter((res) => res.status === 429).length, 1);
+    const bundleRes = await local('/api/diagnostics/bundle');
+    assert.equal(bundleRes.status, 200);
+    const bundle = await bundleRes.json() as any;
+    assert.equal(bundle.system.version, health.version);
+    assert.equal(bundle.system.node, process.version);
+    assert.equal(typeof bundle.system.uptimeSec, 'number');
+    assert.ok(Array.isArray(bundle.recentEvents));
+    const funnelEvent = bundle.recentEvents.find((entry: any) => entry.event === 'test.event');
+    assert.ok(funnelEvent, 'funnel event present in diagnostics bundle');
+    assert.equal(funnelEvent.role, 'test-client');
+    assert.equal(funnelEvent.pid, health.pid);
+    assert.equal(funnelEvent.state, 'ok');
+    assert.ok(bundle.recentEvents.some((entry: any) => entry.event === 'daemon.boot'));
+    assert.ok(bundle.recentEvents.some((entry: any) => entry.event === 'daemon.listen'));
+
     const doctorRes = await local('/api/doctor');
     assert.equal(doctorRes.status, 200);
     const doctor = await doctorRes.json() as any;
@@ -7281,4 +7304,70 @@ test('phase j: magpie shell uses real mp-pop menus and never hijacks the sidebar
   assert.match(tray, /openMpMenu/);
   assert.ok(!tray.includes('>↻<'), 'tray uses crisp svgs not unicode glyphs');
   assert.ok(!tray.includes('>⤢<'), 'tray uses crisp svgs not unicode glyphs');
+});
+
+test('diagnostics log writes valid jsonl and rotates at the size cap', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-diagnostics-'));
+  try {
+    const log = new DiagnosticsLog(dir, 450);
+    for (let index = 0; index < 8; index += 1) {
+      assert.equal(log.write('tester', `rotation.${index}`, { index, detail: 'x'.repeat(40) }), true);
+    }
+    const currentPath = join(dir, 'diagnostics.jsonl');
+    const rotatedPath = join(dir, 'diagnostics.1.jsonl');
+    assert.equal(existsSync(currentPath), true);
+    assert.equal(existsSync(rotatedPath), true);
+    const rotatedLines = readFileSync(rotatedPath, 'utf8').trim().split('\n');
+    const currentLines = readFileSync(currentPath, 'utf8').trim().split('\n');
+    assert.deepEqual(rotatedLines.map((line) => JSON.parse(line).event), ['rotation.3', 'rotation.4', 'rotation.5']);
+    assert.deepEqual(currentLines.map((line) => JSON.parse(line).event), ['rotation.6', 'rotation.7']);
+    const lines = [...rotatedLines, ...currentLines];
+    for (const line of lines) {
+      const entry = JSON.parse(line) as any;
+      assert.equal(typeof entry.ts, 'string');
+      assert.ok(Number.isFinite(Date.parse(entry.ts)));
+      assert.equal(entry.pid, process.pid);
+      assert.equal(entry.role, 'tester');
+      assert.match(entry.event, /^rotation\.\d$/);
+      assert.equal(typeof entry.index, 'number');
+    }
+    assert.ok(statSync(currentPath).size <= 450, 'fresh file stays near the configured cap');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('diagnostics tail reader returns newest entries last across rotation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-diagnostics-tail-'));
+  try {
+    const log = new DiagnosticsLog(dir, 430);
+    for (let index = 0; index < 7; index += 1) log.write('tester', `tail.${index}`, { index, detail: 'x'.repeat(40) });
+    const tail = tailDiagnosticsEntries(dir, 3);
+    assert.deepEqual(tail.map((entry) => entry.event), ['tail.4', 'tail.5', 'tail.6']);
+    appendFileSync(join(dir, 'diagnostics.jsonl'), 'not-json\n');
+    assert.deepEqual(tailDiagnosticsEntries(dir, 1).map((entry) => entry.event), ['tail.6']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('diagnostics funnel validation accepts shallow capped metadata and rejects unsafe shapes', () => {
+  const valid = normalizeDiagnosticsClientEvent({ role: 'hud', event: 'hud.command-failed', detail: { path: '/api/tasks', error: 'HTTP 500', status: 500, retry: false, empty: null } });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.role, 'hud');
+    assert.equal(valid.event, 'hud.command-failed');
+    assert.deepEqual(valid.detail, { path: '/api/tasks', error: 'HTTP 500', status: 500, retry: false, empty: null });
+  }
+  const rejected = [
+    { role: '', event: 'x' },
+    { role: 'hud', event: '' },
+    { role: 'hud', event: 'x', detail: [] },
+    { role: 'hud', event: 'x', detail: { nested: { no: true } } },
+    { role: 'hud', event: 'x', detail: { pid: 1 } },
+    { role: 'hud', event: 'x', detail: { token: 'secret-value' } },
+    { role: 'hud', event: 'x', detail: { error: 'x'.repeat(501) } },
+    { role: 'hud', event: 'x', detail: { count: Number.POSITIVE_INFINITY } },
+  ];
+  for (const body of rejected) assert.equal(normalizeDiagnosticsClientEvent(body).ok, false, JSON.stringify(body));
 });

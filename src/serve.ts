@@ -4,6 +4,7 @@ import { spawn, execFile, execFileSync, type ChildProcess } from 'node:child_pro
 import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { release as osRelease } from 'node:os';
 import { addChainStep, addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, nextDispatchableChainItem, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, renameLocalSession, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
 import { appendEvent, readEvents, summarizeData, type LedgerComputedSummary } from './ledger.ts';
 import { CdpInjector } from './injector.ts';
@@ -53,6 +54,7 @@ import { cachedDbTask, peekDbTask, terminateDbWorker } from './db-tasks.ts';
 import { auditDesktopHealth, auditDevinProcessesCached, auditDevinSkills, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
+import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -60,6 +62,13 @@ const packageVersion = (() => {
   try { return JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version ?? 'unknown'; } catch { return 'unknown'; }
 })();
 const ledgerDir = process.env.DEVINPP_LEDGER_DIR ?? (process.env.DEVINPP_DATA_DIR ? join(devinppDataDir(), 'ledger') : join(repoRoot, '.devinpp'));
+const diagnosticsLog = new DiagnosticsLog(ledgerDir);
+function diagEvent(event: string, detail: Record<string, unknown> = {}) {
+  diagnosticsLog.write('daemon', event, detail);
+}
+function diagError(error: unknown) {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
+}
 const uiHtml = readFileSync(join(srcDir, 'ui', 'index.html'), 'utf8');
 const trayHtml = readFileSync(join(srcDir, 'ui', 'tray.html'), 'utf8');
 
@@ -317,7 +326,9 @@ async function startQueueDispatch(id: string, queuePath: string) {
   const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, `--out=${join(ledgerDir, `${id}.jsonl`)}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
   closeSync(logFd);
   if (child.pid) writeFileSync(dispatchPidPath(id), String(child.pid));
-  child.on('exit', () => {
+  diagEvent('dispatch.spawn', { sessionId: id, childPid: child.pid ?? null, queueItemId: item.id });
+  child.on('exit', (code, signal) => {
+    diagEvent('dispatch.exit', { sessionId: id, childPid: child.pid ?? null, exitCode: code, signal: signal ?? null });
     dispatches.delete(id);
     try {
       if (Number(readFileSync(dispatchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(dispatchPidPath(id));
@@ -341,7 +352,9 @@ async function spawnWatcher(id: string, force = false) {
   const child = spawn(process.execPath, childArgs, { detached: true, stdio: ['ignore', logFd, logFd] });
   closeSync(logFd);
   if (child.pid) writeFileSync(watchPidPath(id), String(child.pid));
-  child.on('exit', () => {
+  diagEvent('watcher.spawn', { sessionId: id, childPid: child.pid ?? null, force });
+  child.on('exit', (code, signal) => {
+    diagEvent('watcher.exit', { sessionId: id, childPid: child.pid ?? null, exitCode: code, signal: signal ?? null });
     watchers.delete(id);
     try {
       if (Number(readFileSync(watchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(watchPidPath(id));
@@ -435,6 +448,7 @@ async function scanAutoContinuity() {
     if (recentActivityAt && now - recentActivityAt < 30 * 60_000) continue;
     const item = addQueueItem(queuePath, local.id, recoveryPrompt('unfinished local session; automatic continuity rescue'), undefined, local.priority, 'auto-unfinished');
     queueItems.push(item);
+    diagEvent('rescue.queued', { queueItemId: item.id, sessionId: local.id, reason: 'auto-unfinished' });
     console.error(`auto-rescue queued ${item.id} for ${local.id} (priority ${local.priority}); probe gates dispatch`);
     publishSse('change', { kind: 'queue', sessionId: local.id });
   }
@@ -1272,11 +1286,14 @@ export interface StartServerOpts {
 }
 
 export function serve(opts: StartServerOpts = {}) {
+  diagEvent('daemon.boot', { version: packageVersion });
   process.on('uncaughtException', (error) => {
+    diagEvent('daemon.uncaught', { name: error.name, message: diagError(error) });
     console.error(`[${new Date().toISOString()}] devinpp daemon: uncaughtException: ${error?.stack ?? error}`);
     process.exit(1);
   });
   process.on('unhandledRejection', (reason) => {
+    diagEvent('daemon.unhandled', { message: diagError(reason) });
     console.error(`[${new Date().toISOString()}] devinpp daemon: unhandledRejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
     process.exit(1);
   });
@@ -1334,6 +1351,24 @@ export function serve(opts: StartServerOpts = {}) {
     },
     onChange: (run) => publishSse('change', { kind: 'fleet', run }),
   });
+  const diagnosticsFunnelWindows = new Map<string, number[]>();
+  function diagnosticsFunnelAllow(source: string) {
+    const now = Date.now();
+    const values = (diagnosticsFunnelWindows.get(source) ?? []).filter((at) => now - at < 1000);
+    if (values.length >= 4) {
+      diagnosticsFunnelWindows.set(source, values);
+      return false;
+    }
+    values.push(now);
+    diagnosticsFunnelWindows.set(source, values);
+    if (diagnosticsFunnelWindows.size > 500) {
+      for (const key of diagnosticsFunnelWindows.keys()) {
+        diagnosticsFunnelWindows.delete(key);
+        if (diagnosticsFunnelWindows.size <= 400) break;
+      }
+    }
+    return true;
+  }
   const remoteStore = new RemoteBridgeStore();
   let remoteServer: ReturnType<typeof createServer> | null = null;
   let remoteRunning = false;
@@ -1734,6 +1769,30 @@ export function serve(opts: StartServerOpts = {}) {
         return res.end(SERVICE_WORKER_JS);
       }
       if (url.pathname === '/api/identity') return jsonFor(req, res, { service: 'devinpp', repoRoot });
+      if (url.pathname === '/api/diagnostics/log' && req.method === 'POST') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        const patch = await readJsonBody(req, 8 * 1024);
+        const normalized = normalizeDiagnosticsClientEvent(patch);
+        if (!normalized.ok) return jsonFor(req, res, { error: normalized.error }, 400);
+        const source = `${req.socket.remoteAddress ?? 'unknown'}:${normalized.role}`;
+        if (!diagnosticsFunnelAllow(source)) return jsonFor(req, res, { error: 'diagnostics log rate limit exceeded' }, 429);
+        const written = diagnosticsLog.write(normalized.role, normalized.event, normalized.detail);
+        return jsonFor(req, res, { ok: written }, written ? 202 : 500);
+      }
+      if (url.pathname === '/api/diagnostics/bundle' && req.method === 'GET') {
+        if (channel !== 'local') return jsonFor(req, res, { error: 'forbidden on remote bridge' }, 403);
+        return jsonFor(req, res, {
+          generatedAt: new Date().toISOString(),
+          system: {
+            os: `${process.platform} ${process.arch} ${osRelease()}`,
+            node: process.version,
+            version: packageVersion,
+            uptimeSec: Math.max(0, Math.floor((Date.now() - bootMs) / 1000)),
+          },
+          health: latestRuntimeHealth ?? sharedRuntimeHealth,
+          recentEvents: tailDiagnosticsEntries(ledgerDir, 200),
+        });
+      }
       if (url.pathname === '/api/health') {
         return jsonFor(req, res, {
           ok: true,
@@ -2660,7 +2719,9 @@ export function serve(opts: StartServerOpts = {}) {
           const priority = patch.priority != null ? Number(patch.priority) : sessionPriority(sessionId);
           const text = String(patch.text || recoveryPrompt('interrupted or stalled turn'));
           if (text.length > 8000) return jsonFor(req, res, { error: 'text too long' }, 400);
+          const beforeQueueIds = new Set(readQueue(queuePath).map((item) => item.id));
           const item = addQueueItem(queuePath, sessionId, text, patch.dueAt ? String(patch.dueAt) : undefined, priority, patch.reason ? String(patch.reason) : 'manual');
+          if (!beforeQueueIds.has(item.id)) diagEvent('rescue.queued', { queueItemId: item.id, sessionId, reason: item.reason ?? 'manual' });
           publishSse('change', { kind: 'queue' });
           return jsonFor(req, res, { ok: true, item });
         }
@@ -2729,7 +2790,11 @@ export function serve(opts: StartServerOpts = {}) {
           });
           const evidence = String(patch.text ?? '').slice(0, 160);
           const reason = 'free-model rate limit reported by Devin Desktop' + (evidence ? `: ${evidence}` : '');
+          const beforeQueueIds = new Set(readQueue(queuePath).map((item) => item.id));
           const created = queueDesktopRateLimitRecovery(queuePath, targets, reason, resetAtIso);
+          for (const item of readQueue(queuePath)) {
+            if (!beforeQueueIds.has(item.id)) diagEvent('rescue.queued', { queueItemId: item.id, sessionId: item.sessionId, reason: item.reason ?? 'desktop-cooldown' });
+          }
           publishSse('change', { kind: 'desktop-rate-limit' });
           return jsonFor(req, res, { ok: true, probe, rescheduled, created, queued: targets });
         } catch (e) {
@@ -2742,6 +2807,7 @@ export function serve(opts: StartServerOpts = {}) {
           const patch = await readJsonBody(req);
           if (patch.confirm !== true) return jsonFor(req, res, { error: 'confirm must be true; probe sends one minimal free-model prompt' }, 400);
           const probe = await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot });
+          diagEvent('probe.result', { state: probe.state, source: 'manual' });
           publishSse('change', { kind: 'probe' });
           return jsonFor(req, res, { ok: true, probe });
         }
@@ -2990,9 +3056,11 @@ export function serve(opts: StartServerOpts = {}) {
       void (async () => {
         try {
           const cachedProbe = reusableProbeBackoff() ?? reusableProbeAvailability();
-          const probe = loadFeatures().probeBeforeRescue
+          const probeBeforeRescue = loadFeatures().probeBeforeRescue;
+          const probe = probeBeforeRescue
             ? cachedProbe ?? await runRateLimitProbeExclusive({ ledgerDir, cwd: repoRoot })
             : { state: 'available' as const };
+          if (probeBeforeRescue && !cachedProbe) diagEvent('probe.result', { state: probe.state, source: 'auto' });
           if (probe.state === 'limited') {
             updateQueueItem(queuePath, item.id, { dueAt: probe.nextProbeAt ?? probeBackoffAt(probe) });
             console.error(`auto-rescue probe still rate-limited; rescheduled ${item.id}`);
@@ -3042,6 +3110,7 @@ export function serve(opts: StartServerOpts = {}) {
   const daemonInfoPath = join(ledgerDir, 'daemon.json');
   let wroteDaemonInfo = false;
   server.on('error', (error: NodeJS.ErrnoException) => {
+    diagEvent('daemon.listen-error', { port: PORT, code: error.code ?? 'unknown', message: diagError(error) });
     if (error?.code !== 'EADDRINUSE') {
       console.error(`[${new Date().toISOString()}] devinpp daemon: listen failed: ${error?.message ?? String(error)}`);
       process.exit(1);
@@ -3072,6 +3141,7 @@ export function serve(opts: StartServerOpts = {}) {
     } catch (error) {
       console.error(`[${new Date().toISOString()}] devinpp daemon: failed to write daemon.json: ${error instanceof Error ? error.message : String(error)}`);
     }
+    diagEvent('daemon.listen', { port: PORT });
     console.log(`[${new Date().toISOString()}] devinpp daemon: http://127.0.0.1:${PORT} (cdp injector: ${injector.state})`);
     bridgeWarmTimer = setTimeout(() => {
       try { warmCliBridgeSnapshot(); } catch {
