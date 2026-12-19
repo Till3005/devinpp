@@ -3546,8 +3546,8 @@ test('session assessment prioritizes live hook states and remains backward compa
 });
 
 test('unified app installer compiles the Swift app into an override directory', (t) => {
-  if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
-    t.skip('swiftc unavailable');
+  if (process.platform !== 'darwin' || spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
+    t.skip('macOS swiftc unavailable');
     return;
   }
   const dir = mkdtempSync(join(tmpdir(), 'devinpp-app-install-'));
