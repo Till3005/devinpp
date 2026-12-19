@@ -3429,22 +3429,26 @@ test('session assessment prioritizes live hook states and remains backward compa
   assert.equal(assessLocalSession({ ...base, lastRole: 'user' }).status, 'needs_rescue');
 });
 
-test('menu bar installer compiles the Swift app into an override directory', (t) => {
+test('unified app installer compiles the Swift app into an override directory', (t) => {
   if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
     t.skip('swiftc unavailable');
     return;
   }
-  const dir = mkdtempSync(join(tmpdir(), 'devinpp-menu-install-'));
-  const appPath = join(dir, 'Devin++Menu.app');
-  const result = spawnSync('sh', [join(process.cwd(), 'scripts', 'install-devinpp-menubar.sh')], {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-app-install-'));
+  const appPath = join(dir, 'Devin++.app');
+  const result = spawnSync('sh', [join(process.cwd(), 'scripts', 'install-devinpp-app.sh')], {
     encoding: 'utf8',
-    env: { ...process.env, DEVINPP_MENUBAR_APP: appPath },
+    env: { ...process.env, DEVINPP_APP: appPath },
     timeout: 120_000,
   });
   assert.equal(result.status, 0, result.stderr);
-  const binary = join(appPath, 'Contents', 'MacOS', 'Devin++ Menu');
+  assert.equal((result.stderr || '').includes('warning'), false, `swiftc warnings: ${result.stderr}`);
+  const binary = join(appPath, 'Contents', 'MacOS', 'Devin++');
   assert.equal(existsSync(binary), true);
-  assert.match(readFileSync(join(appPath, 'Contents', 'Info.plist'), 'utf8'), /<key>LSUIElement<\/key><true\/>/);
+  const plist = readFileSync(join(appPath, 'Contents', 'Info.plist'), 'utf8');
+  assert.match(plist, /<key>LSUIElement<\/key><true\/>/);
+  assert.match(plist, /<string>devinpp<\/string>/);
+  assert.match(plist, /ai\.devinpp\.app/);
   rmSync(dir, { recursive: true, force: true });
 });
 

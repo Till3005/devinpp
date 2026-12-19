@@ -62,21 +62,87 @@ func exportIconPNG(path: String, size: CGFloat) -> Bool {
   }
 }
 
-// MARK: - Tray popover content (magpie-grade native popover)
+// MARK: - NativeWebView: strips browser chrome, matches devin canvas, no white flash
+
+final class NativeWebView: WKWebView {
+  var lastLeftMouseDown: NSEvent?
+
+  override func mouseDown(with event: NSEvent) {
+    lastLeftMouseDown = event
+    super.mouseDown(with: event)
+  }
+
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    // strip every browser item; keep only editing items when relevant
+    let keep: Set<String> = ["WKMenuItemIdentifierCut", "WKMenuItemIdentifierCopy", "WKMenuItemIdentifierPaste", "WKMenuItemIdentifierSelectAll"]
+    for item in menu.items {
+      guard let id = item.identifier?.rawValue, keep.contains(id) else {
+        item.isHidden = true
+        continue
+      }
+    }
+    // remove hidden/separator debris so right-click on chrome shows nothing at all
+    var index = menu.items.count - 1
+    while index >= 0 {
+      let item = menu.items[index]
+      if item.isHidden || item.isSeparatorItem || item.identifier == nil {
+        menu.removeItem(at: index)
+      }
+      index -= 1
+    }
+  }
+}
+
+func makeNativeWebView(frame: NSRect, handler: WKScriptMessageHandler) -> NativeWebView {
+  let config = WKWebViewConfiguration()
+  config.userContentController.add(handler, name: "devinpp")
+  let wv = NativeWebView(frame: frame, configuration: config)
+  wv.allowsBackForwardNavigationGestures = false
+  wv.allowsMagnification = false
+  wv.setValue(false, forKey: "drawsBackground")
+  return wv
+}
+
+// MARK: - TitlebarDragView: native drag fallback strip beside traffic lights
+
+final class TitlebarDragView: NSView {
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2 {
+      window?.performZoom(nil)
+    } else {
+      window?.performDrag(with: event)
+    }
+  }
+  override var acceptsFirstResponder: Bool { false }
+}
+
+// MARK: - appearance helper
+
+func canvasColor(for appearance: NSAppearance?) -> NSColor {
+  let dark = appearance?.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+  return dark ? NSColor(red: 20/255, green: 20/255, blue: 20/255, alpha: 1)
+              : NSColor(red: 252/255, green: 252/255, blue: 252/255, alpha: 1)
+}
+
+// MARK: - tray popover content
 
 final class TrayViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHandler {
-  private var webView: WKWebView!
+  private var webView: NativeWebView!
   private let baseURL = "http://127.0.0.1:3426"
   var trayLoaded = false
   var onAction: ((String, [String: Any]?) -> Void)?
 
   override func loadView() {
-    let config = WKWebViewConfiguration()
-    config.userContentController.add(self, name: "devinpp")
-    webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 410, height: 590), configuration: config)
+    // magpie frosted translucency: vibrancy shines softly through the glassy tray surfaces
+    let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 388, height: 560))
+    effect.material = .popover
+    effect.blendingMode = .behindWindow
+    effect.state = .followsWindowActiveState
+    webView = makeNativeWebView(frame: effect.bounds, handler: self)
     webView.navigationDelegate = self
-    webView.setValue(false, forKey: "drawsBackground")
-    self.view = webView
+    webView.autoresizingMask = [.width, .height]
+    effect.addSubview(webView)
+    self.view = effect
   }
 
   func loadTray() {
@@ -105,14 +171,14 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
     let html = """
     <!doctype html><html><head><meta charset="utf-8"><style>
     :root { color-scheme: light dark; }
-    body { margin: 0; font: 13px/1.5 -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 24px; box-sizing: border-box; }
-    @media (prefers-color-scheme: dark) { body { background: hsl(240 2% 8.4%); color: hsl(0 0% 90%); } .hint { color: hsl(240 2% 54%); } button { background: hsl(0 0% 94%); color: hsl(240 3% 9%); } }
-    @media (prefers-color-scheme: light) { body { background: white; color: hsl(0 0% 10%); } .hint { color: hsl(0 0% 42%); } button { background: hsl(0 0% 9%); color: white; } }
+    body { margin: 0; font: 13px/1.5 -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 24px; box-sizing: border-box; background: transparent; user-select: none; }
+    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); } .hint { color: rgb(255 255 255 / .52); } button { background: rgb(249 249 249); color: black; } }
+    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); } .hint { color: rgb(25 25 25 / .56); } button { background: rgb(54 54 54); color: white; } }
     button { border: none; border-radius: 8px; height: 34px; padding: 0 18px; font-size: 13px; font-weight: 600; cursor: pointer; margin-top: 14px; }
     .hint { font-size: 11.5px; margin-top: 14px; }
     </style></head><body>
     <div style="font-size:15px;font-weight:600">Devin++ 后台服务未运行</div>
-    <div class="hint">菜单栏图标还在，但本地服务没有响应</div>
+    <div class="hint">菜单栏图标还在，正在自动拉起本地服务…</div>
     <button onclick="window.webkit.messageHandlers.devinpp.postMessage({action:'startDaemon'})">一键启动 Devin++ 后台服务</button>
     <div class="hint">或在终端运行 <b>devinpp start</b> 排查</div>
     </body></html>
@@ -134,11 +200,11 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
   }
 }
 
-// MARK: - Standalone native main window (zero chrome required)
+// MARK: - standalone native main window (magpie architecture, zero chrome)
 
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
-  private var window: NSWindow?
-  private var webView: WKWebView?
+  private(set) var window: NSWindow?
+  private var webView: NativeWebView?
   private let baseURL = "http://127.0.0.1:3426"
   var onAction: ((String, [String: Any]?) -> Void)?
   private(set) var loaded = false
@@ -151,27 +217,60 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     win.isMovableByWindowBackground = false
     win.isReleasedWhenClosed = false
     win.minSize = NSSize(width: 900, height: 600)
+    if !win.setFrameUsingName("DevinppMainWindow") { win.center() }
     win.setFrameAutosaveName("DevinppMainWindow")
     win.delegate = self
-    let config = WKWebViewConfiguration()
-    config.userContentController.add(self, name: "devinpp")
-    let wv = WKWebView(frame: win.contentView?.bounds ?? rect, configuration: config)
+    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
+    let wv = makeNativeWebView(frame: win.contentView?.bounds ?? rect, handler: self)
     wv.navigationDelegate = self
     wv.autoresizingMask = [.width, .height]
     win.contentView?.addSubview(wv)
+    // native drag fallback strip beside the traffic lights: window stays draggable
+    // even while the webview is offline or still loading
+    if let content = win.contentView {
+      // cover traffic-light right side AND main 42px breadcrumb titlebar, leaving
+      // 0..74 for traffic lights and the rightmost 96px for header action buttons
+      let dragWidth = max(146, content.bounds.width - 170)
+      let strip = TitlebarDragView(frame: NSRect(x: 74, y: content.bounds.height - 42, width: dragWidth, height: 42))
+      strip.autoresizingMask = [.width, .minYMargin]
+      strip.isHidden = false
+      content.addSubview(strip, positioned: .above, relativeTo: wv)
+    }
     self.webView = wv
     return win
+  }
+
+  func startNativeDrag() {
+    let ev = (NSApp.currentEvent?.type == .leftMouseDown ? NSApp.currentEvent : webView?.lastLeftMouseDown)
+    guard let event = ev, let win = window else { return }
+    win.performDrag(with: event)
+  }
+
+  func zoomWindow() {
+    window?.performZoom(nil)
+  }
+
+  func applyTheme(_ theme: String) {
+    guard let win = window else { return }
+    switch theme {
+    case "dark":
+      win.appearance = NSAppearance(named: .darkAqua)
+    case "light":
+      win.appearance = NSAppearance(named: .aqua)
+    default:
+      win.appearance = nil
+    }
+    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
   }
 
   func openMainWindow(query: String?) {
     if window == nil { window = makeWindow() }
     guard let win = window, let wv = webView else { return }
-    // magpie behavior: regular activation policy while the window is visible
     NSApp.setActivationPolicy(.regular)
+    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
     let q = (query?.isEmpty == false) ? query! : "native=1"
     let urlString = baseURL + "/?" + q + (q.contains("native=") ? "" : "&native=1")
     if loaded, let current = wv.url, current.host == "127.0.0.1", let q2 = query, q2.contains("tab=") {
-      // already loaded: jump tabs in place without a reload
       let tab = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "tab" })?.value ?? ""
       let sub = URLComponents(string: "?" + q2)?.queryItems?.first(where: { $0.name == "sub" })?.value ?? ""
       wv.evaluateJavaScript("window.__devinppNavigate && window.__devinppNavigate('\(tab)','\(sub)')") { _, _ in }
@@ -187,7 +286,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   }
 
   func windowWillClose(_ notification: Notification) {
-    // hide back to menu-bar-only mode without quitting — exact magpie behavior
+    // exact magpie behavior: hide back to menu-bar-only mode without quitting
     NSApp.setActivationPolicy(.accessory)
   }
 
@@ -206,7 +305,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   }
 }
 
-// MARK: - App delegate
+// MARK: - app delegate
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItem: NSStatusItem!
@@ -218,13 +317,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var polling = false
   private let baseURL = "http://127.0.0.1:3426"
   private let cliPath = NSHomeDirectory() + "/.local/bin/devinpp"
+  private var launchedInBackground = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "ai.devinpp.menubar")
+    let args = CommandLine.arguments
+    launchedInBackground = args.contains("--background") || args.contains("--menubar-only")
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "ai.devinpp.app")
     for app in running where app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-      // second launch: signal the existing instance to raise the native window, then exit
-      DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
-      NSLog("devinpp-menubar: another instance is already running (pid \(app.processIdentifier)); signaled it and exiting")
+      if !launchedInBackground {
+        DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
+      }
+      NSLog("devinpp-app: another instance is already running (pid \(app.processIdentifier)); signaled it and exiting")
       NSApplication.shared.terminate(nil)
       return
     }
@@ -242,13 +345,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     trayVC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     mainWC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     popover = NSPopover()
-    popover.contentSize = NSSize(width: 410, height: 590)
+    popover.contentSize = NSSize(width: 388, height: 560)
     popover.behavior = .transient
     popover.animates = true
     popover.contentViewController = trayVC
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(distributedOpenMainWindow), name: NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
-    if CommandLine.arguments.contains("--window") {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.openMainWindow(nil) }
+    // auto-bootstrap daemon in background so the user never sees a dead screen
+    bootstrapDaemon()
+    if args.contains("--desktop") {
+      post("/api/desktop/launch", json: ["restartIfUnattached": args.contains("--restart")])
+    }
+    if args.contains("--window") || !launchedInBackground {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openMainWindow(nil) }
     }
     poll()
     Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
@@ -256,13 +364,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  // MARK: minimal standard menus (clipboard/undo inside WKWebView work natively)
+  // MARK: daemon auto-bootstrap (ported from the legacy C launcher)
+
+  private func bootstrapDaemon() {
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      guard let self else { return }
+      if self.healthUp() { return }
+      let uid = getuid()
+      let kick = Process()
+      kick.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+      kick.arguments = ["kickstart", "-k", "gui/\(uid)/ai.devinpp.daemon"]
+      kick.standardOutput = FileHandle.nullDevice
+      kick.standardError = FileHandle.nullDevice
+      try? kick.run()
+      var attempts = 0
+      while attempts < 30 {
+        usleep(200_000)
+        if self.healthUp() {
+          DispatchQueue.main.async { self.poll() }
+          return
+        }
+        attempts += 1
+        if attempts == 10, FileManager.default.fileExists(atPath: self.cliPath) {
+          let cli = Process()
+          cli.executableURL = URL(fileURLWithPath: self.cliPath)
+          cli.arguments = ["start"]
+          cli.standardOutput = FileHandle.nullDevice
+          cli.standardError = FileHandle.nullDevice
+          try? cli.run()
+        }
+      }
+    }
+  }
+
+  private func healthUp() -> Bool {
+    guard let url = URL(string: baseURL + "/api/health") else { return false }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = 1.0
+    let semaphore = DispatchSemaphore(value: 0)
+    var ok = false
+    URLSession.shared.dataTask(with: request) { data, response, _ in
+      if let http = response as? HTTPURLResponse, http.statusCode == 200, data != nil { ok = true }
+      semaphore.signal()
+    }.resume()
+    _ = semaphore.wait(timeout: .now() + 1.5)
+    return ok
+  }
+
+  // MARK: minimal standard menus (clipboard/undo inside wkwebview work natively)
 
   private func installMenus() {
     let mainMenu = NSMenu()
     let appMenuItem = NSMenuItem()
     mainMenu.addItem(appMenuItem)
     let appMenu = NSMenu()
+    let openItem = NSMenuItem(title: "打开主窗口", action: #selector(menuOpenMainWindow), keyEquivalent: "o")
+    openItem.target = self
+    appMenu.addItem(openItem)
+    appMenu.addItem(.separator())
     let quitItem = NSMenuItem(title: "退出 Devin++", action: #selector(quitApp), keyEquivalent: "q")
     quitItem.target = self
     appMenu.addItem(quitItem)
@@ -283,6 +442,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let windowMenu = NSMenu(title: "窗口")
     let closeItem = NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     windowMenu.addItem(closeItem)
+    let miniItem = NSMenuItem(title: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowMenu.addItem(miniItem)
     let reloadItem = NSMenuItem(title: "重新加载", action: #selector(reloadMainWindow), keyEquivalent: "r")
     reloadItem.target = self
     windowMenu.addItem(reloadItem)
@@ -299,7 +460,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if host == "popover" {
         togglePopover()
       } else {
-        // devinpp://open?tab=boost|workbench|cli|sessions|home
         let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "tab" })?.value
         if let tab, !tab.isEmpty {
           openMainWindow("tab=\(tab)&native=1")
@@ -388,12 +548,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       var q = "native=1"
       if !tab.isEmpty { q = "tab=\(tab)&native=1" + (sub.isEmpty ? "" : "&sub=\(sub)") }
       openMainWindow(q)
+    case "startDrag":
+      mainWC.startNativeDrag()
+    case "zoomWindow":
+      mainWC.zoomWindow()
+    case "setTheme":
+      if let theme = body?["theme"] as? String {
+        mainWC.applyTheme(theme)
+      }
     case "openBrowser":
       if let urlString = body?["url"] as? String, let url = URL(string: urlString) {
         NSWorkspace.shared.open(url)
       }
     case "openConsole":
-      // legacy tray action: open inside the native window now (never chrome)
       let path = body?["path"] as? String ?? "/"
       if let url = URL(string: baseURL + path), let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
         var q = (comps.query ?? "")
@@ -447,7 +614,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func poll() {
     if polling { return }
     polling = true
-    // ultra-light hud-state first (never blocks on subprocesses); health as fallback
     fetchJSON("/api/hud-state", timeout: 2.5) { [weak self] hud in
       guard let self else { return }
       if let hud, hud["ok"] as? Bool == true {
@@ -485,12 +651,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func setMenubarMode(_ mode: String) {
-    UserDefaults.standard.set(menubarModeNormalized(mode), forKey: "devinpp.menubarMode")
+    UserDefaults.standard.set(mode == "icon" || mode == "icon_only" ? "icon" : "metrics", forKey: "devinpp.menubarMode")
     updateBadge()
-  }
-
-  private func menubarModeNormalized(_ mode: String) -> String {
-    return mode == "icon" || mode == "icon_only" ? "icon" : "metrics"
   }
 
   private func quotaPct() -> Int? {

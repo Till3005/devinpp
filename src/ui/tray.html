@@ -8,20 +8,26 @@
 <link rel="icon" type="image/svg+xml" href="/design/devinpp-favicon.svg">
 <style>
   :root {
-    --bg: hsl(240 2% 8.4%); --card: hsl(240 3% 11.2%); --raised: hsl(240 3% 12.5%);
-    --border: hsl(240 3% 15.5%); --border-strong: hsl(240 3% 22%);
-    --fg: hsl(0 0% 90%); --muted: hsl(240 2% 54%);
-    --primary: hsl(0 0% 94%); --primary-fg: hsl(240 3% 9%); --accent: hsl(220 3% 17%);
-    --switch-on: hsl(144 44% 44%); --ok: hsl(144 44% 50%); --warn: hsl(38 80% 58%); --err: hsl(0 72% 64%);
+    --bg: rgb(25 25 25 / 0.72); --card: rgb(31 31 31 / 0.66); --raised: rgb(38 38 38 / 0.72);
+    --border: rgb(255 255 255 / 0.08); --border-strong: rgb(255 255 255 / 0.14);
+    --fg: rgb(255 255 255 / 0.90); --muted: rgb(255 255 255 / 0.52);
+    --primary: rgb(249 249 249); --primary-fg: rgb(0 0 0); --accent: rgb(255 255 255 / 0.07);
+    --switch-on: rgb(0 236 126); --ok: rgb(0 236 126); --warn: rgb(245 142 58); --err: rgb(245 59 58);
   }
   html.light, html.light body {
-    --bg: hsl(0 0% 100%); --card: hsl(0 0% 97.3%); --raised: hsl(0 0% 100%);
-    --border: hsl(0 0% 90%); --border-strong: hsl(0 0% 82%);
-    --fg: hsl(0 0% 10%); --muted: hsl(0 0% 42%);
-    --primary: hsl(0 0% 9%); --primary-fg: hsl(0 0% 100%); --accent: hsl(0 0% 92.5%);
-    --switch-on: hsl(144 50% 40%); --ok: hsl(144 50% 36%); --warn: hsl(32 86% 44%); --err: hsl(0 66% 50%);
+    --bg: rgb(250 250 250 / 0.78); --card: rgb(255 255 255 / 0.72); --raised: rgb(244 244 245 / 0.82);
+    --border: rgb(0 0 0 / 0.08); --border-strong: rgb(0 0 0 / 0.14);
+    --fg: rgb(25 25 25); --muted: rgb(25 25 25 / 0.56);
+    --primary: rgb(54 54 54); --primary-fg: rgb(255 255 255); --accent: rgb(0 0 0 / 0.05);
+    --switch-on: rgb(0 165 88); --ok: rgb(0 165 88); --warn: rgb(245 142 58); --err: rgb(245 59 58);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; cursor: default; }
+  img, svg, a, button { -webkit-user-drag: none; }
+  input, textarea, [contenteditable="true"], code, pre, .selectable { user-select: text; -webkit-user-select: text; cursor: text; }
+  html { background: transparent; }
+  body { background: transparent; }
+  .topbar, main { background: transparent; }
   html, body { height: 100%; }
   body {
     background: var(--bg); color: var(--fg);
