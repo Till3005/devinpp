@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, renameLocalSession, unattendedPermissionOutcome, writeQueue } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, loadSessionTakingOwnership, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, renameLocalSession, unattendedPermissionOutcome, writeQueue } from './actions.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { lifecycleNotificationCandidates, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
 import { createServer } from 'node:http';
@@ -30,7 +30,7 @@ import { parseResetAtFromText } from './reset-time.ts';
 import { findModelCatalogEntry, officialModelFree, parseModelCatalog, parseModelCatalogJson, readModelCatalog } from './model-catalog.ts';
 import { compareRescueQueueItems, sortRescueQueue } from './priority.ts';
 import { compactionFailed, compactionTerminal } from './context-guard.ts';
-import { officialCloudHistorySnapshot, riskNotificationKey } from './serve.ts';
+import { desktopRateLimitRecoveryTargets, officialCloudHistorySnapshot, queueDesktopRateLimitRecovery, recordWatchLock, riskNotificationKey, watchLockBackoffMs, watchLockUntil } from './serve.ts';
 import { parseLaunchctlPid, parseLsofPortOwners, stopUnmanagedDaemonPortOwners } from './service.ts';
 import { CACHE_KEEPALIVE_PROMPT, cacheKeepaliveDue } from './cache-keeper.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
@@ -1828,6 +1828,97 @@ test('queue cancel CLI persists cancellation', () => {
   const listed = spawnSync(process.execPath, [cli, 'queue', 'list', `--queue=${queuePath}`], { env, encoding: 'utf8' });
   assert.equal(listed.status, 0, listed.stderr);
   assert.match(listed.stdout, /^cancelled\t/m);
+});
+
+test('desktop rate-limit notice queues recovery only for resolvable resumable sessions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-desktop-rl-'));
+  const queuePath = join(dir, 'queue.json');
+  const priorities = { 'held-a': 50, 'idle-b': 50, 'zero-c': 0, 'uuid-d': 60, 'paid-e': 50 };
+  const locals = [
+    { id: 'held-a', title: 'Alpha work', lockOwner: 'external', modelFree: true, assessment: { status: 'working' }, last_activity_at: 1000 },
+    { id: 'idle-b', title: 'Beta done', lockOwner: 'external', modelFree: true, assessment: { status: 'idle' }, last_activity_at: 900 },
+    { id: 'zero-c', title: 'Gamma', lockOwner: 'external', modelFree: true, assessment: { status: 'needs_rescue' }, last_activity_at: 950 },
+    { id: 'uuid-d', title: 'Delta', lockOwner: null, modelFree: true, assessment: { status: 'idle' }, last_activity_at: 800 },
+    { id: 'paid-e', title: 'Epsilon', lockOwner: 'external', modelFree: false, assessment: { status: 'working' }, last_activity_at: 990 },
+  ];
+  const nowSec = 1100;
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionId: 'held-a', locals, priorities, nowSec }), ['held-a']);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionId: 'zero-c', locals, priorities, nowSec }), []);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionId: 'ghost', locals, priorities, nowSec }), []);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionId: 'held-a', locals, priorities, pendingSessionIds: new Set(['held-a']), nowSec }), []);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionUuid: 'u-9', cloudSessions: [{ uuid: 'u-9', title: 'Delta' }], locals, priorities, nowSec }), ['uuid-d']);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ sessionUuid: 'u-9', cloudSessions: [{ uuid: 'u-9', title: 'No match' }], locals, priorities, nowSec }), ['held-a']);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ locals, priorities, nowSec }), ['held-a']);
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ locals, priorities, nowSec: 1000 + 7 * 3600 }), []);
+  const dueAt = new Date(Date.now() + 60_000).toISOString();
+  queueDesktopRateLimitRecovery(queuePath, ['held-a'], 'free-model rate limit reported by Devin Desktop', dueAt, priorities);
+  const items = readQueue(queuePath);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].sessionId, 'held-a');
+  assert.equal(items[0].state, 'pending');
+  assert.equal(items[0].reason, 'desktop-cooldown');
+  assert.equal(items[0].dueAt, dueAt);
+  assert.equal(items[0].priority, 50);
+  assert.match(items[0].text, /Continue the previous task/);
+  assert.match(items[0].text, /Devin Desktop/);
+  const pendingIds = new Set(readQueue(queuePath).filter((q) => q.state === 'pending').map((q) => q.sessionId));
+  assert.deepEqual(desktopRateLimitRecoveryTargets({ locals, priorities, pendingSessionIds: pendingIds, nowSec }), []);
+});
+
+test('rescue session load takes ownership once when another process holds the session', async () => {
+  const calls: string[] = [];
+  let loads = 0;
+  const logs: string[] = [];
+  const client = {
+    sessionLoad(id: string) { loads += 1; calls.push(`load:${id}`); if (loads === 1) throw new Error("-32015: Session 'x' is already open in another process (PID 1). Close the other instance before opening it here."); return Promise.resolve({ sessionId: id }); },
+    closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
+  };
+  const loaded = await loadSessionTakingOwnership(client as any, 'x', '/tmp', { log: (m) => logs.push(m) });
+  assert.equal(loaded.sessionId, 'x');
+  assert.deepEqual(calls, ['load:x', 'close:x:true', 'load:x']);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /took ownership of x/);
+});
+
+test('rescue session load never force-closes for non-ownership failures or past one retry', async () => {
+  const calls: string[] = [];
+  const failOnce = {
+    sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.reject(new Error('boom')); },
+    closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
+  };
+  await assert.rejects(loadSessionTakingOwnership(failOnce as any, 'x', '/tmp'), /boom/);
+  assert.deepEqual(calls, ['load:x']);
+  calls.length = 0;
+  const alwaysLocked = {
+    sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.reject(new Error("-32015: Session 'x' is already open in another process")); },
+    closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
+  };
+  await assert.rejects(loadSessionTakingOwnership(alwaysLocked as any, 'x', '/tmp'), /already open/);
+  assert.deepEqual(calls, ['load:x', 'close:x:true', 'load:x']);
+  calls.length = 0;
+  const healthy = {
+    sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.resolve({ sessionId: id }); },
+    closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
+  };
+  await loadSessionTakingOwnership(healthy as any, 'x', '/tmp', { force: true });
+  assert.deepEqual(calls, ['close:x:true', 'load:x']);
+});
+
+test('watcher lock backoff detects external ownership and persists until expiry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-watchlock-'));
+  assert.equal(watchLockBackoffMs('error: session/load timed out'), 0);
+  assert.ok(watchLockBackoffMs("error: -32015: Session 'x' is already open in another process (PID 1). Close the other instance before opening it here.") > 0);
+  assert.equal(watchLockUntil(dir, 's1'), 0);
+  recordWatchLock(dir, 's1', Date.now() + 600_000);
+  assert.ok(watchLockUntil(dir, 's1') > Date.now());
+  recordWatchLock(dir, 's2', Date.now() - 1_000);
+  assert.equal(watchLockUntil(dir, 's2'), 0);
+});
+
+test('injected runtime defines the desktop rate-limit parser and posts session identity', () => {
+  assert.match(HUD_PAYLOAD, /function parseRateLimitNotificationText/);
+  assert.match(HUD_PAYLOAD, /payload\.sessionId = localId/);
+  assert.match(HUD_PAYLOAD, /foregroundLocalSessionId/);
 });
 
 test('cancelled auto rescue stays suppressed until newer session activity', () => {

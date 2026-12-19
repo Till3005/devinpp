@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import type { AcpClient } from './acp-client.ts';
 import { serve } from './serve.ts';
 import { launchDesktop } from './desktop.ts';
-import { addChainStep, addQueueItem, cancelQueueItems, connectAuthed, deleteLocalSession, interruptActiveTurn, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, renameLocalSession, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
+import { addChainStep, addQueueItem, cancelQueueItems, connectAuthed, deleteLocalSession, interruptActiveTurn, loadSessionTakingOwnership, nextDispatchableChainItem, nextDispatchableQueueItem, readQueue, recoveryPrompt, releaseSessionOwnership, renameLocalSession, updateQueueItem, withTimeout, assertPromptCompleted } from './actions.ts';
 import { detectAlerts, detectCooldown } from './detectors.ts';
 import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
 import { appendEvent, readEvents, replayTranscript } from './ledger.ts';
@@ -758,7 +758,7 @@ async function main() {
       const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
       let promptSent = false;
       try {
-        const loaded = await loadSession(client, sessionId, flag('cwd') ?? cwd);
+        const loaded = await loadSessionTakingOwnership(client, sessionId, flag('cwd') ?? cwd, { force: args.includes('--force'), log: (m) => console.log(m) });
         const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy(), { catalogBin: flag('bin') });
         const current = readQueue(queuePath).find((q) => q.id === item.id);
         if (current?.state !== 'pending') {

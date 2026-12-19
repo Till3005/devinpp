@@ -356,6 +356,21 @@ const HUD_PAYLOAD_RAW = `
     const m = last.match(/sessions\\/devin-([0-9a-f]{32})/);
     return m ? m[1] : null;
   }
+  // local sessions have no uuid in the page; the window title is "<session title> <folder>"
+  function foregroundLocalSessionId() {
+    const title = String(document.title || '').replace(/\\s+/g, ' ').trim();
+    if (!title) return null;
+    let best = null;
+    let tied = false;
+    for (const l of ((cur && cur.locals) || [])) {
+      const t = String((l && l.title) || '').replace(/\\s+/g, ' ').trim();
+      if (!t || (title !== t && title.indexOf(t + ' ') !== 0)) continue;
+      if (best && t.length === best.t.length) { tied = true; continue; }
+      if (!best || t.length > best.t.length) { best = { id: l.id, t }; tied = false; }
+    }
+    return best && !tied ? best.id : null;
+  }
+${RATE_LIMIT_NOTIFICATION_PARSER}
   // ---- desktop rate-limit notification plane ---------------------------
   function scanDesktopRateLimitNotification() {
     const port = (cur && cur.port) || 3426;
@@ -374,7 +389,12 @@ const HUD_PAYLOAD_RAW = `
       if (cache[signature] && nowScan - cache[signature] < 60000) return;
       cache[signature] = nowScan;
       for (const key of Object.keys(cache)) if (nowScan - cache[key] > 3600000) delete cache[key];
-      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(parsed)).catch(() => {});
+      const payload = { resetAt: parsed.resetAt, text: parsed.text };
+      const localId = foregroundLocalSessionId();
+      if (localId) payload.sessionId = localId;
+      const uuid = openSessionUuid();
+      if (uuid) payload.sessionUuid = uuid;
+      fetch('http://127.0.0.1:' + port + '/api/desktop-rate-limit', localWriteInit(payload)).catch(() => {});
       return;
     }
   }

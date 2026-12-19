@@ -276,6 +276,50 @@ function reusableProbeAvailability() {
   return null;
 }
 
+// Which local sessions a desktop rate-limit notice should resume. Identity order:
+// explicit sessionId > sessionUuid resolved via cloud snapshot title > fallback
+// scan of Desktop-held (externally locked) free-model sessions with unfinished work,
+// which are exactly the sessions watchers cannot attach to.
+export function desktopRateLimitRecoveryTargets(opts: {
+  sessionId?: string | null;
+  sessionUuid?: string | null;
+  cloudSessions?: any[];
+  locals?: any[] | null;
+  pendingSessionIds?: Set<string>;
+  priorities?: Record<string, number>;
+  nowSec?: number;
+}): string[] {
+  const locals = opts.locals;
+  const pending = opts.pendingSessionIds ?? new Set<string>();
+  const priorities = opts.priorities ?? readSessionPriorities();
+  const knownLocal = (id: string) => !locals || locals.some((l) => l?.id === id);
+  const eligible = (id: unknown): id is string => typeof id === 'string' && knownLocal(id) && !pending.has(id) && sessionPriority(id, priorities) > 0;
+  if (opts.sessionId) return eligible(opts.sessionId) ? [opts.sessionId] : [];
+  const uuid = typeof opts.sessionUuid === 'string' ? opts.sessionUuid : '';
+  if (uuid && locals) {
+    const title = String((opts.cloudSessions ?? []).find((s) => s?.uuid === uuid)?.title ?? '').replace(/\s+/g, ' ').trim();
+    if (title) {
+      const hits = locals.filter((l) => String(l?.title ?? '').replace(/\s+/g, ' ').trim() === title);
+      if (hits.length === 1) return eligible(hits[0].id) ? [hits[0].id] : [];
+    }
+  }
+  if (!locals) return [];
+  const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
+  return locals
+    .filter((l) => l && l.lockOwner === 'external' && l.modelFree === true && ['needs_rescue', 'working', 'possibly_active'].includes(l.assessment?.status))
+    .filter((l) => nowSec - Number(l.last_activity_at ?? l.last_node_at ?? 0) < 6 * 3600)
+    .sort((a, b) => Number(b.last_activity_at ?? b.last_node_at ?? 0) - Number(a.last_activity_at ?? a.last_node_at ?? 0))
+    .map((l) => l.id)
+    .filter(eligible);
+}
+
+export function queueDesktopRateLimitRecovery(queuePath: string, targets: string[], reason: string, dueAt: string, priorities = readSessionPriorities()) {
+  for (const id of targets) {
+    addQueueItem(queuePath, id, recoveryPrompt(reason), dueAt, sessionPriority(id, priorities), 'desktop-cooldown');
+  }
+  return targets.length;
+}
+
 function startQueueDispatch(id: string, queuePath: string) {
   const sessionItems = readQueue(queuePath).filter((q) => q.sessionId === id);
   const pending = sessionItems.filter((q) => q.state === 'pending');
@@ -320,6 +364,14 @@ function spawnWatcher(id: string, force = false) {
       if (Number(readFileSync(watchPidPath(id), 'utf8').trim()) === child.pid) unlinkSync(watchPidPath(id));
     } catch {
     }
+    try {
+      const backoff = watchLockBackoffMs(readFileSync(logPath, 'utf8'));
+      if (backoff) {
+        recordWatchLock(ledgerDir, id, Date.now() + backoff);
+        console.error(`watch backoff ${Math.round(backoff / 60000)}m for ${id}: session held by another process; injector detection covers it`);
+      }
+    } catch {
+    }
   });
   child.unref();
   watchers.set(id, child);
@@ -327,6 +379,34 @@ function spawnWatcher(id: string, force = false) {
 }
 
 const autoWatchRetryAt = new Map<string, number>();
+
+// Sessions held by another process (Devin Desktop) can never be watched; the
+// injector's DOM detection covers them instead. Persist the backoff so a daemon
+// restart does not resume the spawn-fail loop.
+const WATCH_LOCK_BACKOFF_MS = 10 * 60_000;
+function watchLockPath(dir: string) { return join(dir, 'watch-lock-backoff.json'); }
+export function watchLockBackoffMs(logText: string) {
+  return logText.includes('already open in another process') ? WATCH_LOCK_BACKOFF_MS : 0;
+}
+export function watchLockUntil(dir: string, sessionId: string, nowMs = Date.now()) {
+  let map: Record<string, number> = {};
+  try { map = JSON.parse(readFileSync(watchLockPath(dir), 'utf8')); } catch {
+  }
+  const until = Number(map?.[sessionId] ?? 0);
+  return Number.isFinite(until) && until > nowMs ? until : 0;
+}
+export function recordWatchLock(dir: string, sessionId: string, untilMs: number, nowMs = Date.now()) {
+  let map: Record<string, number> = {};
+  try { map = JSON.parse(readFileSync(watchLockPath(dir), 'utf8')); } catch {
+  }
+  map = Object.fromEntries(Object.entries(map).filter(([, until]) => Number(until) > nowMs));
+  map[sessionId] = untilMs;
+  const path = watchLockPath(dir);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(map));
+  renameSync(tmp, path);
+}
 
 function freeLocalModel(entries: ReturnType<typeof readModelCatalog>['entries'], model: unknown) {
   return officialModelFree(entries, model) === true;
@@ -350,6 +430,7 @@ async function scanAutoContinuity() {
     for (const local of candidates) {
       if (!slots) break;
       if ((autoWatchRetryAt.get(local.id) ?? 0) > now) continue;
+      if (watchLockUntil(ledgerDir, local.id, now)) continue;
       const started = spawnWatcher(local.id);
       autoWatchRetryAt.set(local.id, now + 60_000);
       if (!started.already) {
@@ -2681,7 +2762,8 @@ export function serve(opts: StartServerOpts = {}) {
           if (!Number.isFinite(resetMs) || resetMs <= Date.now() || resetMs > Date.now() + 24 * 60 * 60 * 1000) {
             return jsonFor(req, res, { error: 'resetAt must be a future timestamp within 24 hours' }, 400);
           }
-          const probe = recordDesktopRateLimit(ledgerDir, { resetAt: new Date(resetMs).toISOString(), evidence: patch.text });
+          const resetAtIso = new Date(resetMs).toISOString();
+          const probe = recordDesktopRateLimit(ledgerDir, { resetAt: resetAtIso, evidence: patch.text });
           const queuePath = join(ledgerDir, 'queue.json');
           const items = readQueue(queuePath);
           let rescheduled = 0;
@@ -2689,13 +2771,24 @@ export function serve(opts: StartServerOpts = {}) {
             if (item.state !== 'pending') continue;
             const dueMs = Date.parse(item.dueAt ?? '') || 0;
             if (dueMs < resetMs) {
-              item.dueAt = new Date(resetMs).toISOString();
+              item.dueAt = resetAtIso;
               rescheduled += 1;
             }
           }
           if (rescheduled) writeQueue(queuePath, items);
+          const current = await state().catch(() => null);
+          const targets = desktopRateLimitRecoveryTargets({
+            sessionId: validApiSessionId(patch.sessionId),
+            sessionUuid: typeof patch.sessionUuid === 'string' ? patch.sessionUuid : null,
+            cloudSessions: cloudSnapshot?.sessions,
+            locals: current ? current.locals : null,
+            pendingSessionIds: new Set(items.filter((q) => q.state === 'pending').map((q) => q.sessionId)),
+          });
+          const evidence = String(patch.text ?? '').slice(0, 160);
+          const reason = 'free-model rate limit reported by Devin Desktop' + (evidence ? `: ${evidence}` : '');
+          const created = queueDesktopRateLimitRecovery(queuePath, targets, reason, resetAtIso);
           publishSse('change', { kind: 'desktop-rate-limit' });
-          return jsonFor(req, res, { ok: true, probe, rescheduled });
+          return jsonFor(req, res, { ok: true, probe, rescheduled, created, queued: targets });
         } catch (e) {
           const statusCode = Number((e as any)?.statusCode);
           return jsonFor(req, res, { error: e instanceof Error ? e.message : String(e) }, Number.isInteger(statusCode) && statusCode >= 400 && statusCode < 600 ? statusCode : 400);
