@@ -7101,3 +7101,19 @@ test('phase i: hud is the h2 whisper pill plus raycast palette with inline t-n t
   assert.match(HUD_PAYLOAD, /dpp-tasks-chip/);
   assert.match(HUD_PAYLOAD, /pointerdown/);
 });
+
+test('phase j: magpie shell uses real mp-pop menus and never hijacks the sidebar for settings', () => {
+  const ui = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  assert.match(ui, /openMpMenu/);
+  assert.match(ui, /mp-pop-item/);
+  assert.match(ui, /nav-collapsed/);
+  assert.match(ui, /mp-seg-thumb/);
+  assert.match(ui, /class="top"/);
+  assert.ok(ui.includes("classList.toggle('settings-mode', false)"), 'settings-mode sidebar hijack is dead');
+  assert.match(ui, /mpifySelects/);
+  assert.match(ui, /cursor: default/);
+  const tray = readFileSync(join(process.cwd(), 'src', 'ui', 'tray.html'), 'utf8');
+  assert.match(tray, /openMpMenu/);
+  assert.ok(!tray.includes('>↻<'), 'tray uses crisp svgs not unicode glyphs');
+  assert.ok(!tray.includes('>⤢<'), 'tray uses crisp svgs not unicode glyphs');
+});
