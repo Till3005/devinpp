@@ -177,6 +177,22 @@ function integerSessionStats(db: DatabaseSync, sessionId: string, cnt: number, f
   };
 }
 
+export function readLocalSessionModelMap(dbPath: string): Map<string, string> {
+  const models = new Map<string, string>();
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    for (const row of db.prepare('SELECT id, model FROM sessions').all() as Array<{ id?: string; model?: string }>) {
+      if (row.id && row.model) models.set(row.id, row.model);
+    }
+  } catch {
+  } finally {
+    try { db?.close(); } catch {
+    }
+  }
+  return models;
+}
+
 export function readLocalSessions(dbPath: string, limit = 20): any[] {
   const key = `${dbPath}:` + [dbPath, `${dbPath}-wal`].map(fileStamp).join('|') + `:${limit}`;
   if (cache?.key === key) return copyRows(cache.rows);

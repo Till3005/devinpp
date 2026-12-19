@@ -1,8 +1,10 @@
 import { parentPort } from 'node:worker_threads';
-import { readPassiveMetrics } from './passive-metrics.ts';
+import { readPassiveMetrics, readRecentBurnMetrics } from './passive-metrics.ts';
 import { readLocalAnalytics } from './analytics.ts';
 import { auditDevinStorage } from './hygiene.ts';
 import { auditSessionSecrets } from './diagnostics.ts';
+import { computeLedgerSummary } from './ledger.ts';
+import { readLocalSessionModelMap, readLocalSessions } from './local-sessions.ts';
 
 const port = parentPort;
 if (!port) throw new Error('db-worker must run inside a worker thread');
@@ -19,6 +21,14 @@ port.on('message', (message: { id: number; task: string; params: any }) => {
       result = auditDevinStorage({ shareDir: params.shareDir, logRetentionDays: params.logRetentionDays });
     } else if (task === 'diagnostics-secrets') {
       result = auditSessionSecrets({ dbPath: params.dbPath });
+    } else if (task === 'local-state') {
+      const locals = readLocalSessions(params.dbPath, params.limit);
+      const burn = readRecentBurnMetrics(params.dbPath, locals.map((row) => row.id), params.nowSec);
+      result = { locals, burn };
+    } else if (task === 'ledger-summary') {
+      result = computeLedgerSummary(params.path);
+    } else if (task === 'local-session-models') {
+      result = readLocalSessionModelMap(params.dbPath);
     } else {
       throw new Error(`unknown db worker task: ${task}`);
     }

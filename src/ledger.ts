@@ -1,6 +1,8 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { normalizeRpcLine, type NormalizedEvent } from './events.ts';
+import { normalizeRpcLine, stoppedStats, usageFrom, type NormalizedEvent } from './events.ts';
+import { detectAlerts } from './detectors.ts';
+import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, usageStops } from './usage.ts';
 
 export function appendEvent(path: string, event: NormalizedEvent) {
   mkdirSync(dirname(path), { recursive: true });
@@ -116,4 +118,59 @@ export function readEvents(path: string): NormalizedEvent[] {
 
 export function replayTranscript(path: string): NormalizedEvent[] {
   return readFileSync(path, 'utf8').split('\n').map((line) => normalizeRpcLine(line.replace(/^<-?\s*/, ''))).filter((e): e is NormalizedEvent => Boolean(e));
+}
+
+function costFrom(events: NormalizedEvent[]) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const d: any = events[i].data;
+    const acu = d?.['cognition.ai/totalAcuCost'] ?? d?._meta?.['cognition.ai/totalAcuCost'] ?? d?.totalAcuCost;
+    const credit = d?.['cognition.ai/totalCreditCost'] ?? d?._meta?.['cognition.ai/totalCreditCost'] ?? d?.totalCreditCost;
+    if (acu !== undefined || credit !== undefined) return { acu: acu ?? 0, credit: credit ?? 0 };
+  }
+  return null;
+}
+
+export function summarizeData(events: NormalizedEvent[]) {
+  const usages = events.filter((e) => e.type === 'usage').map(usageFrom);
+  const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
+  const lastUsage = usages.at(-1);
+  const lastStop = stops.at(-1);
+  const compactionEvent = events.filter((e) => e.method === '_cognition.ai/compaction').at(-1);
+  const compactionStatus = compactionEvent?.data && typeof compactionEvent.data === 'object' ? String((compactionEvent.data as any).status ?? '') : '';
+  return {
+    events: events.length,
+    compaction: compactionEvent ? { lastResult: compactionStatus || undefined, lastAttemptAt: compactionEvent.at } : undefined,
+    ctx: lastUsage ? { used: lastUsage.used, size: lastUsage.size, input: lastUsage.inputTokens, output: lastUsage.outputTokens, cache: lastUsage.cachedReadTokens ?? lastStop?.cachedInputTokens ?? 0 } : null,
+    turn: lastStop ? { model: lastStop.modelLabel, ttftMs: lastStop.ttftMs, tps: lastStop.tokensPerSec, cause: lastStop.cause } : null,
+    alerts: detectAlerts(events).map((a) => ({ severity: a.severity, kind: a.kind, message: a.message, at: a.at, resetSeconds: a.evidence?.resetSeconds })),
+    cost: costFrom(events),
+    lastAt: events.at(-1)?.at ?? null,
+  };
+}
+
+export interface LedgerComputedSummary {
+  key: string;
+  summary: ReturnType<typeof summarizeData>;
+  usage: ReturnType<typeof aggregateUsageEvents>;
+  usageByModel: ReturnType<typeof aggregateUsageEventsByModel>;
+  usageStopRows: ReturnType<typeof usageStops>['stops'];
+}
+
+function ledgerVersionKey(stat: NonNullable<ReturnType<typeof statSync>>) {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+// Uncached by design: callers layer staleness handling (cachedDbTask in serve.ts,
+// in-worker caches) on top. The stat-retry loop avoids caching a torn read.
+export function computeLedgerSummary(path: string): LedgerComputedSummary {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const key = ledgerVersionKey(statSync(path));
+    const events = readEvents(path);
+    if (ledgerVersionKey(statSync(path)) !== key) continue;
+    const usageStopRows = usageStops(events).stops;
+    return { key, summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageStopsByModel(usageStopRows), usageStopRows };
+  }
+  const events = readEvents(path);
+  const usageStopRows = usageStops(events).stops;
+  return { key: 'uncached', summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageStopsByModel(usageStopRows), usageStopRows };
 }

@@ -3205,8 +3205,12 @@ test('state endpoint survives a hanging ACP session list', { timeout: 20_000 }, 
     const usageBefore = await (await fetch(`http://127.0.0.1:${port}/api/usage`)).json();
     assert.equal(usageBefore.sessions?.find((session: any) => session.id === 'demo')?.turns, 1);
     appendFileSync(ledgerPath, eventLine('two') + stopLine('r2'));
-    const refreshed = await fetch(`http://127.0.0.1:${port}/api/state`);
-    const refreshedBody = await refreshed.json();
+    let refreshedBody: any = null;
+    for (let index = 0; index < 80; index++) {
+      refreshedBody = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+      if (refreshedBody.sessions?.find((session: any) => session.id === 'demo')?.events === 4) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     assert.equal(refreshedBody.sessions?.find((session: any) => session.id === 'demo')?.events, 4);
     const usageAfter = await (await fetch(`http://127.0.0.1:${port}/api/usage`)).json();
     assert.equal(usageAfter.sessions?.find((session: any) => session.id === 'demo')?.turns, 2);
@@ -6181,10 +6185,15 @@ test('local session controls plans and broken-skills cleanup HTTP routes enforce
     assert.deepEqual(await unreadResponse.json(), { ok: true, sessionId: 'session-a', unread: true });
     assert.equal(readUnreadMap(unreadPath).sessions['session-a']?.unread, true);
 
-    const stateResponse = await local('/api/state');
-    assert.equal(stateResponse.status, 200);
-    const state = await stateResponse.json() as any;
-    const localSession = state.locals.find((entry: any) => entry.id === 'session-a');
+    let state: any = null;
+    let localSession: any = null;
+    for (let index = 0; index < 80 && !localSession; index++) {
+      const stateResponse = await local('/api/state');
+      assert.equal(stateResponse.status, 200);
+      state = await stateResponse.json();
+      localSession = state.locals.find((entry: any) => entry.id === 'session-a');
+      if (!localSession) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
     assert.equal(localSession?.unread, true, JSON.stringify(localSession));
     assert.equal(localSession?.repoName, 'repo');
     assert.equal(localSession?.gitBranch, 'api-test');

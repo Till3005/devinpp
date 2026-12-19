@@ -86,6 +86,17 @@ interface CacheEntry {
 
 const taskCache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
+const TASK_CACHE_MAX = 300;
+
+function rememberTask(key: string, entry: CacheEntry) {
+  taskCache.delete(key);
+  taskCache.set(key, entry);
+  while (taskCache.size > TASK_CACHE_MAX) {
+    const oldest = taskCache.keys().next().value;
+    if (oldest === undefined) break;
+    taskCache.delete(oldest);
+  }
+}
 
 export async function cachedDbTask<T>(task: string, params: Record<string, unknown>, opts: { cacheKey: string; sigPaths: string[]; ttlMs?: number }): Promise<T> {
   const ttlMs = opts.ttlMs ?? 60_000;
@@ -98,7 +109,7 @@ export async function cachedDbTask<T>(task: string, params: Record<string, unkno
   let refresh = inflight.get(key) as Promise<T> | undefined;
   if (!refresh) {
     const base = runDbTask<T>(task, params).then((value) => {
-      taskCache.set(key, { sig: fileSignature(opts.sigPaths), at: Date.now(), value });
+      rememberTask(key, { sig: fileSignature(opts.sigPaths), at: Date.now(), value });
       return value;
     });
     const tracked = base.finally(() => {
@@ -112,6 +123,15 @@ export async function cachedDbTask<T>(task: string, params: Record<string, unkno
     return cached.value as T;
   }
   return refresh;
+}
+
+// Non-blocking variant of cachedDbTask for hot paths: returns the cached value
+// (fresh or stale) and always keeps a background refresh running. Callers pass a
+// degraded fallback for the cold-start window before the first result lands.
+export function peekDbTask<T>(task: string, params: Record<string, unknown>, opts: { cacheKey: string; sigPaths: string[]; ttlMs?: number }): T | null {
+  const cached = taskCache.get(`${task}:${opts.cacheKey}`);
+  void cachedDbTask<T>(task, params, opts).catch(() => {});
+  return cached ? (cached.value as T) : null;
 }
 
 export function resetDbTaskCache() {

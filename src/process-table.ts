@@ -70,7 +70,54 @@ export function getCachedProcessSnapshot(): ProcessSnapshot | null {
   return cached;
 }
 
+export interface ProcessPidInfo {
+  command: string;
+  ppid: number;
+}
+
+const pidEntryCache = new Map<number, { at: number; entry: ProcessPidInfo | null }>();
+const pidEntryInFlight = new Map<number, Promise<ProcessPidInfo | null>>();
+
+// Per-pid fallback for when the full snapshot is missing or empty. Async execFile
+// keeps the event loop free where the old execFileSync path stalled it.
+export function processEntryForPid(pid: number, snapshot?: ProcessSnapshot | null, opts: { maxAgeMs?: number } = {}): Promise<ProcessPidInfo | null> {
+  if (snapshot && snapshot.entries.length > 0) {
+    const entry = snapshot.byPid.get(pid);
+    return Promise.resolve(entry ? { command: entry.command, ppid: entry.ppid } : null);
+  }
+  const maxAgeMs = opts.maxAgeMs ?? 4000;
+  const hit = pidEntryCache.get(pid);
+  if (hit && Date.now() - hit.at < maxAgeMs) return Promise.resolve(hit.entry);
+  const inflight = pidEntryInFlight.get(pid);
+  if (inflight) return inflight;
+  const promise = new Promise<ProcessPidInfo | null>((resolve) => {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      pidEntryCache.set(pid, { at: Date.now(), entry: null });
+      resolve(null);
+      return;
+    }
+    execFile('ps', ['-p', String(pid), '-o', 'ppid=,command='], { encoding: 'utf8', timeout: 4000 }, (error, stdout) => {
+      let entry: ProcessPidInfo | null = null;
+      if (!error && typeof stdout === 'string') {
+        const match = stdout.split('\n').map((line) => line.trim()).find(Boolean)?.match(/^(\d+)\s+(.+)$/);
+        if (match) entry = { ppid: Number(match[1]), command: match[2] };
+      }
+      pidEntryCache.set(pid, { at: Date.now(), entry });
+      resolve(entry);
+    });
+  });
+  const tracked = promise.finally(() => {
+    if (pidEntryInFlight.get(pid) === tracked) pidEntryInFlight.delete(pid);
+  });
+  pidEntryInFlight.set(pid, tracked);
+  return tracked;
+}
+
 export function resetProcessSnapshotCache() {
   cached = null;
   inFlight = null;
+  pidEntryCache.clear();
+  pidEntryInFlight.clear();
 }

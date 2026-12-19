@@ -5,9 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addChainStep, addQueueItem, assertPromptCompleted, cancelQueueItems, cancelledItemBlocksAutoRescue, connectAuthed, deleteLocalSession, nextDispatchableChainItem, nextDispatchableQueueItem, interruptActiveTurn, readQueue, recoveryPrompt, renameLocalSession, updateQueueItem, withTimeout, writeQueue } from './actions.ts';
-import { appendEvent, readEvents } from './ledger.ts';
-import { usageFrom, stoppedStats, type NormalizedEvent } from './events.ts';
-import { detectAlerts } from './detectors.ts';
+import { appendEvent, readEvents, summarizeData, type LedgerComputedSummary } from './ledger.ts';
 import { CdpInjector } from './injector.ts';
 import { applyPolicy, loadPolicy, savePolicy, type PolicyMode } from './policy.ts';
 import { devinBinary, installedPluginIds, pluginCatalog, runDevinPlugins } from './plugins.ts';
@@ -15,8 +13,8 @@ import { officialCapabilitiesAsync } from './official.ts';
 import { loadFeatures, saveFeatures } from './features.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { readLiveHookStatuses, liveStatusDir } from './live-hooks.ts';
-import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, mergeDailyUsage, usageStops } from './usage.ts';
-import { readRecentBurnMetrics, type PassiveMetrics } from './passive-metrics.ts';
+import { aggregateUsageEvents, aggregateUsageEventsByModel, aggregateUsageStopsByModel, mergeDailyUsage } from './usage.ts';
+import type { BurnWindowMetrics, PassiveMetrics } from './passive-metrics.ts';
 import { MiddlewareHost } from './middleware.ts';
 import { compactStatePath, readCompactState } from './context-guard.ts';
 import { lifecycleNotificationCandidates, notificationStatePath, notifyOnce, readWebhookConfig, redactWebhookUrl, saveWebhookConfig, sendWebhookNotification } from './notify.ts';
@@ -32,7 +30,7 @@ import { listPromptPresets, upsertPromptPreset, deletePromptPreset, expandPrompt
 import { listTasks, createTask, updateTask, deleteTask, formatTaskPrompt } from './task-board.ts';
 import { readSessionPriorities, sessionPriority, setSessionPriority } from './priority.ts';
 import { checkForUpdate } from './update.ts';
-import { readLocalSessions, resolveRepoIdentity } from './local-sessions.ts';
+import { resolveRepoIdentity } from './local-sessions.ts';
 import { CACHE_KEEPALIVE_PROMPT, CACHE_KEEPALIVE_TTL_SEC, cacheKeepaliveDue, readCacheKeepaliveState, writeCacheKeepaliveState } from './cache-keeper.ts';
 import { addBookmark, readBookmarks, removeBookmark } from './bookmarks.ts';
 import { analyzeCloudUsageHistory } from './cloud-usage.ts';
@@ -50,8 +48,8 @@ import { buildFreshHandoffPrompt, listCapsules, readCapsule, readShieldAudit, up
 import { buildFixPromptFromReview, listReviewReports, readReviewReport, ReviewEngine } from './review-engine.ts';
 import { WorktreeFleet } from './worktree-fleet.ts';
 import { cleanSafeArtifacts, devinShareRoot, findSessionPlans, listMemoryVault, listPlanVault, readMemoryVaultFile, readPlanVaultFile } from './hygiene.ts';
-import { getProcessSnapshot, type ProcessSnapshot } from './process-table.ts';
-import { cachedDbTask, terminateDbWorker } from './db-tasks.ts';
+import { getProcessSnapshot, processEntryForPid, type ProcessSnapshot } from './process-table.ts';
+import { cachedDbTask, peekDbTask, terminateDbWorker } from './db-tasks.ts';
 import { auditDesktopHealth, auditDevinProcessesCached, auditDevinSkills, cleanBrokenSkillSymlinks } from './diagnostics.ts';
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
@@ -189,27 +187,12 @@ function publishSse(event: string, data: unknown) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
-function processEntryForPid(pid: number, snapshot?: ProcessSnapshot | null): { command: string; ppid: number } | null {
-  if (snapshot && snapshot.entries.length > 0) {
-    const entry = snapshot.byPid.get(pid);
-    return entry ? { command: entry.command, ppid: entry.ppid } : null;
-  }
-  try {
-    process.kill(pid, 0);
-    const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
-    const ppid = Number(execFileSync('ps', ['-p', String(pid), '-o', 'ppid='], { encoding: 'utf8' }).trim());
-    return { command, ppid };
-  } catch {
-    return null;
-  }
-}
-
-function liveAcpLock(id: string, snapshot?: ProcessSnapshot | null): { pid: number; ppid: number } | null {
+async function liveAcpLock(id: string, snapshot?: ProcessSnapshot | null): Promise<{ pid: number; ppid: number } | null> {
   const path = join(process.env.HOME ?? '', '.local/share/devin/cli/session_locks', `${id}.lock`);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const entry = processEntryForPid(pid, snapshot);
+  const entry = await processEntryForPid(pid, snapshot);
   if (!entry) return null;
   if (!entry.command.includes('devin') || !entry.command.includes('acp')) return null;
   return Number.isInteger(entry.ppid) ? { pid, ppid: entry.ppid } : null;
@@ -219,14 +202,14 @@ function watchPidPath(id: string) {
   return join(ledgerDir, `${id}.watch.pid`);
 }
 
-function liveWatcherPid(id: string, snapshot?: ProcessSnapshot | null): number | null {
+async function liveWatcherPid(id: string, snapshot?: ProcessSnapshot | null): Promise<number | null> {
   const child = watchers.get(id);
   if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
   const path = watchPidPath(id);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const entry = processEntryForPid(pid, snapshot);
+  const entry = await processEntryForPid(pid, snapshot);
   if (entry && entry.command.includes('cli.ts') && entry.command.includes('watch') && entry.command.includes(id)) return pid;
   try { unlinkSync(path); } catch {
   }
@@ -237,27 +220,27 @@ function dispatchPidPath(id: string) {
   return join(ledgerDir, `${id}.dispatch.pid`);
 }
 
-function liveDispatchPid(id: string, snapshot?: ProcessSnapshot | null): number | null {
+async function liveDispatchPid(id: string, snapshot?: ProcessSnapshot | null): Promise<number | null> {
   const child = dispatches.get(id);
   if (child && child.exitCode === null && child.signalCode === null) return child.pid ?? null;
   const path = dispatchPidPath(id);
   if (!existsSync(path)) return null;
   const pid = Number(readFileSync(path, 'utf8').trim());
   if (!Number.isInteger(pid) || pid <= 0) return null;
-  const entry = processEntryForPid(pid, snapshot);
+  const entry = await processEntryForPid(pid, snapshot);
   if (entry && entry.command.includes('cli.ts') && entry.command.includes('queue') && entry.command.includes('dispatch') && entry.command.includes(id)) return pid;
   try { unlinkSync(path); } catch {
   }
   return null;
 }
 
-function anyLiveDispatch(snapshot?: ProcessSnapshot | null) {
+async function anyLiveDispatch(snapshot?: ProcessSnapshot | null) {
   for (const child of dispatches.values()) {
     if (child.exitCode === null && child.signalCode === null) return true;
   }
   try {
     for (const file of readdirSync(ledgerDir).filter((f) => f.endsWith('.dispatch.pid'))) {
-      if (liveDispatchPid(file.replace(/\.dispatch\.pid$/, ''), snapshot)) return true;
+      if (await liveDispatchPid(file.replace(/\.dispatch\.pid$/, ''), snapshot)) return true;
     }
   } catch {
   }
@@ -320,15 +303,15 @@ export function queueDesktopRateLimitRecovery(queuePath: string, targets: string
   return targets.length;
 }
 
-function startQueueDispatch(id: string, queuePath: string) {
+async function startQueueDispatch(id: string, queuePath: string) {
   const sessionItems = readQueue(queuePath).filter((q) => q.sessionId === id);
   const pending = sessionItems.filter((q) => q.state === 'pending');
   if (!pending.length) throw new Error('no pending queue item');
   const item = nextDispatchableChainItem(sessionItems, id) ?? nextDispatchableQueueItem(pending);
   if (!item) throw new Error('no dispatchable queue item');
-  const running = liveDispatchPid(id);
+  const running = await liveDispatchPid(id);
   if (running) return { already: true, item, pid: running };
-  if (anyLiveDispatch()) throw new Error('another rescue dispatch is already running');
+  if (await anyLiveDispatch()) throw new Error('another rescue dispatch is already running');
   const logPath = join(ledgerDir, `${id}.dispatch.log`);
   const logFd = openSync(logPath, 'w');
   const child = spawn(process.execPath, [join(srcDir, 'cli.ts'), 'queue', 'dispatch', id, `--queue=${queuePath}`, `--out=${join(ledgerDir, `${id}.jsonl`)}`, '--yes'], { detached: true, stdio: ['ignore', logFd, logFd] });
@@ -347,8 +330,8 @@ function startQueueDispatch(id: string, queuePath: string) {
   return { already: false, item, pid: child.pid };
 }
 
-function spawnWatcher(id: string, force = false) {
-  const running = liveWatcherPid(id);
+async function spawnWatcher(id: string, force = false) {
+  const running = await liveWatcherPid(id);
   if (running) return { already: true, pid: running };
   const outPath = join(ledgerDir, `${id}.jsonl`);
   const logPath = join(ledgerDir, `${id}.watch.log`);
@@ -431,7 +414,7 @@ async function scanAutoContinuity() {
       if (!slots) break;
       if ((autoWatchRetryAt.get(local.id) ?? 0) > now) continue;
       if (watchLockUntil(ledgerDir, local.id, now)) continue;
-      const started = spawnWatcher(local.id);
+      const started = await spawnWatcher(local.id);
       autoWatchRetryAt.set(local.id, now + 60_000);
       if (!started.already) {
         slots -= 1;
@@ -482,75 +465,7 @@ async function scanCacheKeepalive() {
 
 let listCache: { at: number; sessions: any[]; error?: string } = { at: 0, sessions: [] };
 
-function summarizeData(events: NormalizedEvent[]) {
-  const usages = events.filter((e) => e.type === 'usage').map(usageFrom);
-  const stops = events.filter((e) => e.type === 'agent_stopped').map(stoppedStats);
-  const lastUsage = usages.at(-1);
-  const lastStop = stops.at(-1);
-  const compactionEvent = events.filter((e) => e.method === '_cognition.ai/compaction').at(-1);
-  const compactionStatus = compactionEvent?.data && typeof compactionEvent.data === 'object' ? String((compactionEvent.data as any).status ?? '') : '';
-  return {
-    events: events.length,
-    compaction: compactionEvent ? { lastResult: compactionStatus || undefined, lastAttemptAt: compactionEvent.at } : undefined,
-    ctx: lastUsage ? { used: lastUsage.used, size: lastUsage.size, input: lastUsage.inputTokens, output: lastUsage.outputTokens, cache: lastUsage.cachedReadTokens ?? lastStop?.cachedInputTokens ?? 0 } : null,
-    turn: lastStop ? { model: lastStop.modelLabel, ttftMs: lastStop.ttftMs, tps: lastStop.tokensPerSec, cause: lastStop.cause } : null,
-    alerts: detectAlerts(events).map((a) => ({ severity: a.severity, kind: a.kind, message: a.message, at: a.at, resetSeconds: a.evidence?.resetSeconds })),
-    cost: costFrom(events),
-    lastAt: events.at(-1)?.at ?? null,
-  };
-}
-
-interface LedgerComputedSummary {
-  key: string;
-  summary: ReturnType<typeof summarizeData>;
-  usage: ReturnType<typeof aggregateUsageEvents>;
-  usageByModel: ReturnType<typeof aggregateUsageEventsByModel>;
-  usageStopRows: ReturnType<typeof usageStops>['stops'];
-}
-
-const ledgerComputedCache = new Map<string, LedgerComputedSummary>();
-
-function ledgerVersionKey(stat: NonNullable<ReturnType<typeof statSync>>) {
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-}
-
-function computedLedgerSummary(path: string) {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const key = ledgerVersionKey(statSync(path));
-    const cached = ledgerComputedCache.get(path);
-    if (cached?.key === key) return cached;
-    const events = readEvents(path);
-    if (ledgerVersionKey(statSync(path)) !== key) continue;
-    const usageStopRows = usageStops(events).stops;
-    const computed = { key, summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageStopsByModel(usageStopRows), usageStopRows };
-    if (ledgerComputedCache.size > 200) ledgerComputedCache.clear();
-    ledgerComputedCache.set(path, computed);
-    return computed;
-  }
-  const events = readEvents(path);
-  const usageStopRows = usageStops(events).stops;
-  return { key: 'uncached', summary: summarizeData(events), usage: aggregateUsageEvents(events), usageByModel: aggregateUsageStopsByModel(usageStopRows), usageStopRows };
-}
-
-function costFrom(events: NormalizedEvent[]) {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const d: any = events[i].data;
-    const acu = d?.['cognition.ai/totalAcuCost'] ?? d?._meta?.['cognition.ai/totalAcuCost'] ?? d?.totalAcuCost;
-    const credit = d?.['cognition.ai/totalCreditCost'] ?? d?._meta?.['cognition.ai/totalCreditCost'] ?? d?.totalCreditCost;
-    if (acu !== undefined || credit !== undefined) return { acu: acu ?? 0, credit: credit ?? 0 };
-  }
-  return null;
-}
-
-function localSessions(): any[] {
-  try {
-    const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
-    if (!existsSync(dbPath)) return [];
-    return readLocalSessions(dbPath);
-  } catch {
-    return [];
-  }
-}
+const EMPTY_LEDGER_COMPUTED = () => ({ summary: summarizeData([]), usage: aggregateUsageEvents([]) });
 
 function ledgerSessions() {
   if (!existsSync(ledgerDir)) return [];
@@ -632,35 +547,36 @@ async function buildState() {
   const priorities = readSessionPriorities();
   const ids = new Set<string>([...ledgerSessions()]);
   for (const s of live.sessions) ids.add(String((s as any).sessionId ?? (s as any).id ?? (s as any).name));
-  const sessions = [...ids].filter(Boolean).map((id) => {
+  const sessions = await Promise.all([...ids].filter(Boolean).map(async (id) => {
     const path = join(ledgerDir, `${id}.jsonl`);
-    const computed = existsSync(path) ? computedLedgerSummary(path) : { summary: summarizeData([]), usage: aggregateUsageEvents([]) };
+    const computed = (existsSync(path) ? peekLedgerSummary(path) : null) ?? EMPTY_LEDGER_COMPUTED();
     const summary = computed.summary;
     const compactState = readCompactState(compactStatePath(path));
     return {
       id,
-      watching: liveWatcherPid(id, psSnapshot) !== null,
+      watching: (await liveWatcherPid(id, psSnapshot)) !== null,
       live: live.sessions.some((s: any) => String(s.sessionId ?? s.id ?? s.name) === id),
       ...summary,
       usage: computed.usage,
       compaction: compactState.lastResult ? compactState : summary.compaction,
       priority: sessionPriority(id, priorities),
     };
-  });
+  }));
   const sessionById = new Map(sessions.map((s) => [s.id, s]));
   const nowSec = Math.floor(Date.now() / 1000);
-  const localRows = localSessions();
+  const localState = peekLocalState(nowSec);
+  const localRows = localState.locals;
+  const burnMetrics = localState.burn;
   const cacheState = readCacheKeepaliveState(ledgerDir);
-  const burnMetrics = readRecentBurnMetrics(join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db'), localRows.map((l) => l.id), nowSec);
   const modelCatalog = await readModelCatalogAsync();
   const liveHooks = readLiveHookStatuses();
   const unreadState = readUnreadMap();
-  const locals = localRows.map((l) => {
+  const locals = await Promise.all(localRows.map(async (l) => {
     const ledger = sessionById.get(l.id);
     const liveHook = liveHooks.get(l.id) ?? null;
-    const watcherPid = liveWatcherPid(l.id, psSnapshot);
+    const watcherPid = await liveWatcherPid(l.id, psSnapshot);
     const watching = ledger?.watching ?? watcherPid !== null;
-    const lock = liveAcpLock(l.id, psSnapshot);
+    const lock = await liveAcpLock(l.id, psSnapshot);
     const lockOwner = lock ? (lock.ppid === watcherPid ? 'devinpp' : 'external') : null;
     const catalogEntry = findModelCatalogEntry(modelCatalog.entries, l.model);
     const contextWindow = ledger?.ctx?.size ?? catalogEntry?.contextTokens ?? null;
@@ -692,7 +608,7 @@ async function buildState() {
     if (burn.level !== 'none') assessment.risks.push(...burn.reasons);
     const repoIdentity = resolveRepoIdentity(l.working_directory);
     return { ...l, repoName: repoIdentity.repoName, gitBranch: repoIdentity.gitBranch, repoRoot: repoIdentity.repoRoot, unread: unreadState.sessions[l.id]?.unread === true, liveHook, watching, watcherPid, watcherSince, lockPid: lock?.pid ?? null, lockOwner, contextWindow, modelFree, modelCatalog: catalogEntry ? { uid: catalogEntry.uid, label: catalogEntry.label, free: catalogEntry.free, contextTokens: catalogEntry.contextTokens } : null, assessment, burn, burnWindow, priority: sessionPriority(l.id, priorities), cacheKeepaliveAuto: cacheState.sessions?.[l.id]?.auto === true };
-  });
+  }));
   const visibleLocals = locals.filter((l) => !probeSessionIds(readProbeState(ledgerDir)).has(l.id));
   const activeFreeIds = visibleLocals.filter((l) => l.modelFree === true && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active' || l.watching || (l.lockPid && l.lockOwner === 'external'))).map((l) => l.id);
   const globalRisks = [];
@@ -732,7 +648,7 @@ async function buildState() {
   }
   const queuePath = join(ledgerDir, 'queue.json');
   const queue = readQueue(queuePath);
-  const dispatching = [...new Set(queue.filter((q) => q.state === 'pending' && liveDispatchPid(q.sessionId, psSnapshot) !== null).map((q) => q.sessionId))];
+  const dispatching = [...new Set((await Promise.all(queue.filter((q) => q.state === 'pending').map(async (q) => ((await liveDispatchPid(q.sessionId, psSnapshot)) !== null ? q.sessionId : null)))).filter((id): id is string => id !== null))];
   const pedPolicy = loadPedPolicy();
   const doomLoopSessions = visibleLocals.filter((local) => local.liveHook?.doomLoop?.active === true).length;
   const shieldBlocks = visibleLocals.reduce((total, local) => total + Math.max(0, Number(local.liveHook?.shieldBlocks ?? 0) || 0), 0);
@@ -1114,20 +1030,6 @@ function localSessionModel(id: string) {
   }
 }
 
-function localSessionModelMap() {
-  const dbPath = join(process.env.HOME ?? '', '.local/share/devin/cli/sessions.db');
-  const models = new Map<string, string>();
-  try {
-    const db = new DatabaseSync(dbPath, { readOnly: true });
-    for (const row of db.prepare('SELECT id, model FROM sessions').all() as Array<{ id?: string; model?: string }>) {
-      if (row.id && row.model) models.set(row.id, row.model);
-    }
-    db.close();
-  } catch {
-  }
-  return models;
-}
-
 function sessionsDbSigPaths(dbPath: string) {
   return [dbPath, `${dbPath}-wal`, `${dbPath}-shm`];
 }
@@ -1136,18 +1038,51 @@ function passiveMetricsViaWorker(dbPath: string): Promise<Map<string, PassiveMet
   return cachedDbTask<Map<string, PassiveMetrics>>('passive-metrics', { dbPath }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath) });
 }
 
-function usageReport(passiveMetrics: Map<string, PassiveMetrics>) {
+interface LocalDbState {
+  locals: any[];
+  burn: Map<string, BurnWindowMetrics>;
+}
+
+function localStateViaWorker(dbPath: string, nowSec: number): Promise<LocalDbState> {
+  return cachedDbTask<LocalDbState>('local-state', { dbPath, nowSec }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath), ttlMs: 15_000 });
+}
+
+function peekLocalState(nowSec: number): LocalDbState {
+  const dbPath = localSessionsDbPath();
+  return peekDbTask<LocalDbState>('local-state', { dbPath, nowSec }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath), ttlMs: 15_000 }) ?? { locals: [], burn: new Map() };
+}
+
+function ledgerSummaryViaWorker(path: string): Promise<LedgerComputedSummary> {
+  return cachedDbTask<LedgerComputedSummary>('ledger-summary', { path }, { cacheKey: path, sigPaths: [path] });
+}
+
+// Cached snapshot only: a changed file triggers a background recompute and this
+// build serves the previous summary, so a request never waits on a parse.
+function peekLedgerSummary(path: string): LedgerComputedSummary | null {
+  return peekDbTask<LedgerComputedSummary>('ledger-summary', { path }, { cacheKey: path, sigPaths: [path] });
+}
+
+function sessionModelsViaWorker(dbPath: string): Promise<Map<string, string>> {
+  return cachedDbTask<Map<string, string>>('local-session-models', { dbPath }, { cacheKey: dbPath, sigPaths: sessionsDbSigPaths(dbPath) });
+}
+
+async function usageReport(passiveMetrics: Map<string, PassiveMetrics>) {
   const sessions = [];
   const ids = new Set([...ledgerSessions(), ...passiveMetrics.keys()]);
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
   const catalog = readModelCatalog();
-  const configuredModels = localSessionModelMap();
+  const [configuredModels, ledgerSummaries] = await Promise.all([
+    sessionModelsViaWorker(localSessionsDbPath()),
+    Promise.all([...ids].map(async (id) => {
+      const path = join(ledgerDir, `${id}.jsonl`);
+      return [id, existsSync(path) ? await ledgerSummaryViaWorker(path).catch(() => null) : null] as const;
+    })),
+  ]);
   const computedById = new Map<string, LedgerComputedSummary>();
+  for (const [id, computed] of ledgerSummaries) if (computed) computedById.set(id, computed);
   for (const id of ids) {
-    const path = join(ledgerDir, `${id}.jsonl`);
-    const ledgerComputed = existsSync(path) ? computedLedgerSummary(path) : null;
+    const ledgerComputed = computedById.get(id) ?? null;
     const computed = ledgerComputed ?? { usage: aggregateUsageEvents([]), usageByModel: aggregateUsageEventsByModel([]), usageStopRows: [] };
-    if (ledgerComputed) computedById.set(id, ledgerComputed);
     const internal = probeIds.has(id);
     const passive = passiveMetrics.get(id);
     const usage = mergePassiveMetrics(structuredClone(computed.usage), passive);
@@ -2370,8 +2305,8 @@ export function serve(opts: StartServerOpts = {}) {
         const sessionId = validApiSessionId(patch.sessionId);
         if (!sessionId) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         if (patch.confirm !== true && patch.confirmId !== sessionId) return jsonFor(req, res, { error: 'confirm must be true or confirmId must exactly match sessionId' }, 400);
-        const watcherPid = liveWatcherPid(sessionId);
-        const lock = liveAcpLock(sessionId);
+        const watcherPid = await liveWatcherPid(sessionId);
+        const lock = await liveAcpLock(sessionId);
         if (watcherPid || (lock && lock.ppid !== watcherPid)) return jsonFor(req, res, { error: 'session is still watched or locked; stop watchers/close Desktop first' }, 409);
         await middleware.beforeAction({ type: 'session/delete', sessionId });
         const exportPath = bestEffortSessionExport(sessionId);
@@ -2659,7 +2594,7 @@ export function serve(opts: StartServerOpts = {}) {
         if (!turnRunner) return jsonFor(req, res, { error: 'turn runner unavailable' }, 500);
         const sessionId = validApiSessionId(String(patch.sessionId ?? ''));
         if (!sessionId) return jsonFor(req, res, { error: 'invalid session' }, 400);
-        const local = localSessions().find((row) => row.id === sessionId) ?? null;
+        const local = (await localStateViaWorker(localSessionsDbPath(), Math.floor(Date.now() / 1000))).locals.find((row) => row.id === sessionId) ?? null;
         const rawCwd = typeof patch.cwd === 'string' && patch.cwd.trim() ? patch.cwd : local?.working_directory;
         if (typeof rawCwd !== 'string' || !rawCwd.trim()) return jsonFor(req, res, { error: 'session workspace not found' }, 404);
         let cwd: string;
@@ -2755,7 +2690,7 @@ export function serve(opts: StartServerOpts = {}) {
         if (!id) return jsonFor(req, res, { error: 'invalid sessionId' }, 400);
         const queuePath = join(ledgerDir, 'queue.json');
         try {
-          const started = startQueueDispatch(id, queuePath);
+          const started = await startQueueDispatch(id, queuePath);
           return jsonFor(req, res, { ok: true, already: started.already, pending: !started.already, item: started.item });
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
@@ -2839,8 +2774,8 @@ export function serve(opts: StartServerOpts = {}) {
       if (url.pathname === '/api/watch' && req.method === 'POST') {
         const id = validApiSessionId(url.searchParams.get('session'));
         if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
-        if (liveWatcherPid(id) !== null) return jsonFor(req, res, { ok: true, already: true });
-        const started = spawnWatcher(id, url.searchParams.get('force') === '1');
+        if ((await liveWatcherPid(id)) !== null) return jsonFor(req, res, { ok: true, already: true });
+        const started = await spawnWatcher(id, url.searchParams.get('force') === '1');
         const child = started.child!;
         const logPath = started.logPath!;
         for (let i = 0; i < 40; i++) {
@@ -2861,7 +2796,7 @@ export function serve(opts: StartServerOpts = {}) {
         if (!id) return jsonFor(req, res, { error: 'invalid session' }, 400);
         const child = watchers.get(id);
         child?.kill();
-        const pid = liveWatcherPid(id);
+        const pid = await liveWatcherPid(id);
         if (pid && pid !== child?.pid) {
           try { process.kill(pid); } catch {
           }
@@ -3047,7 +2982,7 @@ export function serve(opts: StartServerOpts = {}) {
   const rescueScheduler = setInterval(() => {
     void (async () => {
       const psSnap = await getProcessSnapshot();
-      if (anyLiveDispatch(psSnap)) return;
+      if (await anyLiveDispatch(psSnap)) return;
     const queuePath = join(ledgerDir, 'queue.json');
     const item = chooseAutoDispatchItem(readQueue(queuePath));
     if (item && !probeInFlight) {
@@ -3069,7 +3004,7 @@ export function serve(opts: StartServerOpts = {}) {
             return;
           }
           const currentItem = chooseAutoDispatchItem(readQueue(queuePath));
-          if (currentItem) startQueueDispatch(currentItem.sessionId, queuePath);
+          if (currentItem) await startQueueDispatch(currentItem.sessionId, queuePath);
         } catch (e) { console.error(`auto-rescue dispatch failed for ${item.sessionId}: ${e instanceof Error ? e.message : String(e)}`); }
         finally { probeInFlight = false; }
       })();
@@ -3078,6 +3013,7 @@ export function serve(opts: StartServerOpts = {}) {
   }, rescueScanMs);
   rescueScheduler.unref();
   void refreshLiveSessions();
+  void localStateViaWorker(localSessionsDbPath(), Math.floor(Date.now() / 1000)).catch(() => {});
   server.on('close', () => {
     clearInterval(lagSampler);
     clearInterval(notificationScanner);
