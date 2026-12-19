@@ -7090,6 +7090,47 @@ test('phase i: index is the w3 responsive hybrid shell with quiet home and promp
   assert.match(ui, /qrow/);
 });
 
+test('phase k: sidebar⇄topbar morph — one nav element relocates under a view transition', () => {
+  const ui = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  // one #nav-seg element, moved between .top and #side .side-scroll — never rebuilt
+  assert.equal((ui.match(/id="nav-seg"/g) || []).length, 1, 'exactly one nav element in the DOM');
+  assert.match(ui, /class="sidebar" id="side" hidden/);
+  assert.match(ui, /class="side-top" data-drag-region/);
+  assert.match(ui, /class="side-scroll"/);
+  assert.match(ui, /class="side-foot"/);
+  assert.match(ui, /id="sideEdge"/);
+  assert.match(ui, /id="crumb" hidden/);
+  assert.match(ui, /class="nav-hl" hidden/);
+  // activation: navPick override else auto at 1024, persisted
+  assert.match(ui, /matchMedia\('\(min-width: 1024px\)'\)/);
+  assert.match(ui, /devinpp\.navLayout/);
+  assert.match(ui, /navPick \? navPick === 'side' : SIDE_QUERY\.matches/);
+  assert.match(ui, /toggleSideNav/);
+  assert.match(ui, /e\.metaKey && e\.ctrlKey.*e\.code !== 'KeyS'|KeyS/);
+  // relocation, not duplication: the same nodes append between homes
+  assert.match(ui, /side\.querySelector\('\.side-scroll'\)\.append\(nav\)/);
+  assert.match(ui, /\.side-top'\)\.append\(btn, brand\)/);
+  assert.match(ui, /\$\('\.top'\)\.prepend\(btn, brand\)/);
+  // view-transition wiring, spring easing, reduced-motion fallback
+  assert.match(ui, /document\.startViewTransition/);
+  assert.match(ui, /nav-morph/);
+  assert.match(ui, /view-transition-name: side/);
+  assert.match(ui, /view-transition-name: nav-home/);
+  assert.match(ui, /view-transition-name: nav-usage/);
+  assert.match(ui, /::view-transition-group\(\*\)/);
+  assert.match(ui, /@keyframes side-in/);
+  assert.match(ui, /@keyframes side-out/);
+  assert.match(ui, /prefers-reduced-motion/);
+  assert.match(ui, /MORPH_MAX = 1500/);
+  // content shift + flat geometry + drag-resize persistence
+  assert.match(ui, /body\.side-nav \{ --side-w: 212px; padding-left: var\(--side-w\)/);
+  assert.match(ui, /body\.side-nav \.top \{ left: var\(--side-w\)/);
+  assert.match(ui, /SIDE_MIN = 168, SIDE_MAX = 320/);
+  assert.match(ui, /devinpp\.sideWidth/);
+  assert.match(ui, /col-resize/);
+  assert.match(ui, /innerWidth \* 0\.36/);
+});
+
 test('phase i: hud is the h2 whisper pill plus raycast palette with inline t-n task board', () => {
   assert.match(HUD_PAYLOAD, /devinpp-cmd-palette/);
   assert.match(HUD_PAYLOAD, /\/api\/tasks/);

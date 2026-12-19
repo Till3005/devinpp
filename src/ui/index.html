@@ -70,6 +70,8 @@
 
 
 
+
+
   :root {
     color-scheme: dark;
     --bg: rgb(20 20 20);
@@ -1344,10 +1346,109 @@
   .top.tight .brand-word { display: none; }
   .top.inrow .seg { position: relative; left: auto; top: auto; transform: none; margin: 0 auto; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
   .top.inrow .seg::-webkit-scrollbar { display: none; }
-  /* compact-nav toggle: the switch folds into one pop-up menu */
+  /* compact-nav toggle: the switch folds into one pop-up menu (top mode only) */
   #nav-collapsed-btn { display: none; }
-  body.nav-collapsed .seg { display: none; }
-  body.nav-collapsed #nav-collapsed-btn { display: inline-flex; }
+  body.nav-collapsed:not(.side-nav) .seg { display: none; }
+  body.nav-collapsed:not(.side-nav) #nav-collapsed-btn { display: inline-flex; }
+  body.side-nav #nav-collapsed-btn { display: none !important; }
+
+  /* ================= sidebar ⇄ topbar — magpie's one-nav relocation ================= */
+  body.side-nav { --side-w: 212px; padding-left: var(--side-w); }
+  @media (max-width: 859px) { body.side-nav { --side-w: 184px; } }
+  body.side-nav .top { left: var(--side-w); }
+  body.side-nav #conn-banner { left: var(--side-w); }
+  body.side-nav .mbar { display: none !important; }
+  #side {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 10; width: var(--side-w);
+    display: flex; flex-direction: column;
+    background: var(--bg); border-right: .5px solid var(--line);
+  }
+  #side[hidden] { display: none; }
+  /* the edge drags the sidebar wider or narrower, as a Mac app's does */
+  .side-edge { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 1; cursor: col-resize; touch-action: none; }
+  .side-edge:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 4px; }
+  body.side-drag, body.side-drag * { cursor: col-resize !important; user-select: none; }
+  /* the sidebar's top row is the title bar's left end: toggle then brand,
+     under the traffic lights in a native frame (same inset as .top) */
+  .side-top { flex: none; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 14px 0 12px; }
+  .side-top .brand { min-width: 0; }
+  .side-top .brand-word { overflow: hidden; text-overflow: ellipsis; }
+  .side-top.tight .brand-word { display: none; }
+  body.native-mac .side-top {
+    height: calc(50px / var(--zoom, 1));
+    padding: calc(2px / var(--zoom, 1)) 8px 0 calc(82px / var(--zoom, 1));
+    -webkit-app-region: drag; app-region: drag;
+  }
+  body.native-mac .side-top button { -webkit-app-region: no-drag; app-region: no-drag; }
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 10px; scrollbar-width: none; }
+  .side-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .side-foot { flex: none; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; border-top: .5px solid var(--line-2); }
+  .side-foot > * { flex: none; }
+
+  /* the same #nav-seg, vertical in the sidebar */
+  body.side-nav #nav-seg {
+    position: relative; left: auto; top: auto; transform: none; margin: 0;
+    display: flex; flex-direction: column; align-items: stretch; gap: 1px;
+    padding: 0; border-radius: 0; background: transparent; box-shadow: none;
+  }
+  body.side-nav #nav-dyn { display: contents; }
+  body.side-nav #nav-seg > button, body.side-nav #nav-dyn > button {
+    width: 100%; height: 29px; padding: 0 9px; border-radius: 6px;
+    font-size: 12.5px; font-weight: 450; color: var(--fg-2);
+    justify-content: flex-start; text-align: left; gap: 7px;
+  }
+  body.side-nav #nav-seg :is(button, .nav-badge) { flex: none; }
+  body.side-nav #nav-seg button .nav-badge { margin-left: auto; }
+  body.side-nav #nav-seg button:hover:not(.on) { background: var(--pill); color: var(--fg); }
+  body.side-nav #nav-seg button.on { color: var(--fg); font-weight: 550; }
+  body.side-nav #nav-seg > .thumb { display: none; }
+  /* the open view's row: one lamp that glides vertically (navHlGo) */
+  .nav-hl { display: none; }
+  body.side-nav #nav-seg > .nav-hl:not([hidden]) {
+    display: block; position: absolute; z-index: 0; top: 0; left: 0; right: 0; height: 29px;
+    border-radius: 6px; background: var(--seg-thumb); box-shadow: var(--thumb-shadow);
+    pointer-events: none; will-change: transform;
+    transition: transform .28s cubic-bezier(.32,.72,.35,1), height .28s cubic-bezier(.32,.72,.35,1);
+  }
+  /* the open page's name sits quietly where the brand was (magpie #crumb) */
+  #crumb { display: none; font-size: 12.5px; font-weight: 550; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  body.side-nav #crumb { display: block; }
+  /* quiet rows in the foot: settings gear gets its label, the pill flattens */
+  .side-l { display: none; }
+  body.side-nav .side-foot > .icon {
+    width: 100%; height: 28px; border-radius: 6px; padding: 0 8px;
+    justify-content: flex-start; gap: 9px; color: var(--fg-2);
+  }
+  body.side-nav .side-foot > .icon .side-l { display: inline; font-size: 12.5px; }
+  body.side-nav .side-foot .conn-pill {
+    margin: 0; width: 100%; height: 28px; border-radius: 6px; padding: 0 8px;
+    background: transparent; justify-content: flex-start; font-size: 12px;
+  }
+  body.side-nav .side-foot .conn-pill:hover { background: var(--pill); }
+
+  /* the silk: View Transitions, one flight per named piece (navMorph) */
+  :root { --morph-t: .32s; --morph-ease: cubic-bezier(.77, 0, .175, 1); }
+  .nav-morph #side { view-transition-name: side; }
+  .nav-morph .brand { view-transition-name: brand; }
+  .nav-morph #sideToggle { view-transition-name: side-toggle; }
+  .nav-morph .top .top-actions { view-transition-name: actions; }
+  .nav-morph #nav-seg > button[data-tab="home"] { view-transition-name: nav-home; }
+  .nav-morph #nav-seg > button[data-tab="sessions"] { view-transition-name: nav-sessions; }
+  .nav-morph #nav-seg > button[data-tab="prompts"] { view-transition-name: nav-prompts; }
+  .nav-morph #nav-seg > button[data-tab="boost"] { view-transition-name: nav-boost; }
+  .nav-morph #nav-seg > button[data-tab="usage"] { view-transition-name: nav-usage; }
+  .nav-morph #nav-dyn { view-transition-name: nav-dyn; }
+  ::view-transition-group(*) { z-index: 1; animation-duration: var(--morph-t); animation-timing-function: var(--morph-ease); }
+  ::view-transition-old(*), ::view-transition-new(*) { inline-size: auto; block-size: auto; }
+  ::view-transition-group(root), ::view-transition-group(side) { z-index: 0; }
+  ::view-transition-old(actions), ::view-transition-new(actions) { inset-inline-start: auto; inset-inline-end: 0; }
+  ::view-transition-old(side):only-child { animation: side-out var(--morph-t) var(--morph-ease) both; }
+  ::view-transition-new(side):only-child { animation: side-in var(--morph-t) var(--morph-ease) both; }
+  @keyframes side-in { from { transform: translateX(-100%); } }
+  @keyframes side-out { to { transform: translateX(-100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-hl, .seg .thumb { transition: none !important; }
+  }
   /* conn banner rides fixed under the glass bar */
   #conn-banner { position: fixed; top: var(--top-h); left: 0; right: 0; z-index: 55; }
   #conn-banner:empty { display: none; }
@@ -1605,12 +1706,13 @@
 </style>
 <body data-tab="home">
 <header class="top" id="top" data-drag-region="true">
-  <button class="icon" id="sideToggle" data-no-drag="true" onclick="toggleSidebar()" title="紧凑导航 (⇧⌘B)">
+  <button class="icon" id="sideToggle" data-no-drag="true" onclick="toggleSideNav()" title="切换边栏 (⌃⌘S)">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="1.8" y="2.5" width="12.4" height="11" rx="2.5"/><path d="M6 2.5v11M9.5 6l2 2-2 2" stroke-linejoin="round"/></svg>
   </button>
   <span class="brand"><svg viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-top" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-top)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg><span class="brand-word">Devin++</span></span>
+  <span id="crumb" hidden></span>
   <button class="mp-pop-btn" id="nav-collapsed-btn" data-no-drag="true" onclick="openNavMenu(this)"><span id="nav-collapsed-label">总览</span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2.6 3.6 2.4-2 2.4 2"/><path d="m2.6 6.4 2.4 2 2.4-2"/></svg></button>
-  <nav class="seg" id="nav-seg" aria-label="视图切换"><span class="thumb" id="nav-thumb"></span>
+  <nav class="seg" id="nav-seg" aria-label="视图切换"><span class="thumb" id="nav-thumb"></span><i class="nav-hl" hidden></i>
     <button data-tab="home" onclick="switchTab('home')">总览</button>
     <button data-tab="sessions" onclick="switchTab('sessions')">会话<span class="nav-badge" id="nav-attention-badge" hidden></span></button>
     <button data-tab="prompts" onclick="switchTab('prompts')">模板</button>
@@ -1623,9 +1725,15 @@
     <button class="icon" data-no-drag="true" data-tab="search" onclick="openPalette()" title="搜索或跳转 (⌘K)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg></button>
     <button class="icon theme-toggle" data-no-drag="true" onclick="toggleTheme()" title="切换主题" aria-label="切换主题"></button>
     <button class="icon" id="mp-refresh" data-no-drag="true" onclick="mpRefresh()" title="刷新"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/><path d="M13.7 2.2v2.6h-2.6"/></svg></button>
-    <button class="icon" data-no-drag="true" data-tab="settings" onclick="switchTab('settings')" title="设置"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.4"/><path d="M12.6 9.6a1.05 1.05 0 0 0 .21 1.16l.04.04a1.27 1.27 0 1 1-1.8 1.8l-.04-.04a1.05 1.05 0 0 0-1.16-.21 1.05 1.05 0 0 0-.64.96v.06a1.27 1.27 0 1 1-2.54 0v-.03a1.05 1.05 0 0 0-.69-.96 1.05 1.05 0 0 0-1.16.21l-.04.04a1.27 1.27 0 1 1-1.8-1.8l.04-.04A1.05 1.05 0 0 0 4.7 9.6a1.05 1.05 0 0 0-.96-.64h-.06a1.27 1.27 0 1 1 0-2.54h.03a1.05 1.05 0 0 0 .96-.69 1.05 1.05 0 0 0-.21-1.16l-.04-.04a1.27 1.27 0 1 1 1.8-1.8l.04.04a1.05 1.05 0 0 0 1.16.21h.05a1.05 1.05 0 0 0 .64-.96v-.06a1.27 1.27 0 1 1 2.54 0v.03a1.05 1.05 0 0 0 .69.96 1.05 1.05 0 0 0 1.16-.21l.04-.04a1.27 1.27 0 1 1 1.8 1.8l-.04.04a1.05 1.05 0 0 0-.21 1.16v.05c.19.4.62.56.96.64h.06a1.27 1.27 0 1 1 0 2.54h-.03a1.05 1.05 0 0 0-.96.69Z"/></svg></button>
+    <button class="icon" data-no-drag="true" data-tab="settings" onclick="switchTab('settings')" title="设置"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.4"/><path d="M12.6 9.6a1.05 1.05 0 0 0 .21 1.16l.04.04a1.27 1.27 0 1 1-1.8 1.8l-.04-.04a1.05 1.05 0 0 0-1.16-.21 1.05 1.05 0 0 0-.64.96v.06a1.27 1.27 0 1 1-2.54 0v-.03a1.05 1.05 0 0 0-.69-.96 1.05 1.05 0 0 0-1.16.21l-.04.04a1.27 1.27 0 1 1-1.8-1.8l.04-.04A1.05 1.05 0 0 0 4.7 9.6a1.05 1.05 0 0 0-.96-.64h-.06a1.27 1.27 0 1 1 0-2.54h.03a1.05 1.05 0 0 0 .96-.69 1.05 1.05 0 0 0-.21-1.16l-.04-.04a1.27 1.27 0 1 1 1.8-1.8l.04.04a1.05 1.05 0 0 0 1.16.21h.05a1.05 1.05 0 0 0 .64-.96v-.06a1.27 1.27 0 1 1 2.54 0v.03a1.05 1.05 0 0 0 .69.96 1.05 1.05 0 0 0 1.16-.21l.04-.04a1.27 1.27 0 1 1 1.8 1.8l-.04.04a1.05 1.05 0 0 0-.21 1.16v.05c.19.4.62.56.96.64h.06a1.27 1.27 0 1 1 0 2.54h-.03a1.05 1.05 0 0 0-.96.69Z"/></svg><span class="side-l">设置</span></button>
   </span>
 </header>
+<aside class="sidebar" id="side" hidden>
+  <div class="side-top" data-drag-region="true"></div>
+  <div class="side-scroll"></div>
+  <div class="side-foot"></div>
+  <div class="side-edge" id="sideEdge" role="separator" aria-orientation="vertical" tabindex="0" data-no-drag="true"></div>
+</aside>
 <div id="conn-banner"></div>
 <div class="content" id="content">
   <div class="skeleton-wrap" aria-label="加载中"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
@@ -1651,6 +1759,8 @@
         <span class="boot-word">Devin++</span>
       </div>
 <script>
+
+
 
 
 
@@ -4300,6 +4410,146 @@ window.openNavMenu = (btn) => {
   openMpMenu(btn, items.map(([v, l]) => ({ value: v, label: l })), currentTab, (v) => switchTab(v));
 };
 
+/* ================= sidebar ⇄ topbar — magpie's one-nav relocation =================
+   ONE #nav-seg element physically moves between .top and #side's scroll box;
+   brand, the toggle, the conn pill and the settings gear move with it. The
+   swap itself is wrapped in a View Transition (navMorph) so every named piece
+   flies to its new home instead of the shell jumping. */
+const SIDE_QUERY = matchMedia('(min-width: 1024px)');
+let navPick = '';
+try { navPick = localStorage.getItem('devinpp.navLayout') || ''; } catch (e) {}
+if (navPick !== 'side' && navPick !== 'top') navPick = '';
+function sideNav() { return document.body.classList.contains('side-nav'); }
+
+function layoutNav() {
+  const on = navPick ? navPick === 'side' : SIDE_QUERY.matches;
+  if (layoutNav.done && on === sideNav()) return;
+  layoutNav.done = true;
+  const side = $('#side'), nav = $('#nav-seg'), brand = $('.brand'), btn = $('#sideToggle'),
+        pill = $('.top-actions .conn-pill'), gear = $('.top-actions [data-tab="settings"]'),
+        crumb = $('#crumb');
+  if (!side || !nav || !brand || !btn) return;
+  document.body.classList.toggle('side-nav', on);
+  side.hidden = !on;
+  if (crumb) crumb.hidden = !on;
+  if (on) {
+    side.querySelector('.side-top').append(btn, brand);
+    side.querySelector('.side-scroll').append(nav);
+    const foot = side.querySelector('.side-foot');
+    if (gear) foot.append(gear);
+    if (pill) foot.append(pill);
+  } else {
+    $('.top').prepend(btn, brand);
+    $('#nav-collapsed-btn').after(nav);
+    const actions = $('.top-actions');
+    if (pill) actions.prepend(pill);
+    if (gear) actions.append(gear);
+  }
+  sideWidth();
+  renderSideToggle();
+  fitNav();
+}
+
+/* the sidebar's width, the reader's own once dragged (sideDrag), else the
+   stylesheet's; at most ~a third of a narrow window */
+const SIDE_MIN = 168, SIDE_MAX = 320;
+let sideW = 0;
+try { sideW = Math.round(+localStorage.getItem('devinpp.sideWidth')) || 0; } catch (e) {}
+function sideFit(w) { return Math.round(Math.max(SIDE_MIN, Math.min(w, SIDE_MAX, innerWidth * 0.36))); }
+function sideWidth() {
+  const edge = $('#sideEdge');
+  if (sideW) document.body.style.setProperty('--side-w', sideFit(sideW) + 'px');
+  else document.body.style.removeProperty('--side-w');
+  const stEl = $('#side .side-top');
+  if (stEl) stEl.classList.toggle('tight', stEl.scrollWidth > stEl.clientWidth);
+  if (!edge || !sideNav()) return;
+  const w = Math.round($('#side').getBoundingClientRect().width);
+  edge.setAttribute('aria-valuenow', String(w));
+  edge.setAttribute('aria-valuemin', String(SIDE_MIN));
+  edge.setAttribute('aria-valuemax', String(sideFit(SIDE_MAX)));
+  edge.setAttribute('aria-label', '边栏宽度');
+}
+function sideKeep(w) {
+  sideW = sideFit(w);
+  try { localStorage.setItem('devinpp.sideWidth', String(sideW)); } catch (e) {}
+  sideWidth();
+}
+/* dragged, its edge follows the pointer; dragged well past its narrowest it
+   folds away, as a Mac app's sidebar does — the width kept for its return */
+function sideDrag(edge) {
+  if (!edge) return;
+  edge.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !sideNav()) return;
+    e.preventDefault();
+    edge.setPointerCapture(e.pointerId);
+    const from = $('#side').getBoundingClientRect().width - e.clientX;
+    document.body.classList.add('side-drag');
+    let w = 0;
+    const move = (m) => {
+      const want = from + m.clientX;
+      if (want < SIDE_MIN - 64) { w = 0; end(); sideWidth(); toggleSideNav(); return; }
+      w = sideFit(want);
+      document.body.style.setProperty('--side-w', w + 'px');
+      const stEl = $('#side .side-top');
+      if (stEl) stEl.classList.toggle('tight', stEl.scrollWidth > stEl.clientWidth);
+    };
+    const end = () => {
+      edge.removeEventListener('pointermove', move);
+      edge.removeEventListener('pointerup', end);
+      edge.removeEventListener('pointercancel', end);
+      if (edge.hasPointerCapture(e.pointerId)) edge.releasePointerCapture(e.pointerId);
+      document.body.classList.remove('side-drag');
+      if (w) sideKeep(w);
+    };
+    edge.addEventListener('pointermove', move);
+    edge.addEventListener('pointerup', end);
+    edge.addEventListener('pointercancel', end);
+  });
+  edge.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 32 : 8;
+    const d = { ArrowLeft: -step, ArrowRight: step }[e.key];
+    if (!d || !sideNav()) return;
+    e.preventDefault();
+    sideKeep($('#side').getBoundingClientRect().width + d);
+  });
+  addEventListener('resize', () => { if (sideW) sideWidth(); });
+}
+function renderSideToggle() {
+  const b = $('#sideToggle');
+  if (!b) return;
+  const label = sideNav() ? '隐藏边栏' : '显示边栏';
+  b.title = `${label} (⌃⌘S)`;
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-pressed', String(sideNav()));
+}
+window.toggleSideNav = () => {
+  navPick = sideNav() ? 'top' : 'side';
+  try { localStorage.setItem('devinpp.navLayout', navPick); } catch (e) {}
+  navMorph(layoutNav);
+};
+/* the layouts trade places as one motion (.nav-morph); at once without view
+   transitions or under reduced motion; a transition past MORPH_MAX is cut */
+const MORPH_MAX = 1500;
+function navCalm() { return matchMedia('(prefers-reduced-motion: reduce)').matches; }
+function navMorph(change) {
+  if (navCalm() || !document.startViewTransition) { change(); return; }
+  const root = document.documentElement;
+  root.classList.add('nav-morph');
+  const vt = document.startViewTransition(change);
+  const stuck = setTimeout(() => vt.skipTransition(), MORPH_MAX);
+  vt.finished.finally(() => { clearTimeout(stuck); root.classList.remove('nav-morph'); });
+}
+/* the open view's row lamp: one rounded rect gliding to its row in side mode */
+function navHlGo() {
+  const nav = $('#nav-seg'), hl = nav && nav.querySelector(':scope > .nav-hl');
+  if (!hl) return;
+  const on = sideNav() ? nav.querySelector('button.on') : null;
+  if (!on) { hl.hidden = true; return; }
+  hl.hidden = false;
+  hl.style.height = on.offsetHeight + 'px';
+  hl.style.transform = 'translateY(' + on.offsetTop + 'px)';
+}
+
 function syncNavSelection() {
   document.querySelectorAll('#nav-seg button').forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab));
   document.querySelectorAll('.mbar-item').forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab));
@@ -4307,6 +4557,9 @@ function syncNavSelection() {
   document.body.classList.toggle('settings-mode', false);
   const label = document.getElementById('nav-collapsed-label');
   if (label) label.textContent = MP_TITLES[currentTab] || '总览';
+  const crumb = document.getElementById('crumb');
+  if (crumb) crumb.textContent = MP_TITLES[currentTab] || '总览';
+  navHlGo();
 }
 
 /* the 5-item switcher fits almost everywhere; if the brand word crowds it,
@@ -4318,6 +4571,8 @@ function fitNav() {
   const actions = top && top.querySelector('.top-actions');
   if (!top || !seg || !actions) return;
   top.classList.remove('tight', 'inrow');
+  /* the switcher lives in the sidebar now; the lamp, not the thumb, marks it */
+  if (document.body.classList.contains('side-nav')) { navHlGo(); return; }
   const fits = () => {
     if (document.body.classList.contains('nav-collapsed')) return true;
     const r = seg.getBoundingClientRect();
@@ -4346,6 +4601,20 @@ function fitNav() {
   }
 }
 window.addEventListener('resize', () => setTimeout(fitNav, 30));
+
+/* wiring — after every const above exists (fitNav reads NAV_STAGES) */
+SIDE_QUERY.addEventListener?.('change', layoutNav);
+layoutNav();
+sideDrag($('#sideEdge'));
+if (typeof ResizeObserver !== 'undefined' && $('#nav-seg')) {
+  new ResizeObserver(() => { if (sideNav()) navHlGo(); }).observe($('#nav-seg'));
+}
+/* ⌃⌘S folds the sidebar in or out, as the Mac's View menu has it */
+addEventListener('keydown', (e) => {
+  if (!(e.metaKey && e.ctrlKey) || e.shiftKey || e.altKey || e.repeat || e.code !== 'KeyS') return;
+  e.preventDefault();
+  toggleSideNav();
+}, true);
 
 function renderCurrentTab() {
   const tab = currentTab;
