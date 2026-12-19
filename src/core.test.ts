@@ -7050,3 +7050,54 @@ test('cli-bridge handles empty mcp list and missing binary cleanly', async () =>
     delete process.env.DEVIN_CLI_BIN;
   }
 });
+
+test('phase i: unified app uses d2 offline-only drag strip, magpie space behavior, and 360x440 popover', () => {
+  const swift = readFileSync(join(process.cwd(), 'scripts', 'devinpp-app.swift'), 'utf8');
+  assert.match(swift, /offlineDragStrip/);
+  assert.match(swift, /offlineDragStrip\?\.isHidden = true/);
+  assert.match(swift, /didFailProvisionalNavigation/);
+  assert.match(swift, /moveToActiveSpace/);
+  assert.match(swift, /fullScreenPrimary/);
+  assert.ok(swift.includes('width: 360, height: 440'), 'popover visual effect view is 360x440');
+  assert.ok(swift.includes('NSSize(width: 360, height: 440)'), 'popover content size is 360x440');
+  assert.match(swift, /applicationShouldHandleReopen/);
+  assert.match(swift, /lastLeftMouseDown/);
+});
+
+test('phase i: tray is pure p1 magpie glance with zero tabs and zero forms', () => {
+  const tray = readFileSync(join(process.cwd(), 'src', 'ui', 'tray.html'), 'utf8');
+  assert.ok(!tray.includes('data-tab='), 'p1 tray has no tab bar');
+  assert.ok(!/<form/i.test(tray), 'p1 tray has no forms');
+  assert.match(tray, /user-select: none/);
+  assert.match(tray, /本周额度/);
+  assert.match(tray, /护航模式/);
+  assert.match(tray, /自动接管 Devin/);
+  assert.match(tray, /__devinppTrayRefresh/);
+  assert.match(tray, /__devinppMenubarModeChanged/);
+  assert.match(tray, /打开主窗口/);
+});
+
+test('phase i: index is the w3 responsive hybrid shell with quiet home and prompts studio', () => {
+  const ui = readFileSync(join(process.cwd(), 'src', 'ui', 'index.html'), 'utf8');
+  assert.ok(ui.includes('id="sideToggle"'), 'sidebar toggle present');
+  assert.ok(ui.includes('总览'), 'overview label present');
+  assert.ok(ui.includes('data-tab="prompts"'), 'prompts nav item present');
+  assert.ok(!ui.includes('data-tab="workbench"'), 'task-board nav tab removed from main nav');
+  assert.match(ui, /data-drag-region/);
+  assert.match(ui, /user-select: none/);
+  assert.match(ui, /max-width: 1023px/);
+  assert.match(ui, /renderPromptsPage/);
+  assert.match(ui, /qrow/);
+});
+
+test('phase i: hud is the h2 whisper pill plus raycast palette with inline t-n task board', () => {
+  assert.match(HUD_PAYLOAD, /devinpp-cmd-palette/);
+  assert.match(HUD_PAYLOAD, /\/api\/tasks/);
+  assert.ok(HUD_PAYLOAD.includes('T-'), 'task tags render as T-N');
+  assert.equal(HUD_PAYLOAD.includes('innerHTML'), false, 'zero innerHTML in hud payload');
+  assert.match(HUD_PAYLOAD, /ClipboardEvent\('paste'/);
+  assert.match(HUD_PAYLOAD, /任务 T-N/);
+  assert.match(HUD_PAYLOAD, /记为任务/);
+  assert.match(HUD_PAYLOAD, /dpp-tasks-chip/);
+  assert.match(HUD_PAYLOAD, /pointerdown/);
+});

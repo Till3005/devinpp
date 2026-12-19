@@ -121,14 +121,37 @@ const HUD_PAYLOAD_RAW = `
       + '#devinpp-dock.collapsed{width:28px;justify-content:center;border-radius:8px}'
       + '#devinpp-dock.collapsed .dpp-seg{display:none}'
       + '#devinpp-dock.collapsed .dpp-collapse-only{display:flex!important;border-left:none;padding:0;width:28px;justify-content:center}';
-    const popover = '#devinpp-cmd-palette{position:fixed;top:80px;right:16px;width:min(460px,calc(100vw - 32px));max-height:min(620px,calc(100vh - 104px));z-index:100000;display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--dpp-border);background:var(--dpp-surface);box-shadow:var(--dpp-shadow);font:13px/1.5 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden;user-select:none;-webkit-user-select:none}'
+    const popover = '#devinpp-cmd-palette{position:fixed;top:16%;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 120px));z-index:100000;display:flex;flex-direction:column;border-radius:13px;border:1px solid var(--dpp-border-strong);background:var(--dpp-surface);box-shadow:var(--dpp-shadow);font:13px/1.5 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden;user-select:none;-webkit-user-select:none}'
       + '#devinpp-cmd-palette *{box-sizing:border-box;margin:0;padding:0}'
-      + '#devinpp-cmd-palette .dpp-p-head{display:flex;align-items:center;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-p-head{display:flex;flex-direction:column;align-items:stretch;width:100%;padding:0;border-bottom:none}'
       + '#devinpp-cmd-palette .dpp-p-tab{flex:1;height:30px;border:none;background:transparent;color:var(--dpp-fg-muted);font:500 12px -apple-system,Inter;cursor:pointer;border-radius:7px 7px 0 0;border-bottom:2px solid transparent}'
       + '#devinpp-cmd-palette .dpp-p-tab:hover{color:var(--dpp-fg-2)}'
       + '#devinpp-cmd-palette .dpp-p-tab.on{color:var(--dpp-fg);border-bottom-color:var(--dpp-fg);font-weight:600}'
       + '#devinpp-cmd-palette .dpp-p-close{width:24px;height:24px;border:none;background:transparent;color:var(--dpp-fg-muted);cursor:pointer;font-size:14px;border-radius:6px;margin-bottom:2px}'
       + '#devinpp-cmd-palette .dpp-p-close:hover{background:var(--dpp-surface-hover);color:var(--dpp-fg)}'
+      + '#devinpp-cmd-palette .dpp-p-search{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:10px 12px;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-p-search input{flex:1;min-width:0;width:auto;border:none;background:transparent;color:var(--dpp-fg);font:14px -apple-system,Inter;padding:0;outline:none;box-shadow:none;user-select:text;-webkit-user-select:text}'
+      + '#devinpp-cmd-palette .dpp-p-search .dpp-kbd{font:10px ui-monospace,Menlo,monospace;color:var(--dpp-fg-muted);background:var(--dpp-surface-hover);border-radius:4px;padding:1px 5px;flex-shrink:0}'
+      + '#devinpp-cmd-palette .dpp-p-tabs{display:flex;gap:3px;width:100%;box-sizing:border-box;padding:6px 10px;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-p-tab2{height:22px;padding:0 10px;border:none;border-radius:6px;background:transparent;color:var(--dpp-fg-muted);font:500 11px -apple-system,Inter;cursor:pointer}'
+      + '#devinpp-cmd-palette .dpp-p-tab2:hover{color:var(--dpp-fg-2)}'
+      + '#devinpp-cmd-palette .dpp-p-tab2.on{background:var(--dpp-surface-hover);color:var(--dpp-fg);font-weight:600}'
+      + '#devinpp-cmd-palette .dpp-navsel{background:var(--dpp-surface-hover) !important;outline:1px solid var(--dpp-border-strong)}'
+      + '#devinpp-cmd-palette .dpp-task-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--dpp-border);cursor:pointer}'
+      + '#devinpp-cmd-palette .dpp-task-row:hover{background:var(--dpp-surface-hover)}'
+      + '#devinpp-cmd-palette .dpp-task-tag{font:600 10px ui-monospace,Menlo,monospace;color:var(--dpp-blue);flex-shrink:0;width:34px}'
+      + '#devinpp-cmd-palette .dpp-task-title{flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      + '#devinpp-cmd-palette .dpp-task-status{height:19px;padding:0 8px;border-radius:999px;border:1px solid var(--dpp-border);background:transparent;color:var(--dpp-fg-muted);font:500 10px -apple-system,Inter;cursor:pointer;flex-shrink:0}'
+      + '#devinpp-cmd-palette .dpp-task-status.st-in_progress{color:var(--dpp-blue);border-color:var(--dpp-blue)}'
+      + '#devinpp-cmd-palette .dpp-task-status.st-review{color:var(--dpp-amber);border-color:var(--dpp-amber)}'
+      + '#devinpp-cmd-palette .dpp-task-status.st-done{color:var(--dpp-green);border-color:var(--dpp-green)}'
+      + '#devinpp-cmd-palette .dpp-task-prio{width:6px;height:6px;border-radius:50%;flex-shrink:0}'
+      + '#devinpp-cmd-palette .dpp-quickadd{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--dpp-border)}'
+      + '#devinpp-cmd-palette .dpp-quickadd input{flex:1;font-size:12px;padding:4px 9px}'
+      + '#devinpp-dock .dpp-tasks-chip{font-size:10px;color:var(--dpp-fg-muted);font-variant-numeric:tabular-nums}'
+      + '#devinpp-dock .dpp-ram-chip{font-size:10px;color:var(--dpp-red);font-weight:600}'
+      + '#devinpp-cmd-palette .dpp-p-foot{display:flex;gap:12px;padding:6px 12px;border-top:1px solid var(--dpp-border);font-size:10px;color:var(--dpp-fg-muted);flex-shrink:0}'
+      + '#devinpp-cmd-palette .dpp-p-foot b{font-weight:600;color:var(--dpp-fg-2)}'
       + '#devinpp-cmd-palette .dpp-p-body{flex:1;overflow-y:auto;padding:10px 12px 14px;min-height:0}'
       + '#devinpp-cmd-palette .dpp-card{border:1px solid var(--dpp-border);border-radius:9px;padding:9px 10px;margin-bottom:8px;background:var(--dpp-input-bg)}'
       + '#devinpp-cmd-palette .dpp-row{display:flex;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--dpp-border)}'
@@ -703,21 +726,21 @@ const HUD_PAYLOAD_RAW = `
     segStatus.appendChild(quota);
     segStatus.appendChild(badge);
     segStatus.appendChild(cache);
-    const segPrompts = document.createElement('button');
-    segPrompts.type = 'button';
-    segPrompts.className = 'dpp-seg';
-    segPrompts.setAttribute('data-dpp-tab', 'prompts');
-    segPrompts.title = '提示词模板库（/pp: 一键展开填入输入框）';
-    segPrompts.appendChild(svgMark(11));
-    segPrompts.appendChild(el('span', '', '模板'));
-    const segEnhance = document.createElement('button');
-    segEnhance.type = 'button';
-    segEnhance.className = 'dpp-seg';
-    segEnhance.id = 'devinpp-cmd-btn';
-    segEnhance.setAttribute('data-dpp-tab', 'enhance');
-    segEnhance.title = 'Devin++ 增强面板 (⌘⇧K)';
-    segEnhance.appendChild(el('span', '', '⚡'));
-    segEnhance.appendChild(el('span', '', '增强'));
+    // H2 whisper dock: ONE quiet pill — [● 87%] (+ · N任务 chip + ⚠ RAM chip) opening
+    // the centered command palette; prompt/enhance duplication inside Desktop is gone
+    const tasksChip = document.createElement('span');
+    tasksChip.className = 'dpp-tasks-chip';
+    tasksChip.setAttribute('data-role', 'tasks');
+    tasksChip.style.display = 'none';
+    const ramChip = document.createElement('span');
+    ramChip.className = 'dpp-ram-chip';
+    ramChip.setAttribute('data-role', 'ram');
+    ramChip.textContent = '⚠RAM';
+    ramChip.style.display = 'none';
+    segStatus.appendChild(tasksChip);
+    segStatus.appendChild(ramChip);
+    segStatus.id = 'devinpp-cmd-btn';
+    segStatus.title = 'Devin++ 命令面板 (⌘⇧K) — 模板 / 任务 / 状态与动作';
     const segCollapse = document.createElement('button');
     segCollapse.type = 'button';
     segCollapse.className = 'dpp-seg dpp-collapse-only';
@@ -732,9 +755,7 @@ const HUD_PAYLOAD_RAW = `
     segChevron.title = '折叠 Devin++ dock';
     segChevron.textContent = '‹';
     segChevron.style.padding = '0 6px';
-    segStatus.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('status'); };
-    segPrompts.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('prompts'); };
-    segEnhance.onclick = (ev) => { ev.stopPropagation(); togglePopoverTab('enhance'); };
+    segStatus.onclick = (ev) => { ev.stopPropagation(); toggleCommandPalette(); };
     const applyCollapsed = () => {
       const c = dockCollapsed();
       dock.classList.toggle('collapsed', c);
@@ -752,8 +773,6 @@ const HUD_PAYLOAD_RAW = `
       applyCollapsed();
     };
     dock.appendChild(segStatus);
-    dock.appendChild(segPrompts);
-    dock.appendChild(segEnhance);
     dock.appendChild(segChevron);
     dock.appendChild(segCollapse);
     applyCollapsed();
@@ -768,7 +787,22 @@ const HUD_PAYLOAD_RAW = `
     const badgeEl = dock.querySelector('[data-role="badge"]');
     const cacheEl = dock.querySelector('[data-role="cache"]');
     const cloudQ = window.__devinppCloud && window.__devinppCloud.quota;
-    const pct = cloudQ && typeof cloudQ.weekly_percentage === 'number' ? cloudQ.weekly_percentage : null;
+    const stateQ = cur && cur.officialCloud && cur.officialCloud.quota;
+    // daemon-side fallback: read /api/cloud throttled when neither desktop scraping
+    // nor the injected state carries the quota yet (first paint, harness, fresh boot)
+    const cloudRead = window.__devinppCloudRead = window.__devinppCloudRead || { at: 0, pct: null, busy: false };
+    if (!cloudQ && !(stateQ && typeof stateQ.weekly_percentage === 'number') && !cloudRead.busy && Date.now() - cloudRead.at > 30000) {
+      cloudRead.busy = true;
+      fetch('http://127.0.0.1:' + commandPort() + '/api/cloud', localReadInit())
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const p = d && d.quota && typeof d.quota.weekly_percentage === 'number' ? d.quota.weekly_percentage : null;
+          if (p != null) { cloudRead.pct = p; updateDock(); }
+        })
+        .catch(() => {})
+        .finally(() => { cloudRead.at = Date.now(); cloudRead.busy = false; });
+    }
+    const pct = cloudQ && typeof cloudQ.weekly_percentage === 'number' ? cloudQ.weekly_percentage : (stateQ && typeof stateQ.weekly_percentage === 'number' ? stateQ.weekly_percentage : cloudRead.pct);
     if (quotaEl) quotaEl.textContent = pct != null ? '周 ' + pct + '%' : '空闲';
     const localsList = Array.isArray(cur.locals) ? cur.locals : [];
     const attentionStatuses = ['waiting_question', 'waiting_permission', 'needs_rescue'];
@@ -797,6 +831,18 @@ const HUD_PAYLOAD_RAW = `
       if (ramWarn || doom) dot.classList.add('red');
       else if (waiting > 0) dot.classList.add('amber');
     }
+    const tasksChipEl = dock.querySelector('[data-role="tasks"]');
+    if (tasksChipEl) {
+      const openCount = Array.isArray(window.__devinppTasksCache) ? window.__devinppTasksCache.filter((t) => t && t.status !== 'done').length : 0;
+      if (openCount > 0) {
+        tasksChipEl.textContent = '· ' + openCount + '任务';
+        tasksChipEl.style.display = 'inline';
+      } else {
+        tasksChipEl.style.display = 'none';
+      }
+    }
+    const ramChipEl = dock.querySelector('[data-role="ram"]');
+    if (ramChipEl) ramChipEl.style.display = ramWarn ? 'inline' : 'none';
     if (cacheEl) {
       const prime = localsList.find((l) => l && l.assessment && l.assessment.status === 'working') || localsList[0] || null;
       let hotSec = null;
@@ -828,27 +874,65 @@ const HUD_PAYLOAD_RAW = `
     palette.style.display = 'none';
     const head = document.createElement('div');
     head.className = 'dpp-p-head';
-    for (const def of [['status', '状态'], ['prompts', '模板'], ['enhance', '增强']]) {
+    // raycast-grade search row
+    const searchRow = document.createElement('div');
+    searchRow.className = 'dpp-p-search';
+    const kbdHint = document.createElement('span');
+    kbdHint.className = 'dpp-kbd';
+    kbdHint.textContent = '⌘⇧K';
+    const searchInput = document.createElement('input');
+    searchInput.type = 'text';
+    searchInput.placeholder = '搜索模板、任务或动作…';
+    searchInput.setAttribute('data-role', 'search');
+    searchInput.oninput = () => {
+      window.__devinppPalQuery = searchInput.value || '';
+      window.__devinppPalSel = 0;
+      renderCommandPalette(true);
+    };
+    searchInput.onkeydown = (ev) => {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        movePalSelection(ev.key === 'ArrowDown' ? 1 : -1);
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        execPalSelection();
+      }
+    };
+    const closeBtn2 = document.createElement('button');
+    closeBtn2.type = 'button';
+    closeBtn2.className = 'dpp-p-close';
+    closeBtn2.textContent = '×';
+    closeBtn2.title = '关闭 (Esc)';
+    closeBtn2.onclick = (ev) => { ev.stopPropagation(); closeCommandPalette(); };
+    searchRow.appendChild(kbdHint);
+    searchRow.appendChild(searchInput);
+    searchRow.appendChild(closeBtn2);
+    head.appendChild(searchRow);
+    // 4 crisp filter tabs
+    const tabsRow = document.createElement('div');
+    tabsRow.className = 'dpp-p-tabs';
+    for (const def of [['all', '全部'], ['prompts', '模板 /pp'], ['tasks', '任务 T-N'], ['status', '状态与动作']]) {
       const tabBtn = document.createElement('button');
       tabBtn.type = 'button';
-      tabBtn.className = 'dpp-p-tab';
+      tabBtn.className = 'dpp-p-tab2';
       tabBtn.setAttribute('data-role', 'tab');
       tabBtn.setAttribute('data-tab', def[0]);
       tabBtn.textContent = def[1];
       tabBtn.onclick = (ev) => {
         ev.stopPropagation();
         window.__devinppPaletteTab = def[0];
+        window.__devinppPalSel = 0;
         renderCommandPalette();
       };
-      head.appendChild(tabBtn);
+      tabsRow.appendChild(tabBtn);
     }
+    head.appendChild(tabsRow);
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'dpp-p-close';
     closeBtn.textContent = '×';
     closeBtn.title = '关闭 (Esc)';
-    closeBtn.onclick = (ev) => { ev.stopPropagation(); closeCommandPalette(); };
-    head.appendChild(closeBtn);
+    closeBtn.style.display = 'none';
     const body = document.createElement('div');
     body.className = 'dpp-p-body';
     body.setAttribute('data-role', 'list');
@@ -856,9 +940,22 @@ const HUD_PAYLOAD_RAW = `
     status.className = 'dpp-toast';
     status.setAttribute('data-role', 'status');
     status.style.display = 'none';
+    const foot = document.createElement('div');
+    foot.className = 'dpp-p-foot';
+    for (const hint of [['↑↓', '选择'], ['↵', '填入/执行'], ['tab', '切换'], ['esc', '关闭']]) {
+      const item = document.createElement('span');
+      const kb = document.createElement('b');
+      kb.textContent = hint[0];
+      item.appendChild(kb);
+      const lbl = document.createElement('span');
+      lbl.textContent = ' ' + hint[1];
+      item.appendChild(lbl);
+      foot.appendChild(item);
+    }
     palette.appendChild(head);
     palette.appendChild(body);
     palette.appendChild(status);
+    palette.appendChild(foot);
     document.body.appendChild(palette);
     return palette;
   }
@@ -869,10 +966,14 @@ const HUD_PAYLOAD_RAW = `
   function openCommandPalette(tab) {
     const palette = ensureCommandPalette();
     if (tab) window.__devinppPaletteTab = tab;
-    if (!window.__devinppPaletteTab) window.__devinppPaletteTab = 'status';
+    if (!window.__devinppPaletteTab) window.__devinppPaletteTab = 'all';
     palette.style.display = 'flex';
     installDismissal();
+    window.__devinppPalSel = 0;
     renderCommandPalette();
+    fetchTasksIntoCache();
+    const si = palette.querySelector('[data-role="search"]');
+    if (si) setTimeout(() => { try { si.focus(); } catch (e) {} }, 30);
   }
   function closeCommandPalette() {
     const palette = document.querySelector(CMD_PALETTE_SELECTOR);
@@ -906,6 +1007,14 @@ const HUD_PAYLOAD_RAW = `
       window.addEventListener('mousedown', outsideHandler, true);
     }
   }
+  function installTasksPolling() {
+    if (window.__devinppTasksPollingInstalled) return;
+    window.__devinppTasksPollingInstalled = true;
+    fetchTasksIntoCache();
+    if (typeof window.setInterval === 'function') {
+      window.setInterval(() => fetchTasksIntoCache(), 45000);
+    }
+  }
   function installCommandPaletteHotkey() {
     if (window.__devinppCmdPaletteInstalled) return;
     window.__devinppCmdPaletteInstalled = true;
@@ -918,6 +1027,14 @@ const HUD_PAYLOAD_RAW = `
       } else if (key === 'escape' && commandPaletteOpen()) {
         event.preventDefault();
         closeCommandPalette();
+      } else if (key === 'tab' && commandPaletteOpen()) {
+        const order = ['all', 'prompts', 'tasks', 'status'];
+        const cur2 = order.indexOf(window.__devinppPaletteTab || 'all');
+        window.__devinppPaletteTab = order[(cur2 + 1) % order.length];
+        window.__devinppPalSel = 0;
+        event.preventDefault();
+        event.stopPropagation();
+        renderCommandPalette();
       }
     };
     if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
@@ -947,6 +1064,7 @@ const HUD_PAYLOAD_RAW = `
   function paletteRow(title, detail, onClick, accent) {
     const row = document.createElement('button');
     row.type = 'button';
+    row.setAttribute('data-nav', '1');
     row.style.cssText = 'display:flex;align-items:center;gap:9px;width:100%;box-sizing:border-box;padding:8px 9px;border:0;border-radius:9px;background:transparent;color:var(--dpp-fg);font:12px/1.35 Inter,-apple-system,system-ui,sans-serif;text-align:left;cursor:pointer;';
     row.onmouseenter = () => { row.style.background = 'var(--dpp-surface-hover)'; };
     row.onmouseleave = () => { row.style.background = 'transparent'; };
@@ -1388,7 +1506,9 @@ const HUD_PAYLOAD_RAW = `
       // top control row: create button
       const ctrlRow = document.createElement('div');
       ctrlRow.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:8px;';
-      ctrlRow.appendChild(actionBtn('+ 新建模板', '创建自定义提示词模板', () => renderPromptEditor(list, null)));
+      ctrlRow.appendChild(actionBtn('管理模板 ↗', '模板编辑统一在 Devin++ 主窗口进行', () => {
+        try { window.open('devinpp://open?tab=prompts', '_self'); } catch (e) {}
+      }));
       list.appendChild(ctrlRow);
       if (!matched.length) {
         list.appendChild(paletteNote('没有匹配的模板。输入 /pp:<slug> 加参数后按 ⌘⇧Enter 也可以直接在输入框展开。'));
@@ -1397,6 +1517,7 @@ const HUD_PAYLOAD_RAW = `
         const card = paletteCard(null);
         const headRow = document.createElement('div');
         headRow.style.cssText = 'display:flex;align-items:center;gap:7px;cursor:pointer;';
+        headRow.setAttribute('data-nav', '1');
         const slug = el('span', 'dpp-slug', '/pp:' + p.slug);
         const titleEl = el('span', 'dpp-title', '');
         titleEl.textContent = p.title;
@@ -1665,26 +1786,281 @@ const HUD_PAYLOAD_RAW = `
     };
     paletteFetch('cli', '/api/cli-bridge', apply);
   }
+  // ---- inline T-N task board (H2: real task board inside devin desktop) -----
+  function fetchTasksIntoCache(then) {
+    paletteFetch('tasks', '/api/tasks', (data) => {
+      window.__devinppTasksCache = (data && data.tasks) || [];
+      updateDock();
+      if (typeof then === 'function') then(window.__devinppTasksCache);
+    });
+  }
+  function taskPost(path, body, after) {
+    fetch('http://127.0.0.1:' + commandPort() + path, localWriteInit(body))
+      .then((r) => r.json().catch(() => ({})))
+      .then(() => {
+        const data = paletteData();
+        data.tasks = null; data.tasksAt = 0;
+        fetchTasksIntoCache();
+        if (typeof after === 'function') after();
+      })
+      .catch(() => { if (typeof after === 'function') after(); });
+  }
+  const TASK_STATUS_NEXT = { todo: 'in_progress', in_progress: 'review', review: 'done', done: 'todo' };
+  const TASK_STATUS_LABEL = { todo: '待办', in_progress: '进行', review: '复审', done: '完成' };
+  function taskFillPrompt(t) {
+    return '[' + 'T-' + t.number + '] ' + t.title + (t.body ? '\\n\\n' + t.body : '');
+  }
+  function renderTasksView(list, query) {
+    const q = String(query || '').toLowerCase();
+    // quick-add bar
+    const qa = document.createElement('div');
+    qa.className = 'dpp-quickadd';
+    const qaInput = document.createElement('input');
+    qaInput.type = 'text';
+    qaInput.placeholder = '+ 快速记录任务（Enter 创建 T-N）';
+    qaInput.onkeydown = (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && qaInput.value.trim()) {
+        const title = qaInput.value.trim().slice(0, 200);
+        qaInput.value = '';
+        taskPost('/api/tasks', { title }, () => renderCommandPalette());
+      }
+    };
+    qaInput.onclick = (ev) => ev.stopPropagation();
+    qa.appendChild(qaInput);
+    list.appendChild(qa);
+    const render = (tasks) => {
+      if (!commandPaletteOpen() || (window.__devinppPaletteTab !== 'tasks' && window.__devinppPaletteTab !== 'all')) return;
+      for (const node of Array.from(list.querySelectorAll('[data-tasklist]'))) node.remove();
+      const host = document.createElement('div');
+      host.setAttribute('data-tasklist', '1');
+      const matched = (tasks || []).filter((t) => !q || (t.title + ' ' + (t.body || '') + ' t-' + t.number).toLowerCase().indexOf(q) >= 0);
+      if (!matched.length) {
+        const note = paletteNote(q ? '没有匹配的任务' : '还没有任务。在上面输入一行标题按 Enter，立刻变成可追踪的 T-N。');
+        host.appendChild(note);
+      }
+      for (const t of matched) {
+        const row = document.createElement('div');
+        row.className = 'dpp-task-row';
+        row.setAttribute('data-nav', '1');
+        const tag = document.createElement('span');
+        tag.className = 'dpp-task-tag';
+        tag.textContent = 'T-' + t.number;
+        const prio = document.createElement('span');
+        prio.className = 'dpp-task-prio';
+        prio.style.background = t.priority === 'high' ? 'var(--dpp-red)' : t.priority === 'low' ? 'var(--dpp-fg-muted)' : 'var(--dpp-amber)';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'dpp-task-title';
+        titleEl.textContent = t.title;
+        titleEl.title = t.title;
+        const statusBtn = document.createElement('button');
+        statusBtn.type = 'button';
+        statusBtn.className = 'dpp-task-status st-' + t.status;
+        statusBtn.textContent = TASK_STATUS_LABEL[t.status] || t.status;
+        statusBtn.title = '点击切换状态: todo → in_progress → review → done';
+        statusBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          taskPost('/api/tasks/update', { id: t.id, status: TASK_STATUS_NEXT[t.status] || 'todo' }, () => renderCommandPalette());
+        };
+        const fillBtn = document.createElement('button');
+        fillBtn.type = 'button';
+        fillBtn.className = 'dpp-chip';
+        fillBtn.textContent = '填入';
+        fillBtn.title = '把任务 prompt 安全填入 Devin 输入框，并标记为进行中';
+        fillBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          insertIntoComposer(taskFillPrompt(t));
+          if (t.status === 'todo') taskPost('/api/tasks/update', { id: t.id, status: 'in_progress' });
+          closeCommandPalette();
+        };
+        const launchBtn = document.createElement('button');
+        launchBtn.type = 'button';
+        launchBtn.className = 'dpp-chip';
+        launchBtn.textContent = '新会话';
+        launchBtn.title = '以此任务直接开跑一个全新的本地会话';
+        launchBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          launchBtn.textContent = '…';
+          taskPost('/api/tasks/start', { id: t.id }, () => {
+            launchBtn.textContent = '新会话';
+            closeCommandPalette();
+          });
+        };
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'dpp-chip';
+        delBtn.textContent = '×';
+        delBtn.title = '删除任务';
+        delBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          taskPost('/api/tasks/delete', { id: t.id }, () => renderCommandPalette());
+        };
+        row.appendChild(tag);
+        row.appendChild(prio);
+        row.appendChild(titleEl);
+        row.appendChild(statusBtn);
+        row.appendChild(fillBtn);
+        row.appendChild(launchBtn);
+        row.appendChild(delBtn);
+        row.onclick = (ev) => {
+          ev.stopPropagation();
+          insertIntoComposer(taskFillPrompt(t));
+          if (t.status === 'todo') taskPost('/api/tasks/update', { id: t.id, status: 'in_progress' });
+          closeCommandPalette();
+        };
+        host.appendChild(row);
+      }
+      list.appendChild(host);
+      refreshPalSelection();
+    };
+    if (Array.isArray(window.__devinppTasksCache)) {
+      render(window.__devinppTasksCache);
+    }
+    fetchTasksIntoCache((tasks) => render(tasks));
+  }
+  // compact prompts quick-rows shared by the 全部 tab (studio stays on 模板 tab)
+  function renderPromptsQuick(list, query) {
+    const apply = (data) => {
+      if (!commandPaletteOpen() || window.__devinppPaletteTab !== 'all') return;
+      for (const node of Array.from(list.querySelectorAll('[data-pquick]'))) node.remove();
+      const host = document.createElement('div');
+      host.setAttribute('data-pquick', '1');
+      const presets = (data && data.presets) || [];
+      const q = String(query || '').toLowerCase();
+      const matched = presets.filter((p) => !q || (p.slug + ' ' + p.title).toLowerCase().indexOf(q) >= 0).slice(0, 8);
+      if (!matched.length) return;
+      host.appendChild(paletteSection('模板 /pp'));
+      for (const p of matched) {
+        const row = paletteRow('/pp:' + p.slug + '  ' + p.title, (p.description || '').slice(0, 60), () => {
+          expandPresetAndInsert(p.slug, '');
+        }, 'var(--dpp-blue)');
+        row.setAttribute('data-nav', '1');
+        host.appendChild(row);
+      }
+      list.appendChild(host);
+      refreshPalSelection();
+    };
+    paletteFetch('prompts', '/api/prompts', apply);
+  }
+  // compact status+action rows for the 全部 tab
+  function renderStatusRowsCompact(list) {
+    const host = document.createElement('div');
+    host.setAttribute('data-actions', '1');
+    host.appendChild(paletteSection('状态与动作'));
+    const localsList = Array.isArray(cur.locals) ? cur.locals : [];
+    const prime = localsList.find((l) => l && l.assessment && (l.assessment.status === 'working' || l.assessment.status === 'possibly_active')) || localsList[0] || null;
+    if (prime) {
+      const repo = (prime.working_directory || '').split('/').filter(Boolean).pop() || '';
+      const branch = prime.gitBranch ? ' @ ' + prime.gitBranch : '';
+      const info = el('div', 'dpp-muted', '当前: ' + (prime.title || prime.id || '').slice(0, 42) + ' · ' + repo + branch);
+      info.style.cssText = 'padding:3px 10px 6px;font-size:11px;';
+      host.appendChild(info);
+    }
+    const actions = [
+      ['排队下轮', '为当前活跃 session 预写下一个 prompt，空闲即续跑', () => {
+        const target = prime;
+        if (!target) return;
+        const text = window.prompt('排队下轮 prompt：');
+        if (!text || !text.trim()) return;
+        fetch('http://127.0.0.1:' + commandPort() + '/api/chain/add', localWriteInit({ sessionId: target.id, prompt: text.trim() }))
+          .then(() => commandFeedback('已排队', '#00ec7e'))
+          .catch(() => commandFeedback('排队失败', '#f53b3a'));
+      }, 'var(--dpp-green)'],
+      ['沙箱新会话', 'CLI 独占 · macOS Seatbelt 隔离后台会话', () => {
+        const text = window.prompt('沙箱会话任务 prompt：');
+        if (!text || !text.trim()) return;
+        palettePost('/api/cli-bridge/launch-session', { prompt: text.trim(), permissionMode: 'smart', sandbox: true }, '沙箱会话', null);
+      }, 'var(--dpp-blue)'],
+      ['打开桌面诊断', 'Devin++ 主窗口 · 护航与诊断', () => {
+        try { window.open('devinpp://open?tab=boost&sub=diagnostics', '_self'); } catch (e) {}
+      }, null],
+      ['打开 Devin++ 主窗口', '原生 macOS 窗口 (devinpp://open)', () => {
+        try { window.open('devinpp://open', '_self'); } catch (e) {}
+      }, null],
+    ];
+    for (const a of actions) {
+      const row = paletteRow(a[0], a[1], a[2], a[3]);
+      row.setAttribute('data-nav', '1');
+      host.appendChild(row);
+    }
+    list.appendChild(host);
+  }
+  // quick-add task action inside 全部 query results
+  function renderQuickTaskHint(list, query) {
+    const q = String(query || '').trim();
+    if (!q) return;
+    const row = paletteRow('+ 记为任务: ' + q.slice(0, 44), '创建 T-N 任务并进入任务看板', () => {
+      taskPost('/api/tasks', { title: q.slice(0, 200) }, () => {
+        window.__devinppPalQuery = '';
+        const si = document.querySelector(CMD_PALETTE_SELECTOR + ' [data-role="search"]');
+        if (si) si.value = '';
+        renderCommandPalette();
+      });
+    }, 'var(--dpp-amber)');
+    row.setAttribute('data-nav', '1');
+    list.insertBefore(row, list.firstChild);
+  }
+
+  // ---- raycast keyboard selection -------------------------------------------
+  function palNavRows() {
+    const palette = document.querySelector(CMD_PALETTE_SELECTOR);
+    if (!palette) return [];
+    return Array.from(palette.querySelectorAll('[data-role="list"] [data-nav]')).filter((node) => node.offsetParent !== null || node.getClientRects().length > 0);
+  }
+  function refreshPalSelection() {
+    const rows = palNavRows();
+    rows.forEach((row) => row.classList.remove('dpp-navsel'));
+    if (!rows.length) return;
+    const sel = Math.max(0, Math.min(window.__devinppPalSel || 0, rows.length - 1));
+    window.__devinppPalSel = sel;
+    rows[sel].classList.add('dpp-navsel');
+  }
+  function movePalSelection(delta) {
+    const rows = palNavRows();
+    if (!rows.length) return;
+    window.__devinppPalSel = Math.max(0, Math.min((window.__devinppPalSel || 0) + delta, rows.length - 1));
+    refreshPalSelection();
+    const rows2 = palNavRows();
+    if (rows2[window.__devinppPalSel]) rows2[window.__devinppPalSel].scrollIntoView({ block: 'nearest' });
+  }
+  function execPalSelection() {
+    const rows = palNavRows();
+    const row = rows[window.__devinppPalSel || 0];
+    if (row) row.click();
+  }
+
   // ---- palette root renderer --------------------------------------------------
-  function renderCommandPalette() {
+  function renderCommandPalette(skipListReset) {
     const palette = document.querySelector(CMD_PALETTE_SELECTOR);
     if (!palette) return;
     const list = palette.querySelector('[data-role="list"]');
     if (!list) return;
     installHudStyle();
-    const activeTab = window.__devinppPaletteTab || 'status';
+    let activeTab = window.__devinppPaletteTab || 'status';
+    if (activeTab === 'enhance') activeTab = 'status';
     for (const tabBtn of palette.querySelectorAll('[data-role="tab"]')) {
       tabBtn.classList.toggle('on', tabBtn.getAttribute('data-tab') === activeTab);
     }
     if (window.__devinppPromptEditing && activeTab === 'prompts') return;
-    list.textContent = '';
+    if (skipListReset !== true) {
+      list.textContent = '';
+    } else {
+      list.textContent = '';
+    }
+    const query = window.__devinppPalQuery || '';
     if (activeTab === 'prompts') {
-      renderPromptsStudio(list, '');
-    } else if (activeTab === 'enhance') {
-      renderEnhanceView(list);
+      renderPromptsStudio(list, query);
+    } else if (activeTab === 'tasks') {
+      renderTasksView(list, query);
+    } else if (activeTab === 'all') {
+      renderTasksView(list, query);
+      renderPromptsQuick(list, query);
+      renderStatusRowsCompact(list);
+      renderQuickTaskHint(list, query);
     } else {
       renderStatusView(list);
     }
+    refreshPalSelection();
     const fb = window.__devinppFeedback;
     const statusEl = palette.querySelector('[data-role="status"]');
     if (statusEl && fb && Date.now() - fb.at < 8000) {
@@ -2290,6 +2666,7 @@ const HUD_PAYLOAD_RAW = `
   };
   installComposerExpandHook();
   installCommandPaletteHotkey();
+  installTasksPolling();
   installDismissal();
   return runtime;
   }

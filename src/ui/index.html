@@ -146,6 +146,53 @@
   button, a, [role="button"], .switch { cursor: pointer; }
   body.native-mac .cx-sidebar { padding-top: 42px; }
   /* 42px native draggable window titlebar (native-mac only) */
+  /* W3 quiet magpie home rows */
+  .qstrip { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; margin-bottom: 12px; border-radius: 9px; background: color-mix(in srgb, var(--warn, #f58e3a) 12%, var(--card)); border: 0.5px solid color-mix(in srgb, var(--warn, #f58e3a) 30%, transparent); font-size: 12px; }
+  .qcard { background: var(--card); border: 0.5px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+  .qcard-h { padding: 9px 14px 4px; font-size: 10.5px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+  .qrow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 14px; border-bottom: 0.5px solid var(--border); cursor: pointer; }
+  .qrow:last-child { border-bottom: none; }
+  .qrow:hover { background: var(--surface-raised); }
+  .qlbl { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 550; display: flex; flex-direction: column; }
+  .qlbl small { font-size: 10.5px; font-weight: 400; color: var(--muted); }
+  .qpill { height: 22px; padding: 0 10px; border-radius: 999px; background: var(--surface-raised); border: 0.5px solid var(--border); font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; white-space: nowrap; }
+  .qpill.primary { background: var(--primary); color: var(--primary-fg); border: none; font-weight: 600; }
+  .qseg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--surface-raised); border: 0.5px solid var(--border); gap: 1px; }
+  .qseg button { height: 21px; padding: 0 9px; border-radius: 6px; border: none; background: transparent; font-size: 10.5px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .qseg button.on { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .qsw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--surface-raised); border: 0.5px solid var(--border); transition: background .16s; flex-shrink: 0; }
+  .qsw i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .16s; }
+  .qsw.on { background: var(--ok, #00ec7e); border-color: transparent; }
+  .qsw.on i { transform: translateX(14px); }
+  .qbar { height: 4px; border-radius: 999px; background: var(--surface-raised); overflow: hidden; width: 110px; flex-shrink: 0; }
+  .qbar i { display: block; height: 100%; border-radius: 999px; background: var(--ok, #00ec7e); }
+  .qbar i.warn { background: var(--warn, #f58e3a); } .qbar i.err { background: var(--err, #f53b3a); }
+  .qpct { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .qsrow { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 5px 14px; border-bottom: 0.5px solid var(--border); cursor: pointer; }
+  .qsrow:last-child { border-bottom: none; }
+  .qsrow:hover { background: var(--surface-raised); }
+  .qsrow-t { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qsrow-m { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .qempty { padding: 20px 14px; text-align: center; color: var(--dim); font-size: 11.5px; }
+  .home-wrap.quiet { max-width: 760px; }
+  /* W3 compact responsive shell: below 1024px the sidebar melts into the segmented header */
+  .nt-seg { display: none; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-raised); border: 0.5px solid var(--border); }
+  .nt-seg button { height: 22px; padding: 0 10px; border-radius: 6px; border: none; background: transparent; font-size: 11px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .nt-seg button.on { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  @media (max-width: 1023px) {
+    body:not(.force-side) .shell { grid-template-columns: minmax(0, 1fr) !important; }
+    body:not(.force-side) .cx-sidebar { display: none !important; }
+    body:not(.force-side) .nt-seg { display: inline-flex; }
+    body:not(.force-side) .nt-crumb { display: none; }
+    .shell, .cx-main, .content { padding-left: 0 !important; margin-left: 0 !important; }
+  }
+  body.side-collapsed .shell { grid-template-columns: minmax(0, 1fr) !important; }
+  body.side-collapsed .cx-sidebar { display: none !important; }
+  body.side-collapsed .nt-seg { display: inline-flex; }
+  body.side-collapsed .nt-crumb { display: none; }
+  @media (min-width: 1024px) {
+    body:not(.side-collapsed) .nt-seg { display: none; }
+  }
   .native-titlebar { display: none; }
   body.native-mac .native-titlebar {
     display: flex; position: fixed; top: 0; left: 0; right: 0; height: 42px; z-index: 900;
@@ -1149,6 +1196,8 @@
   /* mobile top bar */
   .cx-mobile-top { display: none; }
   .cx-mobile-bar { display: none; }
+  body.native-app .cx-mobile-top, body.native-app .cx-mobile-bar, body.native-mac .cx-mobile-top, body.native-mac .cx-mobile-bar { display: none !important; }
+  @media (min-width: 641px) { .boost-wrap { padding-bottom: 42px !important; } }
 
   /* banners */
   #conn-banner:empty { display: none; }
@@ -1350,7 +1399,7 @@
     .hero-cta-row .cx-primary-btn { width: 100%; }
   }
   /* mobile */
-  @media (max-width: 900px) {
+  @media (max-width: 640px) {
     body.settings-mode .settings-mobile-bar {
       display: flex; gap: 6px; overflow-x: auto; white-space: nowrap;
       -webkit-overflow-scrolling: touch; padding: 8px 10px;
@@ -1397,7 +1446,7 @@
 </style>
 </head>
 <body data-tab="home">
-<div class="native-titlebar" data-drag-region="true"><span class="nt-crumb" id="nt-crumb">Devin++ / <b>首页</b></span><span class="nt-spacer"></span><button class="btn no-drag" style="height:24px;padding:0 9px;font-size:11px" onclick="refreshAll && refreshAll()" title="刷新">刷新</button></div>
+<div class="native-titlebar" data-drag-region="true"><button class="btn no-drag" id="sideToggle" style="height:24px;padding:0 8px;font-size:11px" data-no-drag="true" onclick="toggleSidebar()" title="折叠/展开侧栏">☰</button><span class="nt-crumb" id="nt-crumb">Devin++ / <b>总览</b></span><span class="nt-seg" id="nt-seg"><button data-t="home" onclick="switchTab('home')">总览</button><button data-t="sessions" onclick="switchTab('sessions')">会话</button><button data-t="prompts" onclick="switchTab('prompts')">模板</button><button data-t="boost" onclick="switchTab('boost')">增强</button><button data-t="usage" onclick="switchTab('usage')">用量</button></span><span class="nt-spacer"></span><button class="btn no-drag" style="height:24px;padding:0 8px;font-size:11px" data-no-drag="true" data-tab="search" onclick="openPalette()" oncontextmenu="switchTab('search');return false" title="搜索或跳转 (⌘K) · 右键进历史搜索">⌘K</button><button class="btn no-drag" style="height:24px;padding:0 8px;font-size:11px" data-no-drag="true" onclick="switchTab('settings')" title="设置">⚙</button><button class="btn no-drag" style="height:24px;padding:0 8px;font-size:11px" data-no-drag="true" onclick="refreshAll && refreshAll()" title="刷新">↻</button></div>
 <div class="modal-backdrop" id="create-modal"><div class="modal-card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">新建会话</h2><button class="btn" onclick="closeCreateModal()">关闭</button></div><div id="create-options-status" style="color:var(--dim);font-size:12px;margin:8px 0">加载工作区与模型…</div><div class="form-grid"><label>工作区<select id="create-workspace"></select></label><label id="custom-workspace-row">自定义路径<input id="create-custom-cwd" placeholder="/path/to/project"></label><label>过滤模型<input id="create-model-filter" placeholder="输入模型名过滤" oninput="fillCreateModels()"></label><label>模型<select id="create-model"></select></label><textarea id="create-prompt" placeholder="要给 Devin 的第一个指令… (Cmd/Ctrl+Enter 提交)"></textarea></div><div id="create-cost-note" style="font-size:11px;color:var(--dim);margin:8px 0"></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button class="btn primary" onclick="submitCreateSession()">创建并发送</button></div></div></div>
 
 <div class="modal-backdrop" id="confirm-modal"><div class="confirm-card"><h3 id="confirm-title">确认操作</h3><div id="confirm-body"></div><div class="confirm-actions"><button class="btn" id="confirm-cancel">取消</button><button class="btn primary" id="confirm-ok">确认</button></div></div></div>
@@ -1408,20 +1457,21 @@
   <aside class="cx-sidebar" id="cx-sidebar">
     <div class="normal-nav">
       <div class="cx-brand"><svg class="brand-svg" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="bm-normal" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#bm-normal)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>Devin++<span class="ver" id="cx-version">++</span></div>
-      <button class="cx-palette-trigger" onclick="openPalette()"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>搜索或跳转…<kbd>⌘K</kbd></button>
       <div class="nav-group">
-        <div class="nav-group-title">工作台</div>
-        <button class="nav-row" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>首页</button>
-        <button class="nav-row" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话<span class="nav-badge" id="nav-attention-badge" hidden></span></button>
-        <button class="nav-row" data-tab="workbench" onclick="switchTab('workbench')"><svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.5 6h11M6 6v7.5" stroke="currentColor" stroke-width="1.1"/></svg>任务与模板</button>
-        <button class="nav-row" data-tab="search" onclick="switchTab('search')"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>历史搜索</button>
+        <button class="nav-row" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>总览</button>
       </div>
       <div class="nav-group">
-        <div class="nav-group-title">增强能力</div>
-        <button class="nav-row" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>智能护航</button>
-        <button class="nav-row" data-tab="boost-cli" onclick="switchTab('boost','cli')"><svg viewBox="0 0 16 16"><path d="m4.5 4.5-3 3.5 3 3.5M11.5 4.5l3 3.5-3 3.5M9 2.8l-2 10.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>CLI 增强</button>
-        <button class="nav-row" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>用量与省钱</button>
-        <button class="nav-row" data-tab="plugins" onclick="switchTab('plugins')"><svg viewBox="0 0 16 16"><path d="M8 2.2 13 5v6L8 13.8 3 11V5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5.3v5.4M5.4 8h5.2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>插件与规则</button>
+        <div class="nav-group-title">工作</div>
+        <button class="nav-row" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话<span class="nav-badge" id="nav-attention-badge" hidden></span></button>
+        <button class="nav-row" data-tab="prompts" onclick="switchTab('prompts')"><svg viewBox="0 0 16 16"><path d="M3 3h10v2.2H3zM3 6.6h10v2.2H3zM3 10.2h6.5v2.2H3z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>模板</button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">增强</div>
+        <button class="nav-row" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>护航与 CLI</button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">洞察</div>
+        <button class="nav-row" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>用量</button>
         <div class="tabs"></div>
       </div>
       <div class="cx-sidebar-foot">
@@ -1489,10 +1539,10 @@
       <div class="skeleton-wrap" aria-label="加载中"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
     </div>
     <nav class="cx-mobile-bar">
-      <button class="mobile-bar-item" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>首页</button>
+      <button class="mobile-bar-item" data-tab="home" onclick="switchTab('home')"><svg viewBox="0 0 16 16"><path d="M2.5 8 8 3l5.5 5v5h-3.5V9.5h-4V13H2.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>总览</button>
       <button class="mobile-bar-item" data-tab="sessions" onclick="switchTab('sessions')"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H8l-3.2 2.4v-2.4H3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>会话</button>
-      <button class="mobile-bar-item" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>护航</button>
-      <button class="mobile-bar-item" data-tab="usage" onclick="switchTab('usage')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>省钱</button>
+      <button class="mobile-bar-item" data-tab="boost" onclick="switchTab('boost')"><svg viewBox="0 0 16 16"><path d="M8 1.8 9.7 6l4.5.4-3.4 2.9 1 4.4L8 11.2l-3.8 2.5 1-4.4-3.4-2.9L6.3 6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>增强</button>
+      <button class="mobile-bar-item" data-tab="prompts" onclick="switchTab('prompts')"><svg viewBox="0 0 16 16"><path d="M3 12.5V8.8M8 12.5V3.5M13 12.5V6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>模板</button>
       <button class="mobile-bar-item" data-tab="settings" onclick="switchTab('settings')"><svg viewBox="0 0 16 16"><path d="M2.8 5h10.4M2.8 11h10.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="10" cy="11" r="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>设置</button>
     </nav>
   </main>
@@ -1587,7 +1637,7 @@ function renderConnBanner() {
   if (!banner) return;
   if (connState === 'offline') {
     banner.innerHTML = `<div class="offline-banner"><div class="offline-copy"><b>Daemon 离线</b><span>连续 3 次健康检查失败。先尝试重连；仍失败时在终端运行 <code>devinpp start</code>。</span></div><div class="offline-actions"><button class="btn primary" onclick="manualReconnect()">立即重连</button><button class="btn" onclick="copyText('devinpp start', this)">复制 devinpp start</button></div></div>`;
-  } else if (currentTab === 'home' && !localStorage.getItem('devinpp:onboardingDone') && state?.runtimeHealth && state.runtimeHealth.overall !== 'ready') {
+  } else if (false && currentTab === 'home' && !localStorage.getItem('devinpp:onboardingDone') && state?.runtimeHealth && state.runtimeHealth.overall !== 'ready') {
     banner.innerHTML = `<div class="onboarding-banner"><div class="offline-copy"><b>还差一步就就绪</b><span>${esc(state.runtimeHealth.summary || '完成 2 步配置，让 Devin++ 全自动守护会话。')}</span></div><div class="offline-actions"><button class="btn primary" onclick="switchTab('settings','onboarding')">开始 2 步配置</button><button class="btn" onclick="dismissOnboarding()">跳过</button></div></div>`;
   } else {
     banner.innerHTML = '';
@@ -1713,158 +1763,131 @@ window.restartDaemonAction = async () => {
   await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'restart_service' }) });
   showToast('正在重启 Daemon…');
 };
+// unified aliases — also repair pre-existing dangling references in the titlebar/workbench
+window.refreshAll = () => { try { load(); } catch (e) {} };
+window.openSessionById = (id) => {
+  if (!id) return;
+  try {
+    if (typeof select === 'function') select(id);
+    switchTab('sessions');
+  } catch (e) {}
+};
 function renderHome() {
   if (!$('#content') || !state) return;
   const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || null;
   const devinApp = rt?.devinApp || null;
-  const daemon = rt?.daemon || null;
   const at = state?.autoTakeover || latestHealth?.autoTakeover || null;
   const cta = desktopCtaFor(devinApp);
   const items = boardItems();
-  const attention = items.filter((item) => laneOf(item) === 'attention').length + (state?.pendingInteractions || []).length;
-  const running = items.filter((item) => laneOf(item) === 'active').length;
-  const activeTurns = Number(rt?.activeTurnsCount ?? (state?.activeTurns || []).length);
-  const runningTotal = Math.max(running, activeTurns);
   const weekly = state?.officialCloud?.quota?.weekly_percentage;
   const policyMode = state?.policy?.mode || 'off';
-  const attentionItems = items.filter((item) => ['attention', 'rescue'].includes(laneOf(item))).slice(0, 4);
-  const runningItems = items.filter((item) => laneOf(item) === 'active').slice(0, 4);
-  const statusLabel = (item) => sidebarStatus(item)[1];
 
-  // --- 3-step truth chain ---
-  const daemonOk = Boolean(latestHealth?.ok ?? daemon);
-  const stepDaemon = daemonOk
-    ? { tone: 'ok', label: '正常运行', desc: '开机自启 · 后台守护中' }
-    : { tone: 'err', label: '未运行', desc: '点击下方重启后台服务' };
-  const stepDesktop = !devinApp
-    ? { tone: 'muted', label: '检查中…', desc: '' }
-    : devinApp.status === 'running_attached'
-      ? { tone: 'ok', label: '已挂载增强', desc: '桌面端已注入全部增强' }
-      : devinApp.status === 'running_unattached'
-        ? { tone: 'warn', label: '运行中 · 尚未注入增强', desc: '重启一次桌面端即可激活' }
-        : devinApp.status === 'stopped'
-          ? { tone: 'muted', label: '未启动', desc: '点击下方按钮启动' }
-          : { tone: 'err', label: '未安装', desc: '未检测到 Devin 桌面端' };
-  const hudAttached = rt?.debugger?.status === 'attached';
-  const stepHud = hudAttached
-    ? { tone: 'ok', label: '实时注入中', desc: '悬浮条正在桌面端内运行' }
-    : devinApp?.status === 'running_unattached'
-      ? { tone: 'warn', label: '等待桌面端重启挂载', desc: '挂载后自动开始注入' }
-      : devinApp?.status === 'running_attached'
-        ? { tone: 'warn', label: '等待注入', desc: '即将自动连接' }
-        : { tone: 'muted', label: '待机', desc: '桌面端启动后自动激活' };
-  const stepDot = (tone) => `<i class="chain-dot ${tone}"></i>`;
-  const activeTurnCount = devinApp?.activeTurnsCount || 0;
-  const ctaReassure = {
-    activate: '只是把 Devin 窗口带到最前面，不影响任何进行中的任务。',
-    mount: activeTurnCount > 0
-      ? `注意：Devin 正在处理 ${activeTurnCount} 个活跃回合，重启会打断它们。`
-      : '平滑退出 Devin 并用调试模式重启，几秒后增强自动生效；你的会话记录不受影响。',
-    launch: '用调试模式启动 Devin 桌面端，增强悬浮条会自动注入。',
-    none: '',
-  }[cta.action] || '';
-  const ctaLabel = { activate: '切到 Devin 桌面端', mount: '重启 Devin 并激活增强', launch: '启动 Devin（带增强）', none: '等待状态检查…' }[cta.action] || cta.label;
+  // single sleek mount strip — vanishes entirely when attached
+  let mountStrip = '';
+  if (devinApp && devinApp.status !== 'running_attached' && cta.action !== 'none') {
+    const label = { activate: '切到 Devin 桌面端', mount: '重启并挂载', launch: '启动 Devin（带增强）' }[cta.action] || '挂载增强';
+    const fn = cta.action === 'activate' ? 'desktopActivate()' : 'desktopLaunchFlow(false)';
+    mountStrip = `<div class="qstrip"><i class="chain-dot warn"></i><span style="flex:1">Devin Desktop 未挂载增强</span><button class="qpill primary" onclick="${fn}">${label}</button></div>`;
+  }
 
-  const modeMeta3 = {
-    off: ['仅提醒', '费用保护未启用干预：只在接近配额时提醒你'],
-    warn: ['仅提醒', '超出配额或使用付费模型时提醒你，不自动拦截'],
-    enforce: ['严格免费', '自动把 devinpp 驱动的任务切到免费模型列表'],
-  };
   const segMode = policyMode === 'enforce' ? (state?.policy?.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
-  const segDesc = {
-    observe: '仅提醒：超额时通知你，不自动干预模型选择',
-    gentle: '温和省钱：自动把任务纠正回免费模型列表',
-    strict: '严格免费：纠正模型并强制 standard speed，防止 token 放大',
-  }[segMode];
+  const cliCfg = state?.cliBridge?.config || {};
+  const compactK = cliCfg.compactionThresholdTokens ? Math.round(cliCfg.compactionThresholdTokens / 1000) : 160;
+  const permMode = cliCfg.permissionMode || 'smart';
+  const takeoverOn = !!(at && at.enabled);
+  const weeklyPct = typeof weekly === 'number' ? Math.round(weekly) : null;
+  const qcls = weeklyPct > 85 ? 'err' : weeklyPct > 65 ? 'warn' : '';
 
-  $('#content').innerHTML = `<div class="home-wrap">
-    <section class="launch-card home-hero">
-      <div class="chain-steps">
-        <div class="chain-step"><div class="chain-lbl">${stepDot(stepDaemon.tone)}<b>① 后台服务</b></div><div class="chain-desc">${stepDaemon.label}${stepDaemon.desc ? ' · ' + stepDaemon.desc : ''}</div></div>
-        <div class="chain-arrow">→</div>
-        <div class="chain-step"><div class="chain-lbl">${stepDot(stepDesktop.tone)}<b>② Devin 桌面端</b></div><div class="chain-desc">${stepDesktop.label}${stepDesktop.desc ? ' · ' + stepDesktop.desc : ''}</div></div>
-        <div class="chain-arrow">→</div>
-        <div class="chain-step"><div class="chain-lbl">${stepDot(stepHud.tone)}<b>③ 桌面悬浮条</b></div><div class="chain-desc">${stepHud.label}${stepHud.desc ? ' · ' + stepHud.desc : ''}</div></div>
-      </div>
-      <div class="hero-cta-row">
-        <button class="cx-primary-btn" ${cta.disabled || cta.action === 'none' ? 'disabled' : ''} onclick="${cta.action === 'activate' ? 'desktopActivate()' : cta.action === 'mount' || cta.action === 'launch' ? 'desktopLaunchFlow(false)' : ''}">${ctaLabel}</button>
-        <p class="hero-reassure">${esc(ctaReassure)}</p>
-      </div>
-      <details class="hero-tech"><summary>查看技术参数</summary>
-        <div class="launch-facts">
-          <span>${devinApp?.pid ? `Devin PID ${devinApp.pid}` : '未检测到 Devin 主进程'}</span>
-          <span>CDP :${devinApp?.cdpPort ?? 9222} ${devinApp?.cdpReachable ? '可达' : '不可达'}</span>
-          <span>Daemon PID ${daemon?.pid ?? latestHealth?.pid ?? '–'} · :${daemon?.port ?? latestHealth?.port ?? 3426}</span>
-          <span>LaunchAgent ${daemon ? (daemon.launchdRunning ? '运行中' : daemon.launchdInstalled ? '已安装' : '未安装') : '未知'}</span>
-          <span>事件循环滞后 ${daemon?.eventLoopLagMs ?? latestHealth?.eventLoopLagMs ?? '–'} ms</span>
-          <span>${esc(rt?.debugger?.message || 'HUD 状态未知')}</span>
-        </div>
-      </details>
-    </section>
-    <div class="home-grid">
-      <section class="launch-card">
-        <header class="launch-card-head"><div><h2>快捷控制</h2><p>最常用的三个开关，不用进设置</p></div></header>
-        <div class="qc-row">
-          <div class="qc-copy"><b>自动接管 Devin 桌面端</b><span>开启后，以后直接从 Dock 打开 Devin 也会自动注入增强</span></div>
-          <button class="switch ${at?.enabled ? 'on' : ''}" role="switch" aria-checked="${at?.enabled ? 'true' : 'false'}" aria-label="自动接管 Devin Desktop" onclick="toggleAutoTakeover(${at?.enabled ? 'false' : 'true'})"><i></i></button>
-        </div>
-        <div class="qc-row">
-          <div class="qc-copy"><b>费用保护模式</b><span id="qc-policy-desc">${esc(segDesc)}</span></div>
-          <div class="choice-group qc-seg">${[['observe', '仅提醒'], ['gentle', '温和省钱'], ['strict', '严格免费']].map(([m, label]) => `<button class="mode-btn ${segMode === m ? 'on' : ''}" onclick="setHomePolicy('${m}')">${label}</button>`).join('')}</div>
-        </div>
-        <div class="qc-row">
-          <div class="qc-copy"><b>顶部菜单栏图标</b><span>随时点击屏幕右上角 Devin++ 图标，在弹出面板里掌控全局</span></div>
-          <span class="status-badge ok">已安装</span>
-        </div>
-      </section>
-      <section class="launch-card">
-        <header class="launch-card-head"><div><h2>后台服务控制台</h2><p>本地守护进程与救援引擎</p></div><span class="status-badge ${connMeta().tone}">${esc(connMeta().label)}</span></header>
-        <div class="launch-actions" style="margin-top:10px">
-          <button class="btn" onclick="switchTab('settings','doctor')">配置体检</button>
-          <button class="btn" onclick="restartDaemonAction()">重启后台服务</button>
-          <button class="btn" onclick="openCreateModal()">新建会话</button>
-        </div>
-        <p class="launch-note" style="margin-top:10px">后台服务负责监控全部会话、防止死循环、自动恢复被限流的任务，即使关闭这个页面也会持续运行。</p>
-      </section>
+  const attention = items.filter((item) => ['attention', 'rescue'].includes(laneOf(item)));
+  const running = items.filter((item) => laneOf(item) === 'active');
+  const ordered = [...attention, ...running, ...items.filter((item) => !attention.includes(item) && !running.includes(item))];
+  const top = ordered.slice(0, 5);
+  const sessRows = top.map((item) => {
+    const meta = sidebarStatus(item);
+    const tone = laneOf(item) === 'attention' || laneOf(item) === 'rescue' ? 'warn' : laneOf(item) === 'active' ? 'ok' : 'muted';
+    const repo = (item.working_directory || item.cwd || '').split('/').filter(Boolean).pop() || '';
+    return `<div class="qsrow" onclick="openSessionById('${esc(item.id || item.sessionId || '')}')"><i class="chain-dot ${tone}"></i><span class="qsrow-t">${esc(item.title || item.id || '')}</span><span class="qsrow-m">${esc(repo)}</span></div>`;
+  }).join('');
+
+  $('#content').innerHTML = `<div class="home-wrap quiet">
+    ${mountStrip}
+    <div class="qcard">
+      <div class="qrow" onclick="cyclePedHome()"><span class="qlbl">护航模式<small>防丢进度 · 危险防护 · 死循环熔断的组合场景</small></span><span class="qpill" id="home-ped-pill">${esc(homePedLabel())} ▾</span></div>
+      <div class="qrow"><span class="qlbl">费用保护<small>超额时的自动干预强度</small></span>
+        <span class="qseg">${[['observe', '仅提醒'], ['gentle', '温和'], ['strict', '严格']].map(([m, l]) => `<button class="${segMode === m ? 'on' : ''}" onclick="setCostModeHome('${m}')">${l}</button>`).join('')}</span></div>
+      <div class="qrow" onclick="toggleTakeoverHome()"><span class="qlbl">自动接管 Devin<small>从 Dock 打开也自动注入增强</small></span><span class="qsw ${takeoverOn ? 'on' : ''}"><i></i></span></div>
+      <div class="qrow"><span class="qlbl">自动压缩阈值<small>CLI 独占 · compactionThresholdTokens</small></span>
+        <span class="qseg">${[120, 160, 180, 220].map((k) => `<button class="${compactK === k ? 'on' : ''}" onclick="setCompactHome(${k})">${k}k</button>`).join('')}</span></div>
+      <div class="qrow" onclick="cyclePermHome()"><span class="qlbl">本地审批模式<small>CLI permission-mode 默认</small></span><span class="qpill">${esc(permMode)} ▾</span></div>
+      <div class="qrow" onclick="switchTab('usage')"><span class="qlbl">本周组织额度<small>官方云端周配额 · 观测非账单</small></span>
+        <span class="qbar"><i class="${qcls}" style="width:${Math.min(100, weeklyPct || 0)}%"></i></span><b class="qpct">${weeklyPct != null ? weeklyPct + '%' : '—'}</b></div>
     </div>
-    <div class="overview-strip">
-      <button class="ov-cell" onclick="switchTab('sessions')"><b class="${attention ? 'ov-warn' : ''}">${attention}</b><span>等你处理</span></button>
-      <button class="ov-cell" onclick="switchTab('sessions')"><b>${runningTotal}</b><span>正在运行</span></button>
-      <button class="ov-cell" onclick="switchTab('usage')" id="ov-quota"><b>${weekly != null ? Math.round(weekly) + '%' : '—'}</b><span>本周额度 · 费用保护：${esc(modeMeta3[policyMode]?.[0] || '仅提醒')}</span></button>
-      <button class="ov-cell" onclick="switchTab('settings','doctor')" id="ov-doctor"><b>–</b><span>系统体检</span></button>
+    <div class="qcard">
+      <div class="qcard-h">活跃与等待 · ${items.length} 个会话</div>
+      ${sessRows || '<div class="qempty">暂无本地会话</div>'}
+      ${items.length > 5 ? `<div class="qrow qmore" onclick="switchTab('sessions')"><span style="flex:1;text-align:center;font-size:11.5px;color:var(--accent-blue)">查看全部 ${items.length} 个 →</span></div>` : ''}
     </div>
-    <section class="home-attention">
-      <h3>${attentionItems.length || runningItems.length ? '待处理与进行中' : '一切安静'}</h3>
-      ${attentionItems.length || runningItems.length ? `<div class="home-jump-list">${[...attentionItems, ...runningItems].slice(0, 6).map((item) => `<button class="home-jump" onclick="select(${esc(JSON.stringify(item.id))})"><i class="dot ${laneOf(item) === 'active' ? 'run' : 'cool'}"></i><span class="home-jump-title">${esc(item.title || item.id)}</span><span class="home-jump-status">${esc(statusLabel(item))}</span></button>`).join('')}</div>` : `<div class="home-quiet"><p>当前没有需要处理的会话。Devin++ 会持续在后台观察。</p><div class="launch-actions"><button class="btn" onclick="switchTab('sessions')">查看会话</button><button class="btn" onclick="openCreateModal()">新建会话</button><button class="btn" onclick="switchTab('settings','onboarding')">上手引导</button></div></div>`}
-    </section>
-    <section class="home-capstrip">
-      <button class="cap-card" onclick="switchTab('boost')"><b>智能护航</b><span>防死循环与自动压缩，卡住自动救</span></button>
-      <button class="cap-card" onclick="switchTab('sessions')"><b>会话中心</b><span>按项目管全部会话，随时接管续跑</span></button>
-      <button class="cap-card" onclick="switchTab('usage')"><b>用量与省钱</b><span>模型归因、缓存命中与周额度</span></button>
-    </section>
   </div>`;
-  fetch('/api/doctor').then((r) => r.ok ? r.json() : null).then((d) => {
-    const cell = $('#ov-doctor b');
-    if (!cell || !d) return;
-    const counts = { pass: 0, warn: 0, fail: 0 };
-    for (const check of d.checks || []) counts[check.status] = (counts[check.status] || 0) + 1;
-    const bad = counts.warn + counts.fail;
-    cell.innerHTML = bad === 0
-      ? `<span style="color:var(--ok)">全部健康</span>`
-      : `<span style="color:var(--ok)">${counts.pass}✓</span>${counts.warn ? `<span style="color:var(--warn)">${counts.warn}!</span>` : ''}${counts.fail ? `<span style="color:var(--err)">${counts.fail}✗</span>` : ''}`;
-    cell.style.display = 'inline-flex';
-    cell.style.gap = '8px';
-    cell.style.fontSize = bad === 0 ? '14px' : '';
-    const sub = $('#ov-doctor > span');
-    if (sub && bad > 0) sub.textContent = `系统体检 · ${bad} 项需修复`;
-  }).catch(() => {});
+  // live quota arrives async — patch the inline bar without a full re-render
   fetchCloudCached().then((cloud) => {
     const pct = cloud?.quota?.weekly_percentage;
-    const cell = $('#ov-quota b');
-    if (!cell || typeof pct !== 'number' || !document.body.contains(cell)) return;
-    cell.textContent = Math.round(pct) + '%';
+    if (typeof pct !== 'number') return;
+    const b = document.querySelector('.qpct');
+    const bar = document.querySelector('.qbar i');
+    if (!b || !document.body.contains(b)) return;
+    const rounded = Math.round(pct);
+    b.textContent = rounded + '%';
+    if (bar) {
+      bar.style.width = Math.min(100, rounded) + '%';
+      bar.className = rounded > 85 ? 'err' : rounded > 65 ? 'warn' : '';
+    }
   }).catch(() => {});
 }
+function homePedLabel() {
+  return window.__homePed || '日常省心';
+}
+window.cyclePedHome = async () => {
+  const order = { '日常省心': 'marathon', '挂机长跑': 'frugal', '极致省钱轻量': 'daily' };
+  const names = { daily: '日常省心', marathon: '挂机长跑', frugal: '极致省钱轻量' };
+  const cur = window.__homePedId || 'daily';
+  const next = { daily: 'marathon', marathon: 'frugal', frugal: 'daily' }[cur];
+  window.__homePedId = next;
+  window.__homePed = names[next];
+  const defs = {
+    daily: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' }, { mode: 'warn', requireStandardSpeed: false }],
+    marathon: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' }, { mode: 'enforce', requireStandardSpeed: false }],
+    frugal: [{ continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' }, { mode: 'enforce', requireStandardSpeed: true }],
+  };
+  try {
+    await fetch('/api/ped/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(defs[next][0]) });
+    await fetch('/api/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(defs[next][1]) });
+    showToast(`已启用「${names[next]}」护航组合`);
+    renderHome();
+  } catch (e) {}
+};
+window.setCostModeHome = async (m) => {
+  const patch = m === 'observe' ? { mode: 'warn', requireStandardSpeed: false } : m === 'gentle' ? { mode: 'enforce', requireStandardSpeed: false } : { mode: 'enforce', requireStandardSpeed: true };
+  await fetch('/api/policy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }).catch(() => {});
+  refreshAll();
+};
+window.toggleTakeoverHome = async () => {
+  const at = state?.autoTakeover || latestHealth?.autoTakeover || null;
+  await fetch('/api/desktop/auto-takeover', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: !(at && at.enabled) }) }).catch(() => {});
+  refreshAll();
+};
+window.setCompactHome = async (k) => {
+  await fetch('/api/cli-bridge/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ compactionThresholdTokens: k * 1000 }) }).catch(() => {});
+  showToast(`压缩阈值已设为 ${k}k`);
+  refreshAll();
+};
+window.cyclePermHome = async () => {
+  const order = ['smart', 'normal', 'accept-edits', 'bypass'];
+  const cur = (state?.cliBridge?.config || {}).permissionMode || 'smart';
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  await fetch('/api/cli-bridge/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ permissionMode: next }) }).catch(() => {});
+  showToast(`审批模式已切换为 ${next}`);
+  refreshAll();
+};
 let cloudCache = { at: 0, data: null, inflight: null };
 function fetchCloudCached() {
   if (cloudCache.data && Date.now() - cloudCache.at < 30000) return Promise.resolve(cloudCache.data);
@@ -2719,8 +2742,10 @@ function syncUiChrome() {
     tabs?.appendChild(el);
   }
 }
-const TAB_CRUMB = { home: '首页', sessions: '会话', workbench: '模板与任务', history: '历史搜索', boost: '智能护航', cli: 'CLI 增强', usage: '用量与省钱', plugins: '插件与规则', settings: '设置' };
+const TAB_CRUMB = { prompts: '模板', home: '总览', sessions: '会话', workbench: '模板', search: '搜索', boost: '护航与 CLI', cli: '护航与 CLI', usage: '用量', plugins: '设置', settings: '设置' };
 window.switchTab = (tab, sub) => {
+  if (tab === 'workbench') tab = 'prompts';
+  if (tab === 'plugins') { tab = 'settings'; if (!sub) sub = 'features'; }
   currentTab = tab;
   document.body.dataset.tab = tab;
   const crumb = document.getElementById('nt-crumb');
@@ -2737,10 +2762,19 @@ window.switchTab = (tab, sub) => {
     history.replaceState(null, '', '/?' + params.toString());
   } catch (e) {}
   syncNavSelection();
+  if (typeof syncNtSeg === 'function') syncNtSeg();
   renderCurrentTab();
 };
 // swift-native navigation hook: jump tabs without a page reload
 window.__devinppNavigate = (t, sub) => { try { switchTab(t || 'home', sub || null); } catch (e) {} };
+window.toggleSidebar = () => {
+  document.body.classList.toggle('side-collapsed');
+  try { localStorage.setItem('devinpp:side-collapsed', document.body.classList.contains('side-collapsed') ? '1' : '0'); } catch (e) {}
+};
+try { if (localStorage.getItem('devinpp:side-collapsed') === '1') document.body.classList.add('side-collapsed'); } catch (e) {}
+function syncNtSeg() {
+  document.querySelectorAll('#nt-seg button').forEach((b) => b.classList.toggle('on', b.dataset.t === currentTab));
+}
 function renderCurrentTab() {
   const tab = currentTab;
   if (tab === 'home') renderHome();
@@ -2748,7 +2782,8 @@ function renderCurrentTab() {
   else if (tab === 'usage') renderUsage();
   else if (tab === 'proofs') renderProofs();
   else if (tab === 'boost') renderBoost();
-  else if (tab === 'workbench') renderWorkbench();
+  else if (tab === 'prompts') renderPromptsPage();
+  else if (tab === 'workbench') renderPromptsPage();
   else if (tab === 'settings') renderSettingsMode();
   else if (tab === 'plugins') renderPlugins();
   else if (tab.startsWith('uipage:')) renderUiPage(tab.slice(7));
@@ -3801,6 +3836,28 @@ window.setBoostView = (view) => { boostView = view; renderBoost(); };
 // ---------- 任务与模板 workbench ----------
 let workbenchView = 'tasks', workbenchData = { tasks: null, presets: null };
 window.setWorkbenchView = (view) => { workbenchView = view; renderWorkbench(); };
+async function renderPromptsPage() {
+  $('#content').innerHTML = '<div class="boost-wrap"><div class="empty">加载提示词模板…</div></div>';
+  const promptsRes = await fetch('/api/prompts').then((r) => r.ok ? r.json() : { presets: [] }).catch(() => ({ presets: [] }));
+  workbenchData = { tasks: (workbenchData && workbenchData.tasks) || [], presets: promptsRes.presets || [] };
+  const body = renderPromptsWorkbench();
+  $('#content').innerHTML = `<div class="boost-wrap"><div class="boost-head"><div><h2>模板</h2><p>Lauren (@poteto) 内置模板与你的自定义模板：输入参数实时试展开，一键复制交给 Devin。</p></div><div class="boost-pills"><input id="prompts-filter" placeholder="过滤模板…" style="height:28px;min-width:170px" oninput="filterPromptCards(this.value)"><button class="boost-pill" id="wp-create-toggle" onclick="toggleWpCreate()">+ 新建模板</button></div></div>${body}</div>`;
+}
+window.toggleWpCreate = () => {
+  const sec = document.getElementById('wp-create-section');
+  if (!sec) return;
+  sec.hidden = !sec.hidden;
+  const btn = document.getElementById('wp-create-toggle');
+  if (btn) btn.classList.toggle('on', !sec.hidden);
+  if (!sec.hidden) document.getElementById('wp-slug')?.focus();
+};
+window.filterPromptCards = (q) => {
+  const query = String(q || '').toLowerCase();
+  document.querySelectorAll('#content .task-card[data-slug]').forEach((card) => {
+    const hay = (card.getAttribute('data-slug') + ' ' + card.textContent).toLowerCase();
+    card.style.display = !query || hay.includes(query) ? '' : 'none';
+  });
+};
 async function renderWorkbench() {
   $('#content').innerHTML = '<div class="boost-wrap"><div class="empty">加载任务与模板…</div></div>';
   const [tasksRes, promptsRes] = await Promise.all([
@@ -3857,7 +3914,7 @@ function renderPromptsWorkbench() {
     </div>
     <div class="pp-preview" hidden></div>
   </div>`).join('');
-  return `<section class="boost-section"><header><b>+ 新建自定义模板</b><span>支持 $ARGUMENTS、$1..$9、$NAME=value 命名参数</span></header><div class="boost-body"><div class="boost-form">
+  return `<section class="boost-section" id="wp-create-section" hidden><header><b>+ 新建自定义模板</b><span>支持 $ARGUMENTS、$1..$9、$NAME=value 命名参数</span></header><div class="boost-body"><div class="boost-form">
     <label>slug<input id="wp-slug" placeholder="my-template（小写字母数字短横线）"></label>
     <label>标题<input id="wp-title" placeholder="模板显示名"></label>
     <label>描述<input id="wp-desc" placeholder="一句话说明什么时候用"></label>
@@ -3876,15 +3933,15 @@ window.wbCreateTask = async () => {
   if (!title) return alert('请填写标题');
   await wbPost('/api/tasks', { title, body: ($('#wb-body')?.value || '').trim(), cwd: ($('#wb-cwd')?.value || '').trim(), priority: $('#wb-priority')?.value || 'normal' }, '创建任务');
   showToast('任务已创建');
-  renderWorkbench();
+  renderCurrentTab();
 };
-window.wbUpdateTask = async (id, patch) => { await wbPost('/api/tasks/update', { id, ...patch }, '更新任务'); showToast('任务已更新'); renderWorkbench(); };
-window.wbDeleteTask = async (id) => { if (!confirm(`删除任务 ${id}？`)) return; await wbPost('/api/tasks/delete', { id }, '删除任务'); renderWorkbench(); };
+window.wbUpdateTask = async (id, patch) => { await wbPost('/api/tasks/update', { id, ...patch }, '更新任务'); showToast('任务已更新'); renderCurrentTab(); };
+window.wbDeleteTask = async (id) => { if (!confirm(`删除任务 ${id}？`)) return; await wbPost('/api/tasks/delete', { id }, '删除任务'); renderCurrentTab(); };
 window.wbStartTask = async (id) => {
   if (!confirm(`把 ${id} 交给 Devin 开新会话执行？任务正文会作为首条 prompt 发送。`)) return;
   const data = await wbPost('/api/tasks/start', { id }, '启动任务');
   showToast(`已启动 · 会话 ${String(data.turn?.sessionId || '').slice(0, 12)}…`);
-  renderWorkbench();
+  renderCurrentTab();
 };
 window.wbCreatePreset = async () => {
   const slug = ($('#wp-slug')?.value || '').trim();
@@ -3893,9 +3950,9 @@ window.wbCreatePreset = async () => {
   if (!slug || !title || !body.trim()) return alert('slug、标题、正文必填');
   await wbPost('/api/prompts', { slug, title, description: ($('#wp-desc')?.value || '').trim(), body }, '保存模板');
   showToast('模板已保存');
-  renderWorkbench();
+  renderCurrentTab();
 };
-window.wbDeletePreset = async (id) => { if (!confirm('删除这个自定义模板？')) return; await wbPost('/api/prompts/delete', { id }, '删除模板'); renderWorkbench(); };
+window.wbDeletePreset = async (id) => { if (!confirm('删除这个自定义模板？')) return; await wbPost('/api/prompts/delete', { id }, '删除模板'); renderCurrentTab(); };
 window.wbEditPreset = (slug) => {
   const p = (workbenchData.presets || []).find((x) => x.slug === slug);
   if (!p) return;
@@ -3914,7 +3971,7 @@ window.wbResetPreset = async (slug) => {
   if (!confirm(`恢复 /pp:${slug} 为内置默认？你的自定义修改将被移除。`)) return;
   await wbPost('/api/prompts/reset', { slug }, '恢复默认');
   showToast('已恢复内置默认模板');
-  renderWorkbench();
+  renderCurrentTab();
 };
 window.wbExpandCopy = async (slug, btn) => {
   const card = btn.closest('.task-card');
@@ -4379,7 +4436,7 @@ if (initialTab.startsWith('session-')) {
   const sessionId = decodeURIComponent(initialTab.slice('session-'.length));
   switchTab('sessions');
   load().then(() => select(sessionId));
-} else if (['home', 'sessions', 'search', 'boost', 'usage', 'plugins', 'settings', 'proofs', 'workbench'].includes(initialTab)) {
+} else if (['home', 'sessions', 'search', 'boost', 'usage', 'plugins', 'settings', 'proofs', 'workbench', 'prompts'].includes(initialTab)) {
   switchTab(initialTab);
   load();
 } else {

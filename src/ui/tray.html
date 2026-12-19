@@ -1,710 +1,350 @@
 <!doctype html>
-<html lang="zh-CN">
+<html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Devin++</title>
-<link rel="icon" type="image/svg+xml" href="/design/devinpp-favicon.svg">
+<link rel="icon" href="/design/devinpp-favicon.svg" type="image/svg+xml">
 <style>
+  /* P1 — true magpie 3-second glance · 360x440 · zero tabs · zero forms · zero scroll */
   :root {
-    --bg: rgb(25 25 25 / 0.72); --card: rgb(31 31 31 / 0.66); --raised: rgb(38 38 38 / 0.72);
-    --border: rgb(255 255 255 / 0.08); --border-strong: rgb(255 255 255 / 0.14);
-    --fg: rgb(255 255 255 / 0.90); --muted: rgb(255 255 255 / 0.52);
-    --primary: rgb(249 249 249); --primary-fg: rgb(0 0 0); --accent: rgb(255 255 255 / 0.07);
-    --switch-on: rgb(0 236 126); --ok: rgb(0 236 126); --warn: rgb(245 142 58); --err: rgb(245 59 58);
+    color-scheme: dark;
+    --card: rgb(255 255 255 / 0.05); --hairline: rgb(255 255 255 / 0.08);
+    --pill: rgb(255 255 255 / 0.07); --pill-hover: rgb(255 255 255 / 0.12);
+    --seg-track: rgb(255 255 255 / 0.08);
+    --fg: rgb(255 255 255 / .9); --fg-2: rgb(255 255 255 / .66);
+    --muted: rgb(255 255 255 / .52); --faint: rgb(255 255 255 / .38);
+    --primary: rgb(249 249 249); --primary-fg: rgb(0 0 0);
+    --ok: rgb(0 236 126); --warn: rgb(245 142 58); --err: rgb(245 59 58); --blue: rgb(73 176 255);
+    --border-strong: rgb(255 255 255 / 0.14);
   }
-  html.light, html.light body {
-    --bg: rgb(250 250 250 / 0.78); --card: rgb(255 255 255 / 0.72); --raised: rgb(244 244 245 / 0.82);
-    --border: rgb(0 0 0 / 0.08); --border-strong: rgb(0 0 0 / 0.14);
-    --fg: rgb(25 25 25); --muted: rgb(25 25 25 / 0.56);
-    --primary: rgb(54 54 54); --primary-fg: rgb(255 255 255); --accent: rgb(0 0 0 / 0.05);
-    --switch-on: rgb(0 165 88); --ok: rgb(0 165 88); --warn: rgb(245 142 58); --err: rgb(245 59 58);
+  .light {
+    color-scheme: light;
+    --card: rgb(255 255 255 / 0.5); --hairline: rgb(0 0 0 / 0.07);
+    --pill: rgb(0 0 0 / 0.05); --pill-hover: rgb(0 0 0 / 0.09);
+    --seg-track: rgb(0 0 0 / 0.06);
+    --fg: rgb(25 25 25); --fg-2: rgb(25 25 25 / .7);
+    --muted: rgb(25 25 25 / .56); --faint: rgb(25 25 25 / .4);
+    --primary: rgb(54 54 54); --primary-fg: rgb(255 255 255);
+    --ok: rgb(0 165 88); --warn: rgb(245 142 58); --err: rgb(245 59 58); --blue: rgb(49 124 255);
+    --border-strong: rgb(0 0 0 / 0.14);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; cursor: default; }
-  img, svg, a, button { -webkit-user-drag: none; }
-  input, textarea, [contenteditable="true"], code, pre, .selectable { user-select: text; -webkit-user-select: text; cursor: text; }
-  html { background: transparent; }
-  body { background: transparent; }
-  .topbar, main { background: transparent; }
-  html, body { height: 100%; }
+  html, body {
+    height: 100%; overflow: hidden;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    overscroll-behavior: none; cursor: default;
+  }
+  input, textarea, [contenteditable], code, pre, .selectable { user-select: text; -webkit-user-select: text; cursor: text; }
+  img, svg { -webkit-user-drag: none; }
+  html, body { background: transparent; }
   body {
-    background: var(--bg); color: var(--fg);
     font: 12px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-    -webkit-font-smoothing: antialiased; overflow-x: hidden; user-select: none;
+    color: var(--fg); -webkit-font-smoothing: antialiased;
+    display: flex; flex-direction: column; height: 100vh; width: 360px;
   }
-  .topbar {
-    display: flex; align-items: center; gap: 7px; padding: 10px 12px 8px;
-    border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: 5;
-  }
-  .topbar svg.brand { width: 17px; height: 17px; flex-shrink: 0; }
-  .topbar b { font-size: 13px; font-weight: 600; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-left: 2px; }
-  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); } .dot.muted { background: var(--muted); }
-  .topbar .spacer { flex: 1; }
-  .icon-btn {
-    width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border); background: var(--card);
-    color: var(--fg); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
-  }
-  .icon-btn:hover { background: var(--accent); }
-  .tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
-  .tab {
-    flex: 1; height: 26px; border-radius: 999px; border: 1px solid transparent; background: transparent;
-    color: var(--muted); font-size: 12px; cursor: pointer; text-align: center;
-  }
-  .tab.on { background: var(--accent); color: var(--fg); border-color: var(--border); }
-  main { padding: 10px 12px 14px; }
-  .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 11px 12px; margin-bottom: 9px;
-  }
-  .card h3 { font-size: 12px; font-weight: 600; margin-bottom: 7px; }
-  .card h3 .sub { font-weight: 400; color: var(--muted); font-size: 11px; margin-left: 5px; }
-  /* 3-step chain */
-  .chain { display: flex; align-items: flex-start; gap: 0; }
-  .chain .step { flex: 1; min-width: 0; }
-  .chain .step .lbl { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-  .chain .step .desc { font-size: 10.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
-  .chain .arrow { color: var(--muted); padding: 0 5px; font-size: 11px; flex-shrink: 0; opacity: .7; }
-  /* CTA */
-  .cta {
-    width: 100%; height: 32px; border-radius: 8px; border: none; cursor: pointer;
-    background: var(--primary); color: var(--primary-fg); font-size: 12.5px; font-weight: 600; margin-top: 10px;
-  }
-  .cta:hover { opacity: .88; }
-  .cta-note { font-size: 10.5px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
-  .confirm-strip {
-    display: none; margin-top: 8px; padding: 8px 9px; border-radius: 8px;
-    background: hsl(38 80% 58% / .1); border: 1px solid hsl(38 80% 58% / .3);
-  }
-  html.light .confirm-strip { background: hsl(32 86% 44% / .08); border-color: hsl(32 86% 44% / .3); }
-  .confirm-strip.open { display: block; }
-  .confirm-strip p { font-size: 11px; line-height: 1.4; margin-bottom: 7px; }
-  .confirm-strip .row { display: flex; gap: 6px; }
-  .btn {
-    height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--raised); color: var(--fg); font-size: 11.5px; cursor: pointer;
-  }
-  .btn:hover { background: var(--accent); }
-  .btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
-  .btn.danger { color: var(--err); border-color: hsl(0 72% 64% / .35); background: hsl(0 72% 64% / .08); }
-  /* control rows */
-  .ctl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
-  .ctl-row + .ctl-row { border-top: 1px solid var(--border); }
-  .ctl-row .copy { min-width: 0; flex: 1; }
-  .ctl-row .copy b { font-size: 12px; display: block; }
-  .ctl-row .copy span { font-size: 10.5px; color: var(--muted); line-height: 1.35; display: block; margin-top: 1px; }
-  .switch { position: relative; width: 40px; min-width: 40px; height: 22px; flex-shrink: 0; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--accent); cursor: pointer; transition: background-color .16s; }
-  .switch i { position: absolute; top: 1px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: hsl(0 0% 70%); transition: transform .16s; }
-  .switch.on { background: var(--switch-on); border-color: var(--switch-on); }
-  .switch.on i { transform: translateX(17px); background: #fff; }
-  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; flex-shrink: 0; }
-  .seg button { height: 24px; padding: 0 8px; font-size: 10.5px; border: none; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
-  .seg button.on { background: var(--primary); color: var(--primary-fg); }
-  /* tiles */
-  .tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
-  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; cursor: pointer; }
-  .tile:hover { background: var(--raised); }
-  .tile b { font-size: 16px; font-variant-numeric: tabular-nums; display: block; }
-  .tile span { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; }
-  .tile b.ok { color: var(--ok); } .tile b.warn { color: var(--warn); } .tile b.err { color: var(--err); }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  /* 36px frosted header */
+  .p-head { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 11px; border-bottom: 0.5px solid var(--hairline); flex-shrink: 0; }
+  .p-head .brand { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+  .p-head .brand svg { width: 15px; height: 15px; }
+  .status-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--pill); font-size: 10px; color: var(--muted); }
+  .icon-btn { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
+  .icon-btn:hover { background: var(--pill-hover); color: var(--fg); }
+  /* quota strip */
+  .quota-strip { display: flex; align-items: center; gap: 8px; height: 33px; padding: 0 12px; border-bottom: 0.5px solid var(--hairline); font-size: 11px; flex-shrink: 0; }
+  .quota-strip .lbl2 { color: var(--muted); flex-shrink: 0; }
+  .qbar { height: 4px; border-radius: 999px; background: var(--seg-track); overflow: hidden; flex: 1; min-width: 40px; }
+  .qbar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width .3s; }
+  .qbar i.warn { background: var(--warn); } .qbar i.err { background: var(--err); }
+  .quota-strip b { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .quota-strip .counts { color: var(--muted); font-size: 10.5px; white-space: nowrap; flex-shrink: 0; }
+  /* mount strip — single line, inline confirm never overflows */
+  .p-mount { display: flex; align-items: center; gap: 7px; height: 34px; margin: 7px 10px 0; padding: 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 16%, transparent); font-size: 11.5px; flex-shrink: 0; }
+  .p-mount .sp { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* quick rows card */
+  .p-rows { flex-shrink: 0; margin: 7px 10px 0; border-radius: 9px; background: var(--card); overflow: hidden; }
+  .mrow { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 11px; border-bottom: 0.5px solid var(--hairline); cursor: pointer; }
+  .mrow:last-child { border-bottom: none; }
+  .mrow:hover { background: var(--pill); }
+  .mrow .lbl { flex: 1; font-size: 11.5px; font-weight: 500; }
+  .pillbtn { height: 20px; padding: 0 9px; border-radius: 999px; background: var(--pill); font-size: 10px; font-weight: 500; color: var(--fg-2); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .pillbtn:hover { background: var(--pill-hover); }
+  .pillbtn.primary { background: var(--primary); color: var(--primary-fg); font-weight: 600; }
+  .sw { position: relative; width: 32px; height: 19px; border-radius: 999px; background: var(--seg-track); transition: background .16s; flex-shrink: 0; }
+  .sw i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: rgb(255 255 255); box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .16s; }
+  .sw.on { background: var(--ok); }
+  .sw.on i { transform: translateX(13px); }
   /* sessions */
-  .sess { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
-  .sess:hover { background: var(--raised); border-color: var(--border); }
-  .sess .t { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sess .m { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sess .st { font-size: 10.5px; display: flex; align-items: center; gap: 5px; margin-top: 1px; }
-  .sess-group { font-size: 10.5px; color: var(--muted); font-weight: 600; margin: 9px 0 4px; text-transform: none; }
-  .sess-group:first-child { margin-top: 0; }
-  /* usage */
-  .quota-bar { height: 7px; border-radius: 999px; background: var(--accent); overflow: hidden; margin: 7px 0 4px; }
-  .quota-bar i { display: block; height: 100%; background: var(--ok); border-radius: 999px; }
-  .quota-bar i.warn { background: var(--warn); } .quota-bar i.err { background: var(--err); }
-  .kv { display: flex; justify-content: space-between; font-size: 11px; padding: 5px 0; border-top: 1px solid var(--border); }
-  .kv:first-of-type { border-top: none; }
-  .kv span { color: var(--muted); } .kv b { font-variant-numeric: tabular-nums; font-weight: 500; }
-  .model-row { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-top: 1px solid var(--border); font-size: 11px; }
-  .model-row:first-of-type { border-top: none; }
-  .model-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-  .tag { font-size: 9.5px; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); flex-shrink: 0; }
-  .tag.free { color: var(--ok); border-color: hsl(144 44% 50% / .4); }
-  /* doctor */
-  .check { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
-  .check:first-of-type { border-top: none; }
-  .check .body { flex: 1; min-width: 0; }
-  .check .body b { font-size: 11.5px; display: flex; align-items: center; gap: 6px; }
-  .check .body .detail { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; overflow-wrap: anywhere; }
-  .check .btn { flex-shrink: 0; height: 24px; font-size: 10.5px; margin-top: 2px; }
-  .badge { font-size: 9.5px; padding: 1px 6px; border-radius: 999px; flex-shrink: 0; white-space: nowrap; }
-  .badge.pass { color: var(--ok); background: hsl(144 44% 50% / .12); }
-  .badge.warn { color: var(--warn); background: hsl(38 80% 58% / .12); }
-  .badge.fail { color: var(--err); background: hsl(0 72% 64% / .12); }
-  .empty { text-align: center; color: var(--muted); font-size: 11px; padding: 22px 10px; line-height: 1.6; }
-  .quick-links { display: flex; gap: 8px; }
-  .quick-links button { flex: 1; height: 28px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--card)); color: hsl(var(--dim, var(--fg))); font-size: 11.5px; cursor: pointer; }
-  .quick-links button:hover { background: hsl(var(--accent)); }
-  .foot-note { font-size: 10px; color: var(--muted); text-align: center; padding: 4px 0 2px; }
-  .wide-btn { width: 100%; margin-top: 8px; }
-  .refreshing { opacity: .5; pointer-events: none; }
-
-  /* quota bar */
-  .quota-bar { height: 6px; border-radius: 999px; background: var(--accent); overflow: hidden; margin-top: 7px; }
-  .quota-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
-  .quota-bar i.warn { background: var(--warn); } .quota-bar i.err { background: var(--err); }
-  /* boost presets */
-  .presets { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .preset { text-align: left; border: 1px solid var(--border); border-radius: 9px; background: var(--raised); padding: 8px 10px; cursor: pointer; color: var(--fg); }
-  .preset:hover { background: var(--accent); }
-  .preset b { font-size: 12px; display: block; }
-  .preset span { font-size: 10.5px; color: var(--muted); display: block; margin-top: 1px; line-height: 1.35; }
-  .preset.on { border-color: var(--switch-on); }
-  /* prompts */
-  .search-input { width: 100%; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--fg); font-size: 12px; padding: 0 10px; margin-bottom: 9px; outline: none; }
-  input, textarea, select { background: var(--raised); border: 1px solid var(--border); border-radius: 7px; color: var(--fg); font-size: 11.5px; padding: 5px 8px; outline: none; font-family: inherit; }
-  textarea { width: 100%; resize: vertical; line-height: 1.45; }
-  input:focus, textarea:focus { border-color: var(--border-strong); }
-  .pcard { border: 1px solid var(--border); border-radius: 9px; background: var(--card); padding: 8px 10px; margin-bottom: 7px; }
-  .pcard .phead { display: flex; align-items: center; gap: 6px; cursor: pointer; min-width: 0; }
-  .pcard .slug { font-size: 10px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex-shrink: 0; }
-  .pcard .ptitle { font-size: 12px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pcard .pdesc { font-size: 10.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
-  .pcard .prow { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
-  .tag2 { font-size: 9.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); flex-shrink: 0; }
-  .tag2.cust { color: var(--warn); border-color: hsl(38 80% 58% / .4); }
-  .chip-row { display: flex; gap: 5px; flex-wrap: wrap; }
-  .chip { height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
-  .chip.on { background: var(--primary); color: var(--primary-fg); border-color: transparent; }
-  .mcp-row { display: flex; align-items: center; gap: 7px; padding: 5px 0; font-size: 11.5px; }
-  .mcp-row + .mcp-row { border-top: 1px solid var(--border); }
-  .mcp-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lbl { font-size: 10.5px; color: var(--muted); display: block; margin: 7px 0 3px; }
-  .toast-line { font-size: 10.5px; padding: 6px 10px; border-radius: 7px; background: var(--accent); margin-bottom: 8px; display: none; }
-  .toast-line.show { display: block; }
-  .wide-btn { width: 100%; margin-top: 8px; }
+  .sec-h { padding: 8px 12px 2px; font-size: 10px; font-weight: 600; color: var(--faint); letter-spacing: .03em; flex-shrink: 0; }
+  .p-sessions { flex: 1; min-height: 0; overflow-y: auto; }
+  .srow { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 3px 12px; border-bottom: 0.5px solid var(--hairline); cursor: pointer; }
+  .srow:last-child { border-bottom: none; }
+  .srow:hover { background: var(--pill); }
+  .srow .t { flex: 1; min-width: 0; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow .m { font-size: 10px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); } .dot.off { background: var(--faint); }
+  .empty { padding: 14px; text-align: center; font-size: 11px; color: var(--faint); }
+  /* hairline footer */
+  .p-foot { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-top: 0.5px solid var(--hairline); flex-shrink: 0; font-size: 10.5px; color: var(--muted); margin-top: auto; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--seg-track); gap: 1px; }
+  .seg button { height: 18px; padding: 0 8px; border-radius: 5px; font-size: 10px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .seg button.on { background: var(--pill-hover); color: var(--fg); }
+  .offline { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; }
 </style>
 </head>
 <body>
-<header class="topbar">
-  <svg class="brand" viewBox="0 0 128 128" aria-hidden="true"><defs><mask id="tray-m" maskUnits="userSpaceOnUse"><rect width="128" height="128" fill="black"/><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z" fill="white"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z" fill="white"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z" fill="white"/><circle cx="70.5" cy="38.2" r="10.5" fill="black"/><circle cx="57.2" cy="62.2" r="7.8" fill="black"/><circle cx="70.5" cy="89.8" r="10.5" fill="black"/><rect x="84.75" y="55" width="5.5" height="18" rx="2.75" fill="black"/><rect x="78.5" y="61" width="18" height="5.5" rx="2.75" fill="black"/></mask></defs><g fill="currentColor" mask="url(#tray-m)"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></g></svg>
-  <b>Devin++</b>
-  <span class="dot muted" id="topdot"></span>
-  <span class="spacer"></span>
-  <button class="icon-btn" onclick="refreshAll(true)" title="刷新" aria-label="刷新"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg></button>
-  <button class="icon-btn" onclick="openMainWindow()" title="独立窗口" aria-label="独立窗口"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5v-3h9v9h-3M7.5 8.5h5v5h-5z"/></svg></button>
-  <button class="icon-btn" onclick="openConsole('/')" title="打开主控制台" aria-label="打开主控制台"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13 3 8 8"/></svg></button>
-</header>
-<nav class="tabs">
-  <button class="tab on" data-tab="overview" onclick="switchTab('overview')">概览</button>
-  <button class="tab" data-tab="prompts" onclick="switchTab('prompts')">模板</button>
-  <button class="tab" data-tab="enhance" onclick="switchTab('enhance')">增强</button>
-  <button class="tab" data-tab="sessions" onclick="switchTab('sessions')">会话</button>
-</nav>
-<main id="main"><div class="empty">加载中…</div></main>
+<div class="p-head">
+  <span class="brand"><svg viewBox="0 0 128 128" fill="currentColor"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></svg>Devin++</span>
+  <span class="status-chip" id="status-chip"><span class="dot off"></span>…</span>
+  <span style="flex:1"></span>
+  <button class="icon-btn" id="btn-refresh" title="刷新">↻</button>
+  <button class="icon-btn" id="btn-openwin" title="打开主窗口">⤢</button>
+</div>
+<div class="quota-strip" id="quota-strip"></div>
+<div id="mount-slot"></div>
+<div class="p-rows" id="quick-rows"></div>
+<div class="sec-h">会话</div>
+<div class="p-sessions" id="sessions"></div>
+<div class="p-foot">
+  <span>顶栏</span>
+  <div class="seg" id="menubar-seg">
+    <button data-m="metrics">数值</button>
+    <button data-m="icon">仅图标</button>
+  </div>
+  <span style="flex:1"></span>
+  <button class="pillbtn" id="btn-openmain" style="height:19px;font-size:10px">打开主窗口 ⌘O</button>
+</div>
+
 <script>
 const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let currentTab = 'overview';
-let state = null, health = null, cloud = null, usage = null, prompts = null, cliSnap = null;
-let promptFilter = '';
-const native = (msg) => {
-  if (window.webkit?.messageHandlers?.devinpp) { window.webkit.messageHandlers.devinpp.postMessage(msg); return true; }
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const native = window.webkit?.messageHandlers?.devinpp;
+function postNative(msg) {
+  try { if (native) { native.postMessage(msg); return true; } } catch (e) {}
   return false;
-};
-function openConsole(path) {
-  if (!native({ action: 'openWindow', tab: '', path: path || '/' })) window.open(path || '/', '_blank');
 }
 function openMainWindow(tab, sub) {
-  // inside the swift shell this raises the native NSWindow with zero chrome;
-  // in a plain browser it falls back to opening the console page.
-  if (!native({ action: 'openWindow', tab: tab || '', sub: sub || '' })) window.open('/?native=1' + (tab ? '&tab=' + encodeURIComponent(tab) + (sub ? '&sub=' + encodeURIComponent(sub) : '') : ''), '_blank');
+  if (!postNative({ action: 'openWindow', tab: tab || '', sub: sub || '' })) {
+    window.open('/' + (tab ? '?tab=' + tab : ''), '_blank');
+  }
 }
-async function api(path, init) {
-  const r = await fetch(path, init);
-  if (!r.ok) throw new Error(`${path} -> ${r.status}`);
-  return r.json();
+async function j(path, opts) {
+  try { const r = await fetch(path, opts); return r.ok ? await r.json() : null; } catch (e) { return null; }
 }
 async function post(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || String(r.status));
-  return data;
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return r.ok;
+  } catch (e) { return false; }
 }
-function toast(text, kind) {
-  let el = $('#toastline');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'toastline';
-    el.className = 'toast-line';
-    $('#main').prepend(el);
-  }
-  el.textContent = text;
-  el.style.color = kind === 'err' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : 'var(--fg)';
-  el.classList.add('show');
-  clearTimeout(window.__toastT);
-  window.__toastT = setTimeout(() => el.classList.remove('show'), 3200);
-}
-function switchTab(tab) {
-  currentTab = tab;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
-  render();
-  if (tab === 'prompts' && !prompts) void loadPrompts();
-  if (tab === 'enhance' && !cliSnap) void loadCli();
-  if (tab === 'sessions' && !usage) void loadUsage();
-}
-function connDot() {
-  const el = $('#topdot');
-  const overall = health?.runtimeHealth?.overall;
-  el.className = 'dot ' + (!health ? 'err' : overall === 'ready' ? 'ok' : overall === 'needs_mount' || overall === 'degraded' ? 'warn' : overall === 'desktop_stopped' ? 'muted' : 'ok');
-}
-function attentionCount() {
-  const locals = state?.locals || [];
-  return locals.filter((l) => ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(l?.assessment?.status)).length + (state?.pendingInteractions || []).length;
-}
-function runningCount() {
-  const locals = state?.locals || [];
-  return locals.filter((l) => ['working', 'possibly_active'].includes(l?.assessment?.status)).length;
-}
+
+let hud = null, cloud = null, locals = [], health = null;
+let menubarMode = window.__devinppMenubarMode || 'metrics';
+let confirmMount = false;
+
+// theme follows system in frosted popover
+if (window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
+  document.documentElement.classList.toggle('light', e.matches);
+});
+
 function quotaPct() {
-  const q = cloud?.quota || cloud;
-  const pct = q?.weekly_percentage ?? q?.weeklyPercent ?? q?.percent ?? q?.weekly_quota_percent;
+  if (hud?.weeklyQuotaPct != null) return Math.round(hud.weeklyQuotaPct);
+  const q = cloud?.quota;
+  const pct = q?.weekly_percentage ?? q?.weeklyPercent;
   return typeof pct === 'number' ? Math.round(pct) : null;
 }
-function fmtNum(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
-  return String(Math.round(n));
+function counts() {
+  const waiting = locals.filter((l) => ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(l?.assessment?.status)).length;
+  const running = locals.filter((l) => ['working', 'possibly_active'].includes(l?.assessment?.status)).length;
+  return { waiting, running };
 }
-function render() {
-  if (currentTab === 'overview') renderOverview();
-  else if (currentTab === 'prompts') renderPrompts();
-  else if (currentTab === 'enhance') renderEnhance();
-  else if (currentTab === 'sessions') renderSessions();
+function mounted() {
+  return hud?.devinAppStatus === 'running_attached';
 }
-// ---------- 概览 ----------
-function renderOverview() {
-  const rt = health?.runtimeHealth;
-  const desktop = rt?.devinApp;
-  const overall = rt?.overall;
-  const daemonOk = Boolean(health?.ok);
-  const dStatus = desktop?.status || 'unknown';
-  const desktopStep = !desktop?.installed ? { dot: 'err', desc: '未安装' }
-    : dStatus === 'running_attached' ? { dot: 'ok', desc: '已挂载增强' }
-    : dStatus === 'running_unattached' ? { dot: 'warn', desc: '运行中 · 尚未注入增强' }
-    : dStatus === 'stopped' ? { dot: 'muted', desc: '未启动' }
-    : { dot: 'muted', desc: '检查中…' };
-  const hudAttached = rt?.debugger?.status === 'attached';
-  const hudStep = hudAttached ? { dot: 'ok', desc: '实时注入中' } : dStatus === 'running_unattached' ? { dot: 'warn', desc: '等待重启挂载' } : dStatus === 'running_attached' ? { dot: 'warn', desc: '等待注入' } : { dot: 'muted', desc: '待机' };
-  const activeTurns = desktop?.activeTurnsCount || 0;
-  const cta = dStatus === 'running_attached'
-    ? { label: '切到 Devin 窗口', action: 'activate', note: '把 Devin 桌面端窗口带到最前面。' }
-    : dStatus === 'running_unattached'
-      ? { label: '重启并挂载增强', action: 'launch', note: '平滑退出 Devin 并以调试模式重启，注入增强面板。', confirm: activeTurns > 0 }
-      : { label: '启动 Devin（带增强）', action: 'launch', note: '以调试模式启动 Devin 桌面端，自动注入增强面板。' };
-  const at = state?.autoTakeover;
-  const att = attentionCount();
-  const run = runningCount();
+function activeTurns() {
+  return hud?.activeTurnsCount || 0;
+}
+
+function renderHeader() {
+  const online = !!health;
+  const chip = $('#status-chip');
+  if (!online) {
+    chip.innerHTML = '<span class="dot err"></span>离线';
+  } else if (mounted()) {
+    chip.innerHTML = '<span class="dot ok"></span>已就绪';
+  } else {
+    chip.innerHTML = '<span class="dot warn"></span>待挂载';
+  }
+}
+
+function renderQuota() {
   const pct = quotaPct();
-  const presets = [
-    ['daily', '日常省心', '防丢进度 + 拦高危 + 死循环提醒，费用只提醒'],
-    ['marathon', '挂机长跑', '通宵大任务 · 死循环自动纠偏 + 温和省钱'],
-    ['frugal', '极致省钱轻量', '仅观察 · 高危告警 + 严格免费模型'],
-  ];
-  $('#main').innerHTML = `
-    <section class="card">
-      <div class="chain">
-        <div class="step"><div class="lbl"><span class="dot ${daemonOk ? 'ok' : 'err'}"></span>后台服务</div><div class="desc">${daemonOk ? '正常运行 · 开机自启' : '未运行'}</div></div>
-        <div class="arrow">→</div>
-        <div class="step"><div class="lbl"><span class="dot ${desktopStep.dot}"></span>Devin 桌面端</div><div class="desc">${desktopStep.desc}</div></div>
-        <div class="arrow">→</div>
-        <div class="step"><div class="lbl"><span class="dot ${hudStep.dot}"></span>桌面增强面板</div><div class="desc">${hudStep.desc}</div></div>
-      </div>
-      <button class="cta" onclick="ctaAction('${cta.action}', this)">${cta.label}</button>
-      <div class="confirm-strip" id="cta-confirm">
-        <p>Devin 正在处理 ${activeTurns} 个活跃回合，重启会打断它们。确认继续？</p>
-        <div class="row"><button class="btn primary" onclick="ctaConfirm(this)">确认重启并挂载</button><button class="btn" onclick="$('#cta-confirm').classList.remove('open')">取消</button></div>
-      </div>
-    </section>
-    <section class="card">
-      <h3>组织周额度<span class="sub">${pct != null ? '已用 ' + pct + '%' : '暂时不可用'}</span></h3>
-      ${pct != null ? `<div class="quota-bar"><i class="${pct > 85 ? 'err' : pct > 65 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : '<div class="cta-note">云端额度接口暂不可用</div>'}
-      <div class="tiles" style="margin-top:9px">
-        <div class="tile" onclick="switchTab('sessions')"><b class="${att > 0 ? 'warn' : ''}">${att}</b><span>等你处理</span></div>
-        <div class="tile" onclick="switchTab('sessions')"><b>${run}</b><span>正在运行</span></div>
-        <div class="tile"><b>${pct != null ? pct + '%' : '—'}</b><span>本周额度</span></div>
-      </div>
-    </section>
-    <section class="card">
-      <h3>一键护航场景<span class="sub">选对场景立即生效</span></h3>
-      <div class="presets">${presets.map(([id, name, desc]) => `<button class="preset" data-preset="${id}" onclick="applyPedPreset('${id}', this)"><b>${name}</b><span>${desc}</span></button>`).join('')}</div>
-    </section>
-    <section class="card">
-      <div class="ctl-row">
-        <div class="copy"><b>自动接管 Devin</b><span>${at?.enabled ? '已开启：从 Dock 打开 Devin 也会自动注入增强' : '开启后，从 Dock 打开 Devin 也会自动注入增强'}</span></div>
-        <button class="switch ${at?.enabled ? 'on' : ''}" role="switch" onclick="toggleTakeover(this)"><i></i></button>
-      </div>
-      <div class="ctl-row">
-        <div class="copy"><b>费用保护</b><span>${policyDesc()}</span></div>
-        <div class="seg" id="policy-seg">
-          <button data-mode="observe" onclick="setPolicy('observe', this)">仅提醒</button><button data-mode="gentle" onclick="setPolicy('gentle', this)">温和省钱</button><button data-mode="strict" onclick="setPolicy('strict', this)">严格免费</button>
-        </div>
-      </div>
-      <div class="ctl-row">
-        <div class="copy"><b>顶栏显示</b><span>菜单栏图标旁展示实时指标</span></div>
-        <div class="seg" id="menubar-seg">
-          <button data-mode="metrics" onclick="setMenubarMode('metrics')">图标+指标</button><button data-mode="icon" onclick="setMenubarMode('icon')">仅图标</button>
-        </div>
-      </div>
-    </section>
-    <button class="btn wide-btn" onclick="openMainWindow()">⤢ 打开主窗口</button>
-    <div class="foot-note">菜单栏左键点开本面板 · 右键更多操作</div>`;
-  syncPolicySeg();
-  syncMenubarSeg();
+  const { waiting, running } = counts();
+  const cls = pct > 85 ? 'err' : pct > 65 ? 'warn' : '';
+  $('#quota-strip').innerHTML = `<span class="lbl2">本周额度</span>
+    <div class="qbar"><i class="${cls}" style="width:${Math.min(100, pct || 0)}%"></i></div>
+    <b>${pct != null ? pct + '%' : '—'}</b>
+    <span class="counts">${waiting} 待 · ${running} 跑</span>`;
 }
-async function applyPedPreset(id, btn) {
+
+function renderMount() {
+  const slot = $('#mount-slot');
+  if (!health || mounted()) { slot.innerHTML = ''; confirmMount = false; return; }
+  const turns = activeTurns();
+  if (turns > 0 && !confirmMount) {
+    slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">桌面增强未挂载</span>
+      <button class="pillbtn primary" id="mount-btn">挂载</button></div>`;
+    $('#mount-btn').onclick = () => {
+      if (turns > 0) { confirmMount = true; renderMount(); }
+    };
+    // single click still asks once when active turns exist; zero turns mounts directly
+    if (turns === 0) $('#mount-btn').onclick = doMount;
+  } else if (confirmMount) {
+    slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">重启将打断 ${turns} 个活跃回合</span>
+      <button class="pillbtn primary" id="mount-yes">确认</button>
+      <button class="pillbtn" id="mount-no">取消</button></div>`;
+    $('#mount-yes').onclick = doMount;
+    $('#mount-no').onclick = () => { confirmMount = false; renderMount(); };
+  } else {
+    slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">桌面增强未挂载</span>
+      <button class="pillbtn primary" id="mount-btn">挂载</button></div>`;
+    $('#mount-btn').onclick = doMount;
+  }
+}
+async function doMount() {
+  confirmMount = false;
+  await post('/api/desktop/launch', { restartIfUnattached: true });
+  setTimeout(refreshAll, 2500);
+  renderMount();
+}
+
+function pedMode() {
+  const pol = window.__pedCache;
+  return pol || 'daily';
+}
+function renderQuick() {
+  const rows = $('#quick-rows');
+  const pedNames = { daily: '日常省心', marathon: '挂机长跑', frugal: '极致省钱' };
+  rows.innerHTML = `
+    <div class="mrow" id="row-ped"><span class="lbl">护航模式</span><span class="pillbtn">${pedNames[pedMode()] || '日常省心'} ▾</span></div>
+    <div class="mrow" id="row-cost"><span class="lbl">费用保护</span><span class="pillbtn">${costLabel()} ▾</span></div>
+    <div class="mrow" id="row-takeover"><span class="lbl">自动接管 Devin</span><span class="sw ${takeoverOn() ? 'on' : ''}"><i></i></span></div>`;
+  $('#row-ped').onclick = cyclePed;
+  $('#row-cost').onclick = cycleCost;
+  $('#row-takeover').onclick = toggleTakeover;
+}
+let costState = 'observe';
+function costLabel() {
+  return { observe: '仅提醒', gentle: '温和省钱', strict: '严格免费' }[costState];
+}
+function takeoverOn() {
+  return !!window.__takeoverCache;
+}
+async function cyclePed() {
+  const next = { daily: 'marathon', marathon: 'frugal', frugal: 'daily' }[pedMode()];
+  window.__pedCache = next;
+  renderQuick();
   const defs = {
-    daily: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' }, { mode: 'warn', masterSwitch: true, requireStandardSpeed: false }],
-    marathon: [{ continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' }, { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }],
-    frugal: [{ continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' }, { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true }],
+    daily: { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' },
+    marathon: { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' },
+    frugal: { continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' },
   };
-  const def = defs[id];
-  if (!def) return;
-  btn.disabled = true;
-  try {
-    await post('/api/ped/policy', def[0]);
-    await post('/api/policy', def[1]);
-    document.querySelectorAll('.preset').forEach((p) => p.classList.toggle('on', p.dataset.preset === id));
-    toast('护航场景已应用', 'ok');
-  } catch (e) { toast('应用失败: ' + e.message, 'err'); }
-  btn.disabled = false;
+  await post('/api/ped/policy', defs[next]);
+  // frugal pairs with strict cost protection; marathon with gentle — policy follows scenario
+  if (next === 'frugal') { costState = 'strict'; await post('/api/policy', { mode: 'enforce', requireStandardSpeed: true }); }
+  if (next === 'daily') { costState = 'observe'; await post('/api/policy', { mode: 'warn', requireStandardSpeed: false }); }
+  if (next === 'marathon') { costState = 'gentle'; await post('/api/policy', { mode: 'enforce', requireStandardSpeed: false }); }
+  renderQuick();
 }
-function syncMenubarSeg() {
-  const mode = window.__devinppMenubarMode || 'metrics';
-  document.querySelectorAll('#menubar-seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+async function cycleCost() {
+  costState = { observe: 'gentle', gentle: 'strict', strict: 'observe' }[costState];
+  renderQuick();
+  const patch = costState === 'observe'
+    ? { mode: 'warn', requireStandardSpeed: false }
+    : { mode: 'enforce', requireStandardSpeed: costState === 'strict' };
+  await post('/api/policy', patch);
 }
-window.__devinppMenubarModeChanged = (mode) => { window.__devinppMenubarMode = mode; syncMenubarSeg(); };
-function setMenubarMode(mode) {
-  window.__devinppMenubarMode = mode;
-  syncMenubarSeg();
-  native({ action: 'setMenubarMode', mode });
+async function toggleTakeover() {
+  window.__takeoverCache = !takeoverOn();
+  renderQuick();
+  await post('/api/desktop/auto-takeover', { enabled: window.__takeoverCache });
 }
-function policySeg() {
-  const mode = state?.policy?.mode || 'off';
-  if (mode === 'enforce') return state?.policy?.requireStandardSpeed ? 'strict' : 'gentle';
-  return 'observe';
-}
-function policyDesc() {
-  return { observe: '仅提醒：超额时通知你，不自动干预', gentle: '温和省钱：自动把任务纠正回免费模型', strict: '严格免费：纠正模型并强制 standard speed' }[policySeg()];
-}
-function syncPolicySeg() {
-  const seg = policySeg();
-  document.querySelectorAll('#policy-seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === seg));
-}
-async function ctaAction(action, btn) {
-  if (action === 'activate') {
-    btn.disabled = true;
-    await fetch('/api/desktop/activate', { method: 'POST' }).catch(() => {});
-    btn.disabled = false;
-    return;
-  }
-  const rt = health?.runtimeHealth;
-  const activeTurns = rt?.devinApp?.activeTurnsCount || 0;
-  if (rt?.devinApp?.status === 'running_unattached' && activeTurns > 0) {
-    $('#cta-confirm').classList.add('open');
-    return;
-  }
-  await doLaunch(false, btn);
-}
-async function ctaConfirm(btn) {
-  $('#cta-confirm').classList.remove('open');
-  await doLaunch(true, btn);
-}
-async function doLaunch(force, btn) {
-  btn.disabled = true; btn.textContent = '处理中…';
-  try {
-    await fetch('/api/desktop/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ restartIfUnattached: true, force }) });
-  } catch {}
-  setTimeout(() => refreshAll(true), 1500);
-}
-async function toggleTakeover(btn) {
-  const on = !btn.classList.contains('on');
-  btn.classList.toggle('on', on);
-  try {
-    await fetch('/api/desktop/auto-takeover', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: on }) });
-  } catch { btn.classList.toggle('on', !on); }
-}
-async function setPolicy(seg, btn) {
-  document.querySelectorAll('#policy-seg button').forEach((b) => b.classList.toggle('on', b === btn));
-  const patch = seg === 'observe'
-    ? { mode: 'warn', masterSwitch: true, requireStandardSpeed: false }
-    : seg === 'gentle'
-      ? { mode: 'enforce', masterSwitch: true, requireStandardSpeed: false }
-      : { mode: 'enforce', masterSwitch: true, requireStandardSpeed: true };
-  try {
-    await post('/api/policy', patch);
-    state = await api('/api/state').catch(() => state);
-    syncPolicySeg();
-  } catch {}
-}
-// ---------- 模板 ----------
-async function loadPrompts() {
-  try { prompts = await api('/api/prompts'); } catch { prompts = { presets: [] }; }
-  if (currentTab === 'prompts') renderPrompts();
-}
-function renderPrompts() {
-  if (!prompts) { $('#main').innerHTML = '<div class="empty">读取模板库…</div>'; return; }
-  const list = (prompts.presets || []).filter((p) => {
-    if (!promptFilter) return true;
-    return (p.slug + ' ' + p.title + ' ' + (p.description || '')).toLowerCase().includes(promptFilter);
-  });
-  $('#main').innerHTML = `
-    <input class="search-input" placeholder="搜索模板… (/pp:slug 在 Devin 输入框可用)" value="${esc(promptFilter)}" oninput="promptFilter=this.value.toLowerCase();renderPrompts();this.focus();const v=this.value;this.setSelectionRange(v.length,v.length)">
-    <button class="btn wide-btn" onclick="renderPromptEditor(null)">+ 新建模板</button>
-    <div style="height:8px"></div>
-    ${list.map((p) => `<div class="pcard" data-slug="${esc(p.slug)}">
-      <div class="phead" onclick="togglePromptCard('${esc(p.slug)}')">
-        <span class="slug">/pp:${esc(p.slug)}</span>
-        <span class="ptitle">${esc(p.title)}</span>
-        ${p.customized ? '<span class="tag2 cust">已自定义</span>' : p.builtin ? '<span class="tag2">内置</span>' : '<span class="tag2">自定义</span>'}
-      </div>
-      <div class="pbody" id="pb-${esc(p.slug)}" hidden>
-        <div class="pdesc">${esc(p.description || '')}</div>
-        <input class="pargs" placeholder="参数 / 补充上下文（可留空）" style="width:100%;margin-top:6px">
-        <div class="prow">
-          <button class="btn primary" onclick="copyPrompt('${esc(p.slug)}', this)">复制</button>
-          <button class="btn" onclick="renderPromptEditor('${esc(p.slug)}')">编辑</button>
-          ${p.customized ? `<button class="btn" onclick="resetPrompt('${esc(p.slug)}')">恢复默认</button>` : ''}
-          ${!p.builtin ? `<button class="btn danger" onclick="deletePrompt('${esc(p.id)}')">删除</button>` : ''}
-        </div>
-      </div>
-    </div>`).join('') || '<div class="empty">没有匹配的模板</div>'}`;
-}
-function togglePromptCard(slug) {
-  const el = document.getElementById('pb-' + CSS.escape(slug)) || document.getElementById('pb-' + slug);
-  if (el) el.hidden = !el.hidden;
-}
-async function copyPrompt(slug, btn) {
-  const card = btn.closest('.pcard');
-  const args = card?.querySelector('.pargs')?.value || '';
-  btn.disabled = true;
-  try {
-    const data = await post('/api/prompts/expand', { preset: slug, args });
-    try { await navigator.clipboard.writeText(data.text); toast('已复制 · 粘贴到 Devin 输入框即可', 'ok'); }
-    catch { toast('剪贴板不可用 · 展开结果见控制台', 'err'); console.log(data.text); }
-  } catch (e) { toast('展开失败: ' + e.message, 'err'); }
-  btn.disabled = false;
-}
-async function resetPrompt(slug) {
-  if (!confirm(`恢复 /pp:${slug} 为内置默认？`)) return;
-  try {
-    await post('/api/prompts/reset', { slug });
-    toast('已恢复默认', 'ok');
-    prompts = null;
-    await loadPrompts();
-  } catch (e) { toast('恢复失败: ' + e.message, 'err'); }
-}
-async function deletePrompt(id) {
-  if (!confirm('删除这个自定义模板？')) return;
-  try {
-    await post('/api/prompts/delete', { id });
-    toast('已删除', 'ok');
-    prompts = null;
-    await loadPrompts();
-  } catch (e) { toast('删除失败: ' + e.message, 'err'); }
-}
-function renderPromptEditor(slug) {
-  const p = slug ? (prompts?.presets || []).find((x) => x.slug === slug) : null;
-  $('#main').innerHTML = `
-    <section class="card">
-      <h3>${p ? '编辑模板 /pp:' + esc(p.slug) : '新建模板'}</h3>
-      ${p?.builtin && p?.originalBody ? `<div class="pdesc" style="border:1px dashed var(--border);border-radius:7px;padding:6px;max-height:100px;overflow-y:auto;margin-bottom:7px">内置默认原文：\n${esc(p.originalBody)}</div>` : ''}
-      <span class="lbl">slug（小写字母/数字/连字符）</span>
-      <input id="pe-slug" style="width:100%" value="${esc(p?.slug || '')}" ${p?.builtin ? 'disabled' : ''} placeholder="my-template">
-      <span class="lbl">名称</span>
-      <input id="pe-title" style="width:100%" value="${esc(p?.title || '')}" placeholder="模板显示名">
-      <span class="lbl">一句话说明</span>
-      <input id="pe-desc" style="width:100%" value="${esc(p?.description || '')}">
-      <span class="lbl">模板内容（支持 $ARGUMENTS、$1..$9、$NAME 命名参数）</span>
-      <textarea id="pe-body" rows="7">${esc(p?.body || '')}</textarea>
-      <div class="prow">
-        <button class="btn primary" onclick="savePromptEditor(${p ? 'true' : 'false'})">保存模板</button>
-        <button class="btn" onclick="renderPrompts()">取消</button>
-      </div>
-    </section>`;
-}
-async function savePromptEditor(isEdit) {
-  const slug = ($('#pe-slug')?.value || '').trim().toLowerCase();
-  const title = ($('#pe-title')?.value || '').trim();
-  const description = ($('#pe-desc')?.value || '').trim();
-  const body = $('#pe-body')?.value || '';
-  if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(slug)) return toast('slug 只能是小写字母/数字/连字符', 'err');
-  if (!title || !body.trim()) return toast('名称和内容不能为空', 'err');
-  try {
-    await post('/api/prompts', { slug, title, description, body });
-    toast('模板已保存', 'ok');
-    prompts = null;
-    await loadPrompts();
-  } catch (e) { toast('保存失败: ' + e.message, 'err'); }
-}
-// ---------- 增强 ----------
-async function loadCli() {
-  try { cliSnap = await api('/api/cli-bridge'); } catch { cliSnap = {}; }
-  if (currentTab === 'enhance') renderEnhance();
-}
-function renderEnhance() {
-  if (!cliSnap) { $('#main').innerHTML = '<div class="empty">读取 CLI 桥…</div>'; return; }
-  const cfg = cliSnap.config || {};
-  const compactK = cfg.compactionThresholdTokens ? Math.round(cfg.compactionThresholdTokens / 1000) : null;
-  const mcps = cliSnap.mcp?.servers || [];
-  const forwards = cliSnap.forwards || [];
-  const skewNote = cliSnap.binaries?.hasVersionSkew ? `<div class="pdesc" style="color:var(--warn);margin-bottom:8px">⚠ CLI 版本不一致：${esc(cliSnap.binaries.skewSummary || '')}</div>` : '';
-  $('#main').innerHTML = `
-    ${skewNote}
-    <section class="card">
-      <h3>沙箱新会话<span class="sub">--sandbox · CLI 独占</span></h3>
-      <textarea id="sb-prompt" rows="3" placeholder="任务 prompt…"></textarea>
-      <input id="sb-cwd" style="width:100%;margin-top:5px" placeholder="工作目录（可留空）">
-      <span class="lbl">权限模式</span>
-      <div class="chip-row" id="sb-modes">${['smart', 'accept-edits', 'normal', 'dangerous'].map((m, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-mode="${m}" onclick="sbPickMode(this)">${m}</button>`).join('')}</div>
-      <span class="lbl">Seatbelt 沙箱</span>
-      <div class="chip-row"><button class="chip on" id="sb-sandbox" onclick="this.classList.toggle('on')">启用 --sandbox</button></div>
-      <div class="prow"><button class="btn primary" onclick="launchSandbox(this)">启动沙箱会话</button></div>
-    </section>
-    <section class="card">
-      <h3>上下文压缩阈值<span class="sub">当前 ${compactK ? compactK + 'k' : '默认'}</span></h3>
-      <div class="chip-row">${[120, 160, 180, 220].map((k) => `<button class="chip ${compactK === k ? 'on' : ''}" onclick="saveCliConfig({compactionThresholdTokens:${k * 1000}}, this)">${k}k</button>`).join('')}</div>
-    </section>
-    <section class="card">
-      <h3>MCP 服务器<span class="sub">${mcps.length} 个</span></h3>
-      ${mcps.map((s) => `<div class="mcp-row"><span class="n">${esc(s.name)}</span><button class="chip ${s.enabled !== false ? 'on' : ''}" onclick="toggleMcp(${esc(JSON.stringify(s.name))}, ${s.enabled === false}, this)">${s.enabled === false ? '已禁用' : '启用中'}</button></div>`).join('') || '<div class="cta-note">未配置 MCP 服务器</div>'}
-    </section>
-    <section class="card">
-      <h3>云端端口转发<span class="sub">devin forward</span></h3>
-      ${forwards.map((f) => `<div class="mcp-row"><span class="n" style="color:var(--ok)">127.0.0.1:${f.localPort} → :${f.remotePort}</span>${f.status === 'running' ? `<button class="chip" onclick="stopForward(${esc(JSON.stringify(f.id))}, this)">停止</button>` : ''}</div>`).join('') || '<div class="cta-note">当前没有活跃转发</div>'}
-      <input id="fw-session" style="width:100%;margin-top:6px" placeholder="云端 Session ID">
-      <div style="display:flex;gap:5px;margin-top:5px"><input id="fw-lp" style="flex:1" placeholder="本地端口"><input id="fw-rp" style="flex:1" placeholder="远端端口"></div>
-      <div class="prow"><button class="btn" onclick="startForward(this)">启动转发</button></div>
-    </section>
-    <button class="btn wide-btn" onclick="openMainWindow('boost','cli')">在主窗口管理完整 CLI 桥 ⤢</button>`;
-}
-function sbPickMode(btn) {
-  document.querySelectorAll('#sb-modes .chip').forEach((x) => x.classList.remove('on'));
-  btn.classList.add('on');
-}
-async function launchSandbox(btn) {
-  const prompt = ($('#sb-prompt')?.value || '').trim();
-  if (!prompt) return toast('prompt 不能为空', 'err');
-  const mode = document.querySelector('#sb-modes .chip.on')?.dataset.mode || 'smart';
-  const sandbox = $('#sb-sandbox')?.classList.contains('on') !== false;
-  const cwd = ($('#sb-cwd')?.value || '').trim();
-  btn.disabled = true;
-  try {
-    const data = await post('/api/cli-bridge/launch-session', { prompt, permissionMode: mode, sandbox, ...(cwd ? { cwd } : {}) });
-    toast('沙箱会话已启动 · pid ' + (data.pid ?? '?'), 'ok');
-  } catch (e) { toast('启动失败: ' + e.message, 'err'); }
-  btn.disabled = false;
-}
-async function saveCliConfig(patch, btn) {
-  btn.disabled = true;
-  try {
-    await post('/api/cli-bridge/config', patch);
-    toast('配置已保存', 'ok');
-    cliSnap = null;
-    await loadCli();
-  } catch (e) { toast('保存失败: ' + e.message, 'err'); btn.disabled = false; }
-}
-async function toggleMcp(name, enable, btn) {
-  btn.disabled = true;
-  try {
-    await post('/api/cli-bridge/mcp/toggle', { name, enabled: enable });
-    cliSnap = null;
-    await loadCli();
-  } catch (e) { toast('操作失败: ' + e.message, 'err'); btn.disabled = false; }
-}
-async function startForward(btn) {
-  const session = ($('#fw-session')?.value || '').trim();
-  const localPort = Number($('#fw-lp')?.value);
-  const remotePort = Number($('#fw-rp')?.value);
-  if (!session || !localPort || !remotePort) return toast('填写 session 与两端端口', 'err');
-  btn.disabled = true;
-  try {
-    await post('/api/cli-bridge/forward/start', { session, localPort, remotePort });
-    toast('转发已启动', 'ok');
-    cliSnap = null;
-    await loadCli();
-  } catch (e) { toast('启动失败: ' + e.message, 'err'); btn.disabled = false; }
-}
-async function stopForward(id, btn) {
-  btn.disabled = true;
-  try {
-    await post('/api/cli-bridge/forward/stop', { id });
-    cliSnap = null;
-    await loadCli();
-  } catch (e) { toast('停止失败: ' + e.message, 'err'); btn.disabled = false; }
-}
-// ---------- 会话 ----------
+
 function renderSessions() {
-  const locals = [...(state?.locals || [])];
-  const st = (l) => l?.assessment?.status || 'unknown';
-  const basename = (p) => (p || '').split('/').filter(Boolean).pop() || '';
-  const groups = [
-    { label: '等你回答或授权', dot: 'warn', items: locals.filter((l) => ['waiting_question', 'waiting_permission'].includes(st(l))) },
-    { label: '卡住待救', dot: 'err', items: locals.filter((l) => st(l) === 'needs_rescue') },
-    { label: '进行中', dot: 'ok', items: locals.filter((l) => ['working', 'possibly_active'].includes(st(l))) },
-    { label: '最近会话', dot: 'muted', items: locals.filter((l) => !['waiting_question', 'waiting_permission', 'needs_rescue', 'working', 'possibly_active'].includes(st(l))).slice(0, 6) },
-  ];
-  let html = '';
-  let any = false;
-  for (const g of groups) {
-    if (!g.items.length) continue;
-    any = true;
-    html += `<div class="sess-group">${g.label} · ${g.items.length}</div>`;
-    for (const l of g.items.slice(0, 8)) {
-      const title = l.title || l.id || '未命名会话';
-      const repo = basename(l.working_directory);
-      const branch = l.gitBranch ? `@${l.gitBranch}` : '';
-      const meta = `${repo}${branch}`.trim() || '本地会话';
-      const statusText = l.assessment?.label || st(l);
-      const needsAction = ['waiting_question', 'waiting_permission', 'needs_rescue'].includes(st(l));
-      html += `<div class="sess" onclick="openMainWindow('sessions')">
-        <div class="t">${esc(title)}</div>
-        <div class="m">${esc(meta)}</div>
-        <div class="st"><span class="dot ${g.dot}"></span><span style="color:var(--muted)">${esc(statusText)}</span>${needsAction ? `<button class="chip" style="margin-left:auto" onclick="event.stopPropagation();openConsole('/#session-${esc(l.id)}')">处理</button>` : ''}</div>
-      </div>`;
-    }
-  }
-  // 24h usage summary at bottom
-  const models = (usage?.modelUsage24h || []).slice(0, 3);
-  if (models.length) {
-    html += `<section class="card" style="margin-top:9px"><h3>24h 模型用量<span class="sub">观测非账单</span></h3>${models.map((m) => `<div class="mcp-row"><span class="n">${esc(m.label || m.model)}</span><span class="tag2">${m.free ? '免费' : '付费'}</span><b style="font-variant-numeric:tabular-nums;font-size:11px">${fmtNum((m.input || 0) + (m.cache || 0))}</b></div>`).join('')}</section>`;
-  }
-  $('#main').innerHTML = (any || models.length) ? html : '<div class="empty">暂无本地会话<br>在 Devin 里开始新任务后会出现在这里</div>';
-}
-// ---------- data plane ----------
-async function loadUsage() {
-  try { usage = await api('/api/usage'); } catch { usage = {}; }
-  try { cloud = await api('/api/cloud'); } catch {}
-  if (currentTab === 'sessions') renderSessions();
-  if (currentTab === 'overview') renderOverview();
-}
-async function refreshAll(manual) {
-  if (manual) document.body.classList.add('refreshing');
-  try { health = await api('/api/health'); } catch { health = null; }
-  connDot();
-  if (!health) {
-    $('#main').innerHTML = `<div class="empty">后台服务无响应<br><br><button class="btn primary" onclick="native({action:'startDaemon'})||location.reload()">一键启动后台服务</button></div>`;
-    document.body.classList.remove('refreshing');
+  const order = { waiting_question: 0, waiting_permission: 0, needs_rescue: 1, working: 2, possibly_active: 2 };
+  const sorted = [...locals].sort((a, b) => (order[a.assessment?.status] ?? 3) - (order[b.assessment?.status] ?? 3));
+  const top = sorted.slice(0, 3);
+  if (!top.length) {
+    $('#sessions').innerHTML = '<div class="empty">暂无本地会话</div>';
     return;
   }
-  try { state = await api('/api/state'); } catch {}
-  try { cloud = await api('/api/cloud'); } catch {}
-  render();
-  if (!usage) void loadUsage();
-  document.body.classList.remove('refreshing');
+  $('#sessions').innerHTML = top.map((l) => {
+    const st = l.assessment?.status || '';
+    const dot = ['waiting_question', 'waiting_permission'].includes(st) ? 'warn' : st === 'needs_rescue' ? 'err' : ['working', 'possibly_active'].includes(st) ? 'ok' : 'off';
+    const repo = (l.working_directory || '').split('/').filter(Boolean).pop() || '';
+    const ago = l.last_activity_at ? Math.max(0, Math.round((Date.now() / 1000 - l.last_activity_at) / 60)) : null;
+    return `<div class="srow" data-id="${esc(l.id)}"><span class="dot ${dot}"></span><span class="t">${esc(l.title || l.id)}</span><span class="m">${repo}${ago != null ? ' · ' + ago + 'm' : ''}</span></div>`;
+  }).join('');
+  document.querySelectorAll('.srow').forEach((row) => {
+    row.onclick = () => openMainWindow('sessions');
+  });
 }
-window.__devinppTrayRefresh = () => refreshAll(false);
-refreshAll(false);
-setInterval(() => refreshAll(false), 15000);
+
+function renderMenubar() {
+  document.querySelectorAll('#menubar-seg button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.m === menubarMode);
+    b.onclick = () => {
+      menubarMode = b.dataset.m;
+      window.__devinppMenubarMode = menubarMode;
+      postNative({ action: 'setMenubarMode', mode: menubarMode });
+      try { localStorage.setItem('devinpp:menubar-mode', menubarMode); } catch (e) {}
+      renderMenubar();
+    };
+  });
+}
+
+function renderAll() {
+  renderHeader();
+  renderQuota();
+  renderMount();
+  renderQuick();
+  renderSessions();
+  renderMenubar();
+}
+
+async function refreshAll() {
+  const [h, c, st, he] = await Promise.all([
+    j('/api/hud-state'), j('/api/cloud'), j('/api/state'), j('/api/health'),
+  ]);
+  hud = h; cloud = c; health = he;
+  locals = st?.locals || [];
+  if (st?.policy) {
+    costState = st.policy.mode === 'enforce' ? (st.policy.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
+  }
+  if (st?.autoTakeover) window.__takeoverCache = !!st.autoTakeover.enabled;
+  renderAll();
+  return true;
+}
+
+$('#btn-refresh').onclick = refreshAll;
+$('#btn-openwin').onclick = () => openMainWindow();
+$('#btn-openmain').onclick = () => openMainWindow();
+
+// hooks consumed by devinpp-app.swift
+window.__devinppTrayRefresh = refreshAll;
+window.__devinppMenubarModeChanged = (mode) => {
+  menubarMode = mode === 'icon' ? 'icon' : 'metrics';
+  window.__devinppMenubarMode = menubarMode;
+  renderMenubar();
+};
+
+// offline state: daemon unreachable → swift-side fallback already covers hard failure;
+// here we show inline offline chip gracefully
+refreshAll();
+setInterval(refreshAll, 20000);
 </script>
 </body>
 </html>

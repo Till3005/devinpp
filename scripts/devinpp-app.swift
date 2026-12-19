@@ -134,7 +134,7 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
 
   override func loadView() {
     // magpie frosted translucency: vibrancy shines softly through the glassy tray surfaces
-    let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 388, height: 560))
+    let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 440))
     effect.material = .popover
     effect.blendingMode = .behindWindow
     effect.state = .followsWindowActiveState
@@ -205,6 +205,7 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   private(set) var window: NSWindow?
   private var webView: NativeWebView?
+  private var offlineDragStrip: TitlebarDragView?
   private let baseURL = "http://127.0.0.1:3426"
   var onAction: ((String, [String: Any]?) -> Void)?
   private(set) var loaded = false
@@ -217,6 +218,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     win.isMovableByWindowBackground = false
     win.isReleasedWhenClosed = false
     win.minSize = NSSize(width: 900, height: 600)
+    win.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
     if !win.setFrameUsingName("DevinppMainWindow") { win.center() }
     win.setFrameAutosaveName("DevinppMainWindow")
     win.delegate = self
@@ -225,16 +227,16 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     wv.navigationDelegate = self
     wv.autoresizingMask = [.width, .height]
     win.contentView?.addSubview(wv)
-    // native drag fallback strip beside the traffic lights: window stays draggable
-    // even while the webview is offline or still loading
+    // D2 offline-only drag fallback (bench-proven: a permanent blind overlay eats 1/3
+    // right-side header buttons at every width): visible while loading/offline, hidden
+    // on didFinish so the DOM hit-test path owns 100% of header interaction
     if let content = win.contentView {
-      // cover traffic-light right side AND main 42px breadcrumb titlebar, leaving
-      // 0..74 for traffic lights and the rightmost 96px for header action buttons
       let dragWidth = max(146, content.bounds.width - 170)
       let strip = TitlebarDragView(frame: NSRect(x: 74, y: content.bounds.height - 42, width: dragWidth, height: 42))
       strip.autoresizingMask = [.width, .minYMargin]
       strip.isHidden = false
       content.addSubview(strip, positioned: .above, relativeTo: wv)
+      offlineDragStrip = strip
     }
     self.webView = wv
     return win
@@ -304,10 +306,20 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     loaded = true
+    offlineDragStrip?.isHidden = true
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    offlineDragStrip?.isHidden = false
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    offlineDragStrip?.isHidden = false
   }
 
   func reload() {
     loaded = false
+    offlineDragStrip?.isHidden = false
     webView?.reload()
   }
 
@@ -357,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     trayVC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     mainWC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     popover = NSPopover()
-    popover.contentSize = NSSize(width: 388, height: 560)
+    popover.contentSize = NSSize(width: 360, height: 440)
     popover.behavior = .transient
     popover.animates = true
     popover.contentViewController = trayVC
