@@ -45,8 +45,37 @@ func drawDevinppMark(size: CGFloat, padding: CGFloat) -> NSImage {
 }
 
 func trayTemplateIcon() -> NSImage {
-  let img = drawDevinppMark(size: 18, padding: 1)
-  img.isTemplate = true
+  // exact Devin Desktop icon (from the installed app) + a small plus badge —
+  // user-specified branding: "devin desktop 一模一样的图标加一个加号"
+  let size: CGFloat = 18
+  guard let devin = NSImage(contentsOfFile: "/Applications/Devin.app/Contents/Resources/Devin.icns")
+         ?? NSImage(contentsOfFile: "/Applications/Devin.app/Contents/Resources/Devin.default.icns") else {
+    let img = drawDevinppMark(size: size, padding: 1)
+    img.isTemplate = true
+    return img
+  }
+  let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+    // the tile, slightly inset so the badge can overlap its corner
+    devin.draw(in: NSRect(x: 0, y: 1.5, width: size - 3, height: size - 3),
+               from: .zero, operation: .sourceOver, fraction: 1)
+    // plus badge: white ring circle + black plus, bottom-right
+    let badgeD: CGFloat = 9
+    let badge = NSRect(x: size - badgeD, y: 0, width: badgeD, height: badgeD)
+    NSColor.white.setFill()
+    NSBezierPath(ovalIn: badge).fill()
+    NSColor.black.setStroke()
+    let cx = badge.midX, cy = badge.midY
+    let arm: CGFloat = 2.6
+    let plus = NSBezierPath()
+    plus.lineWidth = 1.4
+    plus.lineCapStyle = .round
+    plus.move(to: NSPoint(x: cx - arm, y: cy))
+    plus.line(to: NSPoint(x: cx + arm, y: cy))
+    plus.move(to: NSPoint(x: cx, y: cy - arm))
+    plus.line(to: NSPoint(x: cx, y: cy + arm))
+    plus.stroke()
+    return true
+  }
   return img
 }
 
@@ -269,10 +298,75 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   private(set) var window: NSWindow?
   private var webView: NativeWebView?
   private var offlineDragStrip: TitlebarDragView?
+  private var glassView: NSVisualEffectView?
+  private var a11yObserver: NSObjectProtocol?
   private let baseURL = "http://127.0.0.1:3426"
   var onAction: ((String, [String: Any]?) -> Void)?
   private(set) var loaded = false
   private var lastLoadURL: URL?
+
+  // MARK: real liquid glass — an NSVisualEffectView is the window's backdrop.
+  // WebKit backdrop-filter cannot sample the desktop through a transparent
+  // window (proven on the tray); only the window-server material can. The
+  // material renders behind the window's own surface, so layer cornerRadius
+  // cannot clip it — maskImage does, same pattern as the tray popover. The
+  // page keeps chrome zones transparent; dense surfaces keep matte cards.
+  // MAIN_GLASS=0 opts out; MAIN_MATERIAL picks the backdrop for tuning:
+  // underWindowBackground|hudWindow|popover|menu|contentBackground|fullScreenUI|toolTip
+
+  private var mainGlassOn: Bool {
+    ProcessInfo.processInfo.environment["MAIN_GLASS"] != "0" && !reduceTransparencyEnabled
+  }
+
+  private var reduceTransparencyEnabled: Bool {
+    if #available(macOS 14.0, *) {
+      return NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+    return (CFPreferencesCopyAppValue("reduceTransparency" as CFString, "com.apple.universalaccess" as CFString) as? Bool) ?? false
+  }
+
+  private func installGlass(_ win: NSWindow) {
+    guard let content = win.contentView else { return }
+    let effect = NSVisualEffectView(frame: content.bounds)
+    let matName = ProcessInfo.processInfo.environment["MAIN_MATERIAL"] ?? "underWindowBackground"
+    effect.material = [
+      "underWindowBackground": NSVisualEffectView.Material.underWindowBackground,
+      "hudWindow": .hudWindow,
+      "popover": .popover,
+      "menu": .menu,
+      "contentBackground": .contentBackground,
+      "fullScreenUI": .fullScreenUI,
+      "toolTip": .toolTip,
+    ][matName] ?? .underWindowBackground
+    effect.blendingMode = .behindWindow
+    // default .followsWindowActiveState: a main window frosting flat when
+    // backgrounded is the native focus cue. The tray pins .active only because
+    // its panel resigns key on every outside click.
+    effect.maskImage = TrayViewController.roundedMaskImage(size: content.bounds.size, radius: 12)
+    effect.autoresizingMask = [.width, .height]
+    content.addSubview(effect, positioned: .below, relativeTo: nil)
+    glassView = effect
+    applyWindowSurface(win)
+    if a11yObserver == nil {
+      a11yObserver = NotificationCenter.default.addObserver(
+        forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+        object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self, let win = self.window else { return }
+        self.applyWindowSurface(win)
+      }
+    }
+  }
+
+  /// Transparent window + live material when glass is on; opaque canvas fallback
+  /// when macOS "Reduce transparency" is on (the page's prefers-reduced-transparency
+  /// rules restore opaque fills to match).
+  private func applyWindowSurface(_ win: NSWindow) {
+    let glass = mainGlassOn
+    win.isOpaque = !glass
+    win.backgroundColor = glass ? .clear : canvasColor(for: win.effectiveAppearance)
+    glassView?.isHidden = !glass
+  }
 
   private func makeWindow() -> NSWindow {
     let rect = NSRect(x: 0, y: 0, width: 1180, height: 780)
@@ -285,7 +379,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     win.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
     restoreFrame(win)
     win.delegate = self
-    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
+    installGlass(win)
     attachWebView(to: win)
     return win
   }
@@ -404,6 +498,17 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     persistFrame()
   }
 
+  // fullscreen windows go square-cornered; a stale rounded mask would leave the
+  // material visibly clipped inside the square frame
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    glassView?.maskImage = nil
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    guard let content = window?.contentView else { return }
+    glassView?.maskImage = TrayViewController.roundedMaskImage(size: content.bounds.size, radius: 12)
+  }
+
   func startNativeDrag() {
     let ev = (NSApp.currentEvent?.type == .leftMouseDown ? NSApp.currentEvent : webView?.lastLeftMouseDown)
     guard let event = ev, let win = window else { return }
@@ -424,7 +529,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     default:
       win.appearance = nil
     }
-    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
+    applyWindowSurface(win)
   }
 
   func openMainWindow(query: String?) {
@@ -438,7 +543,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     if NSApp.activationPolicy() != .regular {
       NSApp.setActivationPolicy(.regular)
     }
-    win.backgroundColor = canvasColor(for: win.effectiveAppearance)
+    applyWindowSurface(win)
     let q = (query?.isEmpty == false) ? query! : "native=1"
     let urlString = baseURL + "/?" + q + (q.contains("native=") ? "" : "&native=1")
     if loaded, let current = wv.url, current.host == "127.0.0.1", let q2 = query, q2.contains("tab=") {
@@ -491,8 +596,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     <!doctype html><html><head><meta charset="utf-8"><style>
     :root { color-scheme: light dark; }
     body { margin: 0; font: 14px/1.6 -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 40px; box-sizing: border-box; background: transparent; user-select: none; }
-    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); background: rgb(20 20 20); } .hint { color: rgb(255 255 255 / .52); } .err { color: rgb(255 149 128 / .85); } button { background: rgb(249 249 249); color: black; } button.ghost { background: transparent; color: rgb(255 255 255 / .75); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .25); } }
-    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); background: rgb(252 252 252); } .hint { color: rgb(25 25 25 / .56); } .err { color: rgb(180 60 50 / .9); } button { background: rgb(54 54 54); color: white; } button.ghost { background: transparent; color: rgb(25 25 25 / .75); box-shadow: inset 0 0 0 1px rgb(25 25 25 / .22); } }
+    @media (prefers-color-scheme: dark) { body { color: rgb(255 255 255 / .9); } .hint { color: rgb(255 255 255 / .52); } .err { color: rgb(255 149 128 / .85); } button { background: rgb(249 249 249); color: black; } button.ghost { background: transparent; color: rgb(255 255 255 / .75); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .25); } }
+    @media (prefers-color-scheme: light) { body { color: rgb(25 25 25); } .hint { color: rgb(25 25 25 / .56); } .err { color: rgb(180 60 50 / .9); } button { background: rgb(54 54 54); color: white; } button.ghost { background: transparent; color: rgb(25 25 25 / .75); box-shadow: inset 0 0 0 1px rgb(25 25 25 / .22); } }
     button { border: none; border-radius: 9px; height: 36px; padding: 0 20px; font-size: 13.5px; font-weight: 600; cursor: pointer; margin-top: 16px; }
     button.ghost { margin-left: 10px; }
     .hint { font-size: 12px; margin-top: 16px; }
@@ -629,7 +734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let loc = NSEvent.mouseLocation
       let inPanel = self.trayPanel.frame.contains(loc)
       let inStatusItem = self.statusItem.button?.window?.frame.contains(loc) ?? false
-      if !inPanel && !inStatusItem { self.closeTrayAnimated() }
+      if !inPanel && !inStatusItem { self.trayPanel.close() }
     }
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(distributedOpenMainWindow), name: NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
     // auto-bootstrap daemon in background so the user never sees a dead screen
@@ -886,7 +991,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func openMainWindow(_ query: String?) {
-    if trayShown { closeTrayAnimated() }
+    if trayShown { trayPanel.close() }
     mainWC.openMainWindow(query: query)
   }
 
@@ -903,22 +1008,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var trayShown: Bool { trayPanel?.isVisible == true }
 
-  private func closeTrayAnimated() {
-    guard let panel = trayPanel, panel.isVisible else { return }
-    NSAnimationContext.runAnimationGroup({ ctx in
-      ctx.duration = 0.11
-      ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-      panel.animator().alphaValue = 0
-    }, completionHandler: {
-      panel.close()
-      panel.alphaValue = 1
-    })
-  }
 
   private func togglePopover() {
     guard let button = statusItem.button else { return }
     if trayShown {
-      closeTrayAnimated()
+      trayPanel.close()
       return
     }
     // same activation pair as openMainWindow: activate(ignoringOtherApps:) alone
@@ -940,17 +1034,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let v = screen.visibleFrame
       trayPanel.setFrameTopLeftPoint(NSPoint(x: v.maxX - trayPanel.frame.width - 8, y: v.maxY))
     }
-    let finalOrigin = trayPanel.frame.origin
-    trayPanel.alphaValue = 0
-    trayPanel.setFrameOrigin(NSPoint(x: finalOrigin.x, y: finalOrigin.y + 7))
     trayPanel.makeKeyAndOrderFront(nil)
-    let target = NSRect(origin: finalOrigin, size: trayPanel.frame.size)
-    NSAnimationContext.runAnimationGroup { ctx in
-      ctx.duration = 0.2
-      ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1.0)
-      trayPanel.animator().alphaValue = 1
-      trayPanel.animator().setFrame(target, display: true)
-    }
     if trayVC.trayLoaded {
       trayVC.refreshContent()
     } else {
@@ -959,7 +1043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func trayPanelResignedKey(_ notification: Notification) {
-    if trayShown { closeTrayAnimated() }
+    if trayShown { trayPanel.close() }
   }
 
   private func showContextMenu() {
@@ -1024,7 +1108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMainWindow(nil)
       }
     case "closePopover":
-      if trayShown { closeTrayAnimated() }
+      if trayShown { trayPanel.close() }
     case "startDaemon":
       runCli(["start"])
       consecutiveHealthFails = 0
