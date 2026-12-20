@@ -379,7 +379,7 @@ const autoWatchRetryAt = new Map<string, number>();
 // Sessions held by another process (Devin Desktop) can never be watched; the
 // injector's DOM detection covers them instead. Persist the backoff so a daemon
 // restart does not resume the spawn-fail loop.
-const WATCH_LOCK_BACKOFF_MS = 10 * 60_000;
+const WATCH_LOCK_BACKOFF_MS = 2 * 60 * 60_000;
 function watchLockPath(dir: string) { return join(dir, 'watch-lock-backoff.json'); }
 export function watchLockBackoffMs(logText: string) {
   return logText.includes('already open in another process') ? WATCH_LOCK_BACKOFF_MS : 0;
@@ -417,7 +417,7 @@ async function scanAutoContinuity() {
   const queueItems = readQueue(queuePath);
   const probeIds = probeSessionIds(readProbeState(ledgerDir));
   const candidates = current.locals
-    .filter((l: any) => !probeIds.has(l.id) && l.modelFree === true && l.priority > 0 && !l.watching && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
+    .filter((l: any) => !probeIds.has(l.id) && l.modelFree === true && l.priority > 0 && !l.watching && !l.lockPid && !l.lockOwner && ['needs_rescue', 'possibly_active'].includes(l.assessment?.status))
     .sort((a: any, b: any) => (b.priority - a.priority) || ((b.last_activity_at ?? 0) - (a.last_activity_at ?? 0)));
   if (features.autoWatch) {
     const maxWatchers = Math.max(1, Number(process.env.DEVINPP_MAX_AUTO_WATCHERS ?? 3));

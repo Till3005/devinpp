@@ -764,7 +764,7 @@ async function main() {
       const client = await connectAuthed({ bin: flag('bin'), auth: flag('auth'), onMessage: makeEventLogger(out, middleware, sessionId) });
       let promptSent = false;
       try {
-        const loaded = await loadSessionTakingOwnership(client, sessionId, flag('cwd') ?? cwd, { force: args.includes('--force'), log: (m) => console.log(m) });
+        const loaded = await loadSessionTakingOwnership(client, sessionId, flag('cwd') ?? cwd, { force: args.includes('--force') });
         const appliedPolicy = await applyPolicy(client, sessionId, loaded, loadPolicy(), { catalogBin: flag('bin') });
         const current = readQueue(queuePath).find((q) => q.id === item.id);
         if (current?.state !== 'pending') {
@@ -803,6 +803,11 @@ async function main() {
           } else {
             console.log(`cancelled ${item.id}: no rescue prompt sent`);
           }
+          return;
+        }
+        if (/already open in another process/.test(message)) {
+          updateQueueItem(queuePath, item.id, { dueAt: new Date(Date.now() + 15 * 60_000).toISOString(), attempts: (item.attempts ?? 0) + 1, error: message.slice(0, 500), promptStartedAt: undefined });
+          console.log(`deferred ${item.id}: session is open in another process; will retry after the lock clears`);
           return;
         }
         if (/cooldown|rate limit|429|model_cooldown/i.test(message)) {

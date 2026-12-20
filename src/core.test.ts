@@ -1866,22 +1866,20 @@ test('desktop rate-limit notice queues recovery only for resolvable resumable se
   assert.deepEqual(desktopRateLimitRecoveryTargets({ locals, priorities, pendingSessionIds: pendingIds, nowSec }), []);
 });
 
-test('rescue session load takes ownership once when another process holds the session', async () => {
+test('rescue session load never steals ownership without explicit force', async () => {
   const calls: string[] = [];
-  let loads = 0;
-  const logs: string[] = [];
-  const client = {
-    sessionLoad(id: string) { loads += 1; calls.push(`load:${id}`); if (loads === 1) throw new Error("-32015: Session 'x' is already open in another process (PID 1). Close the other instance before opening it here."); return Promise.resolve({ sessionId: id }); },
+  const locked = {
+    sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.reject(new Error("-32015: Session 'x' is already open in another process (PID 1). Close the other instance before opening it here.")); },
     closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
   };
-  const loaded = await loadSessionTakingOwnership(client as any, 'x', '/tmp', { log: (m) => logs.push(m) });
-  assert.equal(loaded.sessionId, 'x');
-  assert.deepEqual(calls, ['load:x', 'close:x:true', 'load:x']);
-  assert.equal(logs.length, 1);
-  assert.match(logs[0], /took ownership of x/);
+  await assert.rejects(loadSessionTakingOwnership(locked as any, 'x', '/tmp'), /already open in another process/);
+  assert.deepEqual(calls, ['load:x']);
+  calls.length = 0;
+  await assert.rejects(loadSessionTakingOwnership(locked as any, 'x', '/tmp', { force: true }), /already open in another process/);
+  assert.deepEqual(calls, ['close:x:true', 'load:x']);
 });
 
-test('rescue session load never force-closes for non-ownership failures or past one retry', async () => {
+test('rescue session load only force-closes under explicit force', async () => {
   const calls: string[] = [];
   const failOnce = {
     sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.reject(new Error('boom')); },
@@ -1889,13 +1887,6 @@ test('rescue session load never force-closes for non-ownership failures or past 
   };
   await assert.rejects(loadSessionTakingOwnership(failOnce as any, 'x', '/tmp'), /boom/);
   assert.deepEqual(calls, ['load:x']);
-  calls.length = 0;
-  const alwaysLocked = {
-    sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.reject(new Error("-32015: Session 'x' is already open in another process")); },
-    closeSession(id: string, opts?: { force?: boolean }) { calls.push(`close:${id}:${opts?.force === true}`); return Promise.resolve({}); },
-  };
-  await assert.rejects(loadSessionTakingOwnership(alwaysLocked as any, 'x', '/tmp'), /already open/);
-  assert.deepEqual(calls, ['load:x', 'close:x:true', 'load:x']);
   calls.length = 0;
   const healthy = {
     sessionLoad(id: string) { calls.push(`load:${id}`); return Promise.resolve({ sessionId: id }); },
@@ -2206,6 +2197,24 @@ test('queue dispatch rate-limit failure stays pending with a future retry instea
   assert.equal(after.state, 'pending');
   assert.equal(after.attempts, 1);
   assert.ok(Date.parse(after.dueAt ?? '') > Date.now() - 1000);
+  assert.equal(after.promptStartedAt, undefined);
+  assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
+});
+
+test('queue dispatch on an externally locked session defers instead of stealing or failing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-queue-locked-'));
+  const queuePath = join(dir, 'queue.json');
+  const fixture = join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs');
+  const item = addQueueItem(queuePath, 'locked-session', 'Continue the previous task');
+  const result = spawnSync(process.execPath, ['src/cli.ts', 'queue', 'dispatch', 'locked-session', `--queue=${queuePath}`, `--out=${join(dir, 'fake.jsonl')}`, '--yes', `--bin=${fixture}`], { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, HOME: dir, DEVINPP_FAKE_LOCK_LOAD_IDS: 'locked-session' } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /deferred/);
+  const after = readQueue(queuePath).find((q) => q.id === item.id);
+  assert.ok(after);
+  assert.equal(after.state, 'pending');
+  assert.equal(after.attempts, 1);
+  const dueMs = Date.parse(after.dueAt ?? '');
+  assert.ok(dueMs > Date.now() + 14 * 60_000 && dueMs < Date.now() + 16 * 60_000, `dueAt ${after.dueAt} is ~15min out`);
   assert.equal(after.promptStartedAt, undefined);
   assert.equal(cancelQueueItems(queuePath, { id: item.id }).length, 1);
 });
@@ -3004,6 +3013,70 @@ CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER
   } finally {
     child.kill();
     killPidFile(join(ledgerDir, 'auto-session.watch.pid'));
+  }
+});
+
+test('auto continuity never watches a session locked by another process', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-auto-watch-lock-'));
+  const ledgerDir = join(dir, 'ledger');
+  const dbDir = join(dir, '.local', 'share', 'devin', 'cli');
+  const lockDir = join(dbDir, 'session_locks');
+  mkdirSync(dbDir, { recursive: true });
+  mkdirSync(ledgerDir, { recursive: true });
+  mkdirSync(lockDir, { recursive: true });
+  mkdirSync(join(dir, '.config', 'devinpp'), { recursive: true });
+  writeFileSync(join(dir, '.config', 'devinpp', 'config.json'), JSON.stringify({ features: { autoWatch: true, autoResume: false, probeBeforeRescue: false } }));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const db = new DatabaseSync(join(dbDir, 'sessions.db'));
+  db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, working_directory TEXT NOT NULL, backend_type TEXT NOT NULL, model TEXT NOT NULL, agent_mode TEXT NOT NULL, created_at INTEGER NOT NULL, last_activity_at INTEGER NOT NULL, title TEXT, main_chain_id INTEGER, shell_last_seen_index INTEGER DEFAULT 0, cogs_json TEXT, workspace_dirs TEXT, hidden INTEGER NOT NULL DEFAULT 0, metadata TEXT);
+CREATE TABLE message_nodes (session_id TEXT, node_id INTEGER, created_at INTEGER, chat_message TEXT, metadata TEXT);`);
+  db.prepare('INSERT INTO sessions (id, working_directory, backend_type, model, agent_mode, created_at, last_activity_at, title, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('locked-session', dir, 'windsurf', 'swe-2-high', 'ask', nowSec - 300, nowSec - 200, 'user-held session');
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, created_at, chat_message, metadata) VALUES (?, ?, ?, ?, ?)')
+    .run('locked-session', 1, nowSec - 200, JSON.stringify({ message_id: 'u1', role: 'user', content: 'continue' }), '{}');
+  db.prepare('INSERT INTO sessions (id, working_directory, backend_type, model, agent_mode, created_at, last_activity_at, title, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)')
+    .run('free-session', dir, 'windsurf', 'swe-2-high', 'ask', nowSec - 700, nowSec - 500, 'unattended session');
+  db.prepare('INSERT INTO message_nodes (session_id, node_id, created_at, chat_message, metadata) VALUES (?, ?, ?, ?, ?)')
+    .run('free-session', 1, nowSec - 500, JSON.stringify({ message_id: 'u2', role: 'user', content: 'continue' }), '{}');
+  db.close();
+  // A live process whose command line contains 'devin' and 'acp' stands in for
+  // Devin Desktop holding the ACP session lock.
+  const holderPath = join(dir, 'devin-acp-lock-holder.mjs');
+  writeFileSync(holderPath, 'setInterval(() => {}, 1000);\n');
+  const holder = spawn(process.execPath, [holderPath], { stdio: 'ignore' });
+  writeFileSync(join(lockDir, 'locked-session.lock'), String(holder.pid));
+  const port = testPort();
+  const child = spawn(process.execPath, [join(process.cwd(), 'src/cli.ts'), 'serve'], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: ledgerDir,
+      DEVINPP_CONTINUITY_SCAN_MS: '2000',
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CDP_PORT: '19999',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 12000;
+    while (!output.includes('auto-watch armed for free-session') && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(output.includes('auto-watch armed for free-session'), true, output);
+    // locked-session is the fresher candidate; a few scan periods must pass
+    // without it ever being armed.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    assert.equal(output.includes('auto-watch armed for locked-session'), false, output);
+    assert.equal(existsSync(join(ledgerDir, 'locked-session.watch.pid')), false, output);
+  } finally {
+    child.kill();
+    holder.kill();
+    killPidFile(join(ledgerDir, 'free-session.watch.pid'));
+    killPidFile(join(ledgerDir, 'locked-session.watch.pid'));
   }
 });
 

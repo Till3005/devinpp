@@ -45,6 +45,11 @@ process.stdin.on('data', (chunk) => {
         send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: 'session load failed' } });
         continue;
       }
+      const lockedLoads = (process.env.DEVINPP_FAKE_LOCK_LOAD_IDS ?? '').split(',').filter(Boolean);
+      if (lockedLoads.includes(message.params.sessionId)) {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32015, message: `Session '${message.params.sessionId}' is already open in another process (PID 1). Close the other instance before opening it here.` } });
+        continue;
+      }
       const finishLoad = () => {
         reply(message, { sessionId: message.params.sessionId, configOptions: configOptions() });
         if (process.env.DEVINPP_FAKE_LIMITED === '1') setTimeout(() => send({

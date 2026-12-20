@@ -340,19 +340,12 @@ export async function loadSessionTakingOwnership(
   client: Pick<AcpClient, 'sessionLoad' | 'closeSession'>,
   sessionId: string,
   sessionCwd: string,
-  opts: { force?: boolean; log?: (message: string) => void } = {},
+  opts: { force?: boolean } = {},
 ) {
   if (opts.force) {
     await withTimeout(client.closeSession(sessionId, { force: true }), 10_000, 'session/close timed out').catch(() => null);
   }
-  try {
-    return await withTimeout(client.sessionLoad(sessionId, sessionCwd, []), 20_000, 'session/load timed out');
-  } catch (e) {
-    if (opts.force || !(e instanceof Error && e.message.includes('already open in another process'))) throw e;
-    await withTimeout(client.closeSession(sessionId, { force: true }), 10_000, 'session/close timed out').catch(() => null);
-    opts.log?.(`took ownership of ${sessionId} from another process for rescue dispatch`);
-    return await withTimeout(client.sessionLoad(sessionId, sessionCwd, []), 20_000, 'session/load timed out');
-  }
+  return await withTimeout(client.sessionLoad(sessionId, sessionCwd, []), 20_000, 'session/load timed out');
 }
 
 export async function releaseSessionOwnership(client: AcpClient, sessionId: string | null) {
