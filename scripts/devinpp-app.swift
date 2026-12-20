@@ -234,23 +234,28 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     restoreFrame(win)
     win.delegate = self
     win.backgroundColor = canvasColor(for: win.effectiveAppearance)
-    let wv = makeNativeWebView(frame: win.contentView?.bounds ?? rect, handler: self)
+    attachWebView(to: win)
+    return win
+  }
+
+  /// Builds the WKWebView + offline drag strip inside an existing window.
+  /// Used by makeWindow and by lightweight-mode rebuild on reopen.
+  private func attachWebView(to win: NSWindow) {
+    guard let content = win.contentView else { return }
+    let wv = makeNativeWebView(frame: content.bounds, handler: self)
     wv.navigationDelegate = self
     wv.autoresizingMask = [.width, .height]
-    win.contentView?.addSubview(wv)
+    content.addSubview(wv)
     // D2 offline-only drag fallback (bench-proven: a permanent blind overlay eats 1/3
     // right-side header buttons at every width): visible while loading/offline, hidden
     // on didFinish so the DOM hit-test path owns 100% of header interaction
-    if let content = win.contentView {
-      let dragWidth = max(146, content.bounds.width - 170)
-      let strip = TitlebarDragView(frame: NSRect(x: 74, y: content.bounds.height - 42, width: dragWidth, height: 42))
-      strip.autoresizingMask = [.width, .minYMargin]
-      strip.isHidden = false
-      content.addSubview(strip, positioned: .above, relativeTo: wv)
-      offlineDragStrip = strip
-    }
+    let dragWidth = max(146, content.bounds.width - 170)
+    let strip = TitlebarDragView(frame: NSRect(x: 74, y: content.bounds.height - 42, width: dragWidth, height: 42))
+    strip.autoresizingMask = [.width, .minYMargin]
+    strip.isHidden = false
+    content.addSubview(strip, positioned: .above, relativeTo: wv)
+    offlineDragStrip = strip
     self.webView = wv
-    return win
   }
 
   // MARK: geometry persistence (codex++ lightweight.rs): size always restores;
@@ -282,6 +287,57 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     // minimized origins are bogus and a zoomed frame would lose the pre-zoom geometry
     guard let win = window, !win.isMiniaturized, !win.isZoomed else { return }
     UserDefaults.standard.set(NSStringFromRect(win.frame), forKey: savedFrameKey)
+  }
+
+  // MARK: lightweight mode (codex++ lightweight.rs): on close, hide first and
+  // destroy the WKWebView after a delay to free the renderer process (100-400MB).
+  // The delay covers in-flight saves/navigation; a generation token cancels the
+  // destroy when the window reopens first. Default-on; opt out with
+  // `defaults write ai.devinpp.app devinpp.lightweightOnClose -bool false`.
+
+  private var releaseGeneration = 0
+  private let releaseDelay: TimeInterval = 3
+  private let releaseMaxRetries = 4
+
+  private var lightweightOnClose: Bool {
+    UserDefaults.standard.object(forKey: "devinpp.lightweightOnClose") as? Bool ?? true
+  }
+
+  /// Any funnel entry that shows the window cancels a pending destroy.
+  func cancelPendingRelease() {
+    releaseGeneration += 1
+  }
+
+  private func scheduleWebViewRelease() {
+    guard lightweightOnClose else { return }
+    releaseGeneration += 1
+    let generation = releaseGeneration
+    DispatchQueue.main.asyncAfter(deadline: .now() + releaseDelay) { [weak self] in
+      self?.releaseIfHidden(generation: generation, attempt: 0)
+    }
+  }
+
+  private func releaseIfHidden(generation: Int, attempt: Int) {
+    guard generation == releaseGeneration,
+          lightweightOnClose,
+          (NSApp.delegate as? AppDelegate)?.isTerminating != true else { return }
+    guard let win = window, !win.isVisible, webView != nil else { return }
+    // a load still in flight can carry an unsent save; give it a few more rounds
+    if webView?.isLoading == true, attempt < releaseMaxRetries {
+      DispatchQueue.main.asyncAfter(deadline: .now() + releaseDelay) { [weak self] in
+        self?.releaseIfHidden(generation: generation, attempt: attempt + 1)
+      }
+      return
+    }
+    offlineDragStrip?.removeFromSuperview()
+    offlineDragStrip = nil
+    webView?.stopLoading()
+    webView?.navigationDelegate = nil
+    webView?.configuration.userContentController.removeScriptMessageHandler(forName: "devinpp")
+    webView?.removeFromSuperview()
+    webView = nil
+    loaded = false
+    NSLog("devinpp-app: lightweight mode released main webview")
   }
 
   func windowDidMove(_ notification: Notification) {
@@ -320,8 +376,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   }
 
   func openMainWindow(query: String?) {
+    cancelPendingRelease()
     if window == nil { window = makeWindow() }
-    guard let win = window, let wv = webView else { return }
+    guard let win = window else { return }
+    // lightweight mode may have destroyed the webview while closed; rebuild it
+    if webView == nil { attachWebView(to: win) }
+    guard let wv = webView else { return }
     NSApp.unhide(nil)
     if NSApp.activationPolicy() != .regular {
       NSApp.setActivationPolicy(.regular)
@@ -361,6 +421,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     persistFrame()
     // exact magpie behavior: hide back to menu-bar-only mode without quitting
     NSApp.setActivationPolicy(.accessory)
+    // lightweight mode: destroy the webview shortly after hide to free renderer memory
+    scheduleWebViewRelease()
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -451,6 +513,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let activationRequestPath = NSHomeDirectory() + "/.config/devinpp/window-activation.request"
   private var lastActivationToken = ""
   private var shutdownWatchdogArmed = false
+  private(set) var isTerminating = false
 
   private func afterBoot(_ action: @escaping () -> Void) {
     if booted { action() } else { pendingBootActions.append(action) }
@@ -470,6 +533,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     NSApplication.shared.setActivationPolicy(.accessory)
+    // a menubar app with zero windows gets reaped by Automatic Termination
+    // (observed: NSTerminateNow ~6s after the last window closed) — opt out
+    ProcessInfo.processInfo.automaticTerminationSupportEnabled = false
     installLoginItem()
     installMenus()
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -558,8 +624,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lastActivationToken = (try? String(contentsOfFile: activationRequestPath, encoding: .utf8)) ?? ""
     let attrs = try? FileManager.default.attributesOfItem(atPath: activationRequestPath)
     if let mtime = attrs?[.modificationDate] as? Date, mtime > processStartedAt, !lastActivationToken.isEmpty {
-      let stale = lastActivationToken
-      lastActivationToken = stale
       afterBoot { [weak self] in self?.openMainWindow(nil) }
     }
     Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
@@ -582,6 +646,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func armShutdownWatchdog() {
     guard !shutdownWatchdogArmed else { return }
     shutdownWatchdogArmed = true
+    isTerminating = true
     DispatchQueue.global(qos: .utility).async {
       Thread.sleep(forTimeInterval: 4)
       NSLog("devinpp-app: shutdown watchdog forcing exit")
