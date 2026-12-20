@@ -272,6 +272,23 @@ test('desktop hud exposes local model usage without weakening read boundaries', 
   assert.ok(!HUD_PAYLOAD.includes('devinpp-status-strip'), 'legacy 18-pill status strip is gone');
 });
 
+test('desktop floating hud surfaces use the liquid glass recipe with a solid fallback', () => {
+  assert.match(HUD_PAYLOAD, /CSS\.supports\('backdrop-filter', 'blur\(1px\)'\)/);
+  assert.match(HUD_PAYLOAD, /prefers-reduced-transparency/);
+  assert.match(HUD_PAYLOAD, /blur\(16px\) saturate\(170%\)/);
+  assert.match(HUD_PAYLOAD, /--dpp-glass-bg:rgba\(20,20,22,0\.55\)/);
+  assert.match(HUD_PAYLOAD, /inset 0 1px 0 rgba\(255,255,255,0\.12\)/);
+  assert.match(HUD_PAYLOAD, /--dpp-glass-text-shadow:0 0\.5px 2px rgba\(0,0,0,0\.32\)/);
+  assert.match(HUD_PAYLOAD, /--dpp-inset-card:rgba\(0,0,0,0\.22\)/);
+  // fallback path keeps the legacy opaque surface and no blur
+  assert.match(HUD_PAYLOAD, /--dpp-glass-bg:var\(--dpp-surface\)/);
+  assert.match(HUD_PAYLOAD, /--dpp-glass-blur:none/);
+  // spec motion is gated on no-preference so reduced motion locks every scale
+  assert.match(HUD_PAYLOAD, /prefers-reduced-motion: no-preference/);
+  assert.match(HUD_PAYLOAD, /transform:scale\(1\.01\)/);
+  assert.match(HUD_PAYLOAD, /transform:scale\(\.985\)/);
+});
+
 test('desktop queue cancellation uses confirmation and the injected write token', () => {
   assert.match(HUD_PAYLOAD, /取消/);
   assert.match(HUD_PAYLOAD, /确认取消/);

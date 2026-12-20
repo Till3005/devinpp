@@ -112,10 +112,24 @@ const HUD_PAYLOAD_RAW = `
     }
     const t = dppTheme();
     document.documentElement.setAttribute('data-dpp-theme', t.light ? 'light' : 'dark');
+    // liquid glass for the floating surfaces (dock + ⌘K palette): clear glass
+    // blur(16px) saturate(170%) over a tuned tint, top-lit edge highlight, matte
+    // inset well for reading areas. engines without backdrop-filter (or users
+    // with reduced transparency) keep the legacy opaque fills.
+    let glassOk = false;
+    try {
+      glassOk = !!(window.CSS && CSS.supports && CSS.supports('backdrop-filter', 'blur(1px)'))
+        && !(window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches);
+    } catch (e) {}
+    const glassVars = glassOk
+      ? (t.light
+        ? ':root{--dpp-glass-bg:rgba(252,252,253,0.62);--dpp-glass-blur:blur(16px) saturate(170%);--dpp-glass-edge:inset 0 1px 0 rgba(255,255,255,0.6);--dpp-glass-text-shadow:0 0.5px 2px rgba(255,255,255,0.45);--dpp-inset-card:rgba(0,0,0,0.05)}'
+        : ':root{--dpp-glass-bg:rgba(20,20,22,0.55);--dpp-glass-blur:blur(16px) saturate(170%);--dpp-glass-edge:inset 0 1px 0 rgba(255,255,255,0.12);--dpp-glass-text-shadow:0 0.5px 2px rgba(0,0,0,0.32);--dpp-inset-card:rgba(0,0,0,0.22)}')
+      : ':root{--dpp-glass-bg:var(--dpp-surface);--dpp-glass-blur:none;--dpp-glass-edge:inset 0 0 0 transparent;--dpp-glass-text-shadow:none;--dpp-inset-card:transparent}';
     const darkFallbacks = ':root[data-dpp-theme="dark"]{--dpp-fbg-ch:31 31 31;--dpp-fbg2-ch:38 38 38;--dpp-finput-ch:20 20 20;--dpp-fborder-ch:255 255 255 / .08;--dpp-fborder2-ch:255 255 255 / .14;--dpp-ffg-ch:255 255 255 / .9;--dpp-ffg2-ch:255 255 255 / .52;--dpp-ffgm-ch:255 255 255 / .4;--dpp-fgreen-ch:0 236 126;--dpp-famber-ch:245 142 58;--dpp-fred-ch:245 59 58;--dpp-fblue-ch:73 176 255;--dpp-fshadow:0 12px 32px rgba(0,0,0,0.42)}';
     const lightFallbacks = ':root[data-dpp-theme="light"]{--dpp-fbg-ch:255 255 255;--dpp-fbg2-ch:244 244 245;--dpp-finput-ch:252 252 252;--dpp-fborder-ch:0 0 0 / .08;--dpp-fborder2-ch:0 0 0 / .14;--dpp-ffg-ch:25 25 25;--dpp-ffg2-ch:25 25 25 / .56;--dpp-ffgm-ch:25 25 25 / .4;--dpp-fgreen-ch:0 165 88;--dpp-famber-ch:245 142 58;--dpp-fred-ch:245 59 58;--dpp-fblue-ch:49 124 255;--dpp-fshadow:0 12px 32px rgba(0,0,0,0.16)}';
     const tokens = ':root{--dpp-surface:rgb(var(--bg-elevated,var(--dpp-fbg-ch)));--dpp-surface-hover:rgb(var(--bg-elevated-2,var(--dpp-fbg2-ch)));--dpp-input-bg:rgb(var(--bg-ground,var(--bg-page,var(--dpp-finput-ch))));--dpp-border:rgb(var(--border-primary,var(--dpp-fborder-ch)));--dpp-border-strong:rgb(var(--border-strong,var(--dpp-fborder2-ch)));--dpp-fg:rgb(var(--text-primary,var(--dpp-ffg-ch)));--dpp-fg-2:rgb(var(--text-secondary,var(--dpp-ffg2-ch)));--dpp-fg-muted:rgb(var(--text-muted,var(--text-disabled,var(--dpp-ffgm-ch))));--dpp-shadow:var(--shadow-L3,var(--dpp-fshadow,0 12px 32px rgba(0,0,0,0.42)));--dpp-green:rgb(var(--text-green,var(--accent-green,var(--dpp-fgreen-ch))));--dpp-amber:rgb(var(--text-orange,var(--accent-orange,var(--dpp-famber-ch))));--dpp-red:rgb(var(--text-red,var(--accent-red,var(--dpp-fred-ch))));--dpp-blue:rgb(var(--text-accent-primary,var(--accent-blue,var(--dpp-fblue-ch))))}';
-    const dock = '#devinpp-dock{position:fixed;top:45px;right:112px;z-index:9990;display:flex;align-items:stretch;height:28px;border-radius:8px;border:1px solid var(--dpp-border);background:var(--dpp-surface);box-shadow:0 1px 2px rgba(0,0,0,0.08);font:500 12px/1 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden;user-select:none}'
+    const dock = '#devinpp-dock{position:fixed;top:45px;right:112px;z-index:9990;display:flex;align-items:stretch;height:28px;border-radius:8px;border:1px solid var(--dpp-border);background:var(--dpp-glass-bg);-webkit-backdrop-filter:var(--dpp-glass-blur);backdrop-filter:var(--dpp-glass-blur);box-shadow:0 1px 2px rgba(0,0,0,0.08),var(--dpp-glass-edge);font:500 12px/1 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);text-shadow:var(--dpp-glass-text-shadow);overflow:hidden;user-select:none}'
       + '#devinpp-dock *{box-sizing:border-box;margin:0;padding:0}'
       + '#devinpp-dock .dpp-seg{display:flex;align-items:center;gap:5px;padding:0 9px;border:none;background:transparent;color:var(--dpp-fg-2);font:inherit;cursor:pointer;border-left:1px solid var(--dpp-border)}'
       + '#devinpp-dock .dpp-seg:first-child{border-left:none}'
@@ -131,7 +145,7 @@ const HUD_PAYLOAD_RAW = `
       + '#devinpp-dock.collapsed{width:28px;justify-content:center;border-radius:8px}'
       + '#devinpp-dock.collapsed .dpp-seg{display:none}'
       + '#devinpp-dock.collapsed .dpp-collapse-only{display:flex!important;border-left:none;padding:0;width:28px;justify-content:center}';
-    const popover = '#devinpp-cmd-palette{position:fixed;top:16%;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 120px));z-index:100000;display:flex;flex-direction:column;border-radius:13px;border:1px solid var(--dpp-border-strong);background:var(--dpp-surface);box-shadow:var(--dpp-shadow);font:13px/1.5 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);overflow:hidden;user-select:none;-webkit-user-select:none}'
+    const popover = '#devinpp-cmd-palette{position:fixed;top:16%;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 120px));z-index:100000;display:flex;flex-direction:column;border-radius:13px;border:1px solid var(--dpp-border-strong);background:var(--dpp-glass-bg);-webkit-backdrop-filter:var(--dpp-glass-blur);backdrop-filter:var(--dpp-glass-blur);box-shadow:var(--dpp-shadow),var(--dpp-glass-edge);font:13px/1.5 -apple-system,Inter,system-ui,sans-serif;color:var(--dpp-fg);text-shadow:var(--dpp-glass-text-shadow);overflow:hidden;user-select:none;-webkit-user-select:none}'
       + '#devinpp-cmd-palette *{box-sizing:border-box;margin:0;padding:0}'
       + '#devinpp-cmd-palette .dpp-p-head{display:flex;flex-direction:column;align-items:stretch;width:100%;padding:0;border-bottom:none}'
       + '#devinpp-cmd-palette .dpp-p-tab{flex:1;height:30px;border:none;background:transparent;color:var(--dpp-fg-muted);font:500 12px -apple-system,Inter;cursor:pointer;border-radius:7px 7px 0 0;border-bottom:2px solid transparent}'
@@ -162,7 +176,7 @@ const HUD_PAYLOAD_RAW = `
       + '#devinpp-dock .dpp-ram-chip{font-size:10px;color:var(--dpp-red);font-weight:600}'
       + '#devinpp-cmd-palette .dpp-p-foot{display:flex;gap:12px;padding:6px 12px;border-top:1px solid var(--dpp-border);font-size:10px;color:var(--dpp-fg-muted);flex-shrink:0}'
       + '#devinpp-cmd-palette .dpp-p-foot b{font-weight:600;color:var(--dpp-fg-2)}'
-      + '#devinpp-cmd-palette .dpp-p-body{flex:1;overflow-y:auto;padding:10px 12px 14px;min-height:0}'
+      + '#devinpp-cmd-palette .dpp-p-body{flex:1;overflow-y:auto;padding:10px 12px 14px;min-height:0;background:var(--dpp-inset-card)}'
       + '#devinpp-cmd-palette .dpp-card{border:1px solid var(--dpp-border);border-radius:9px;padding:9px 10px;margin-bottom:8px;background:var(--dpp-input-bg)}'
       + '#devinpp-cmd-palette .dpp-row{display:flex;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--dpp-border)}'
       + '#devinpp-cmd-palette .dpp-row:last-child{border-bottom:none}'
@@ -185,14 +199,25 @@ const HUD_PAYLOAD_RAW = `
       + '#devinpp-cmd-palette .dpp-quota-fill{height:100%;border-radius:99px;background:var(--dpp-green)}'
       + '#devinpp-cmd-palette .dpp-subtab{height:24px;padding:0 10px;border-radius:99px;border:1px solid var(--dpp-border);background:transparent;color:var(--dpp-fg-muted);font:500 11px -apple-system,Inter;cursor:pointer}'
       + '#devinpp-cmd-palette .dpp-subtab.on{background:var(--dpp-fg);color:var(--dpp-surface);border-color:transparent;font-weight:600}'
-      + '#devinpp-cmd-palette ::-webkit-scrollbar{width:8px}#devinpp-cmd-palette ::-webkit-scrollbar-thumb{background:var(--dpp-surface-hover);border-radius:99px}';
+      + '#devinpp-cmd-palette ::-webkit-scrollbar{width:8px}#devinpp-cmd-palette ::-webkit-scrollbar-thumb{background:var(--dpp-surface-hover);border-radius:99px}'
+      // spec motion: hover 1.01 / press 0.985 easeOut on interactive controls
+      // only — dense rows and the navsel outline stay still. the whole block is
+      // inside no-preference so prefers-reduced-motion locks every scale.
+      + '@media (prefers-reduced-motion: no-preference){'
+      + '#devinpp-dock .dpp-seg{transition:background-color .12s ease,color .12s ease,transform .14s ease-out}'
+      + '#devinpp-dock .dpp-seg:hover{transform:scale(1.01)}'
+      + '#devinpp-dock .dpp-seg:active{transform:scale(.985);transition-duration:.09s}'
+      + '#devinpp-cmd-palette .dpp-btn,#devinpp-cmd-palette .dpp-chip,#devinpp-cmd-palette .dpp-subtab,#devinpp-cmd-palette .dpp-task-status,#devinpp-cmd-palette .dpp-p-tab2,#devinpp-cmd-palette .dpp-p-close{transition:transform .14s ease-out,background-color .12s ease,color .12s ease,border-color .12s ease}'
+      + '#devinpp-cmd-palette .dpp-btn:hover,#devinpp-cmd-palette .dpp-chip:hover,#devinpp-cmd-palette .dpp-subtab:hover,#devinpp-cmd-palette .dpp-task-status:hover,#devinpp-cmd-palette .dpp-p-tab2:hover,#devinpp-cmd-palette .dpp-p-close:hover{transform:scale(1.01)}'
+      + '#devinpp-cmd-palette .dpp-btn:active,#devinpp-cmd-palette .dpp-chip:active,#devinpp-cmd-palette .dpp-subtab:active,#devinpp-cmd-palette .dpp-task-status:active,#devinpp-cmd-palette .dpp-p-tab2:active,#devinpp-cmd-palette .dpp-p-close:active{transform:scale(.985);transition-duration:.09s}'
+      + '}';
     const sidebarLight = !t.light ? '' : '[data-dpp-theme="light"] #devinpp-hud{color:rgba(24,24,26,0.82)!important;border-color:rgba(0,0,0,0.12)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud *{color:rgba(24,24,26,0.72)!important;border-color:rgba(0,0,0,0.12)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37,37,37)"],[data-dpp-theme="light"] #devinpp-hud div[style*="rgb(37, 37, 37)"]{background:rgba(0,0,0,0.045)!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(245, 59, 58)"]{color:#d92d20!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(217, 161, 60)"]{color:#b07d1e!important}'
       + '[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(0, 236, 126)"],[data-dpp-theme="light"] #devinpp-hud [style*="color: rgb(34, 197, 94)"]{color:#12a150!important}';
-    el.textContent = darkFallbacks + lightFallbacks + tokens + dock + popover + sidebarLight;
+    el.textContent = darkFallbacks + lightFallbacks + tokens + glassVars + dock + popover + sidebarLight;
     return t;
   }
   // ---- tiny dom helpers (pure createElement/textContent everywhere) -------------
