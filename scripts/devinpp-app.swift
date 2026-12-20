@@ -164,6 +164,7 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
       ][matName] ?? .popover
       effect.blendingMode = .behindWindow
       effect.state = .active
+      effect.maskImage = TrayViewController.roundedMaskImage(size: frame.size, radius: 13)
       root = effect
     }
     // continuous 13px corner + the spec's material-fallback 0.5pt outline
@@ -179,6 +180,17 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
     webView.autoresizingMask = [.width, .height]
     root.addSubview(webView)
     self.view = root
+  }
+
+  static func roundedMaskImage(size: NSSize, radius: CGFloat) -> NSImage {
+    let img = NSImage(size: size)
+    img.lockFocus()
+    NSColor.black.setFill()
+    NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: radius, yRadius: radius).fill()
+    img.unlockFocus()
+    img.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+    img.resizingMode = .stretch
+    return img
   }
 
   func loadTray() {
@@ -580,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     installMenus()
     // fixed 44pt footprint: variableLength pads to ~50pt even for a 4-char title,
     // and macOS overflow-hides items too wide for the space left of the notch.
-    statusItem = NSStatusBar.system.statusItem(withLength: 44)
+    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {
       button.image = trayTemplateIcon()
       button.imagePosition = .imageLeading
@@ -617,7 +629,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let loc = NSEvent.mouseLocation
       let inPanel = self.trayPanel.frame.contains(loc)
       let inStatusItem = self.statusItem.button?.window?.frame.contains(loc) ?? false
-      if !inPanel && !inStatusItem { self.trayPanel.close() }
+      if !inPanel && !inStatusItem { self.closeTrayAnimated() }
     }
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(distributedOpenMainWindow), name: NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
     // auto-bootstrap daemon in background so the user never sees a dead screen
@@ -874,7 +886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func openMainWindow(_ query: String?) {
-    if trayShown { trayPanel.close() }
+    if trayShown { closeTrayAnimated() }
     mainWC.openMainWindow(query: query)
   }
 
@@ -891,10 +903,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private var trayShown: Bool { trayPanel?.isVisible == true }
 
+  private func closeTrayAnimated() {
+    guard let panel = trayPanel, panel.isVisible else { return }
+    NSAnimationContext.runAnimationGroup({ ctx in
+      ctx.duration = 0.11
+      ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      panel.animator().alphaValue = 0
+    }, completionHandler: {
+      panel.close()
+      panel.alphaValue = 1
+    })
+  }
+
   private func togglePopover() {
     guard let button = statusItem.button else { return }
     if trayShown {
-      trayPanel.close()
+      closeTrayAnimated()
       return
     }
     // same activation pair as openMainWindow: activate(ignoringOtherApps:) alone
@@ -916,7 +940,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let v = screen.visibleFrame
       trayPanel.setFrameTopLeftPoint(NSPoint(x: v.maxX - trayPanel.frame.width - 8, y: v.maxY))
     }
+    let finalOrigin = trayPanel.frame.origin
+    trayPanel.alphaValue = 0
+    trayPanel.setFrameOrigin(NSPoint(x: finalOrigin.x, y: finalOrigin.y + 7))
     trayPanel.makeKeyAndOrderFront(nil)
+    let target = NSRect(origin: finalOrigin, size: trayPanel.frame.size)
+    NSAnimationContext.runAnimationGroup { ctx in
+      ctx.duration = 0.2
+      ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1.0)
+      trayPanel.animator().alphaValue = 1
+      trayPanel.animator().setFrame(target, display: true)
+    }
     if trayVC.trayLoaded {
       trayVC.refreshContent()
     } else {
@@ -925,7 +959,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc private func trayPanelResignedKey(_ notification: Notification) {
-    if trayShown { trayPanel.close() }
+    if trayShown { closeTrayAnimated() }
   }
 
   private func showContextMenu() {
@@ -990,7 +1024,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMainWindow(nil)
       }
     case "closePopover":
-      if trayShown { trayPanel.close() }
+      if trayShown { closeTrayAnimated() }
     case "startDaemon":
       runCli(["start"])
       consecutiveHealthFails = 0
@@ -1164,7 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // budget, so the colored text itself carries the state signal. An empty
     // title (quota unknown, nothing running) falls back to the icon so the
     // item never collapses to zero width.
-    button.image = metrics && !title.isEmpty ? nil : trayTemplateIcon()
+    button.image = trayTemplateIcon()
     button.imagePosition = .imageLeading
     setBadge(title, color: color)
     let lines = [
