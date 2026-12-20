@@ -1,6 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { devinppDataDir } from './state-paths.ts';
+import { readJsonForUpdate } from './json-store.ts';
 
 export interface Bookmark {
   id: string;
@@ -13,12 +14,8 @@ export interface Bookmark {
 const defaultPath = join(devinppDataDir(), 'bookmarks.json');
 
 export function readBookmarks(path = defaultPath): Bookmark[] {
-  try {
-    const raw = JSON.parse(readFileSync(path, 'utf8'));
-    return Array.isArray(raw) ? raw.filter((x) => x && typeof x.id === 'string' && typeof x.sessionId === 'string') : [];
-  } catch {
-    return [];
-  }
+  const raw = readJsonForUpdate(path, [] as unknown[], Array.isArray);
+  return raw.filter((x) => x && typeof (x as Bookmark).id === 'string' && typeof (x as Bookmark).sessionId === 'string') as Bookmark[];
 }
 
 function writeBookmarks(items: Bookmark[], path = defaultPath) {

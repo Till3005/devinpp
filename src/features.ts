@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlinkSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 
 export interface Features {
   hud: boolean;
@@ -54,14 +55,10 @@ export function loadFeatures(): Features {
 // concurrent writer can neither truncate the config nor silently drop sibling keys.
 export function updateDevinppConfig(mutator: (config: Record<string, any>) => Record<string, any>, path: string = configPath): Record<string, any> {
   mkdirSync(dirname(path), { recursive: true });
-  let existing: Record<string, any> = {};
+  const existing = readJsonForUpdate(path, {} as Record<string, any>, isPlainJsonObject);
   let raw = '';
-  if (existsSync(configPath)) {
-    try {
-      raw = readFileSync(configPath, 'utf8');
-      existing = JSON.parse(raw);
-    } catch {
-      existing = {};
+  if (path === configPath) {
+    try { raw = readFileSync(path, 'utf8'); } catch {
     }
   }
   const next = mutator(existing);

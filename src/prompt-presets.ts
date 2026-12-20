@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { devinppDataDir } from './state-paths.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 
 export interface PromptPreset {
   id: string;
@@ -140,22 +141,16 @@ function normalizePreset(raw: any): PromptPreset | null {
 // Legacy stores pre-seeded verbatim builtin copies; drop exact copies silently,
 // and treat modified copies of builtin slugs as overrides.
 function readStore(): { items: PromptPreset[] } {
-  const path = presetsPath();
-  if (!existsSync(path)) return { items: [] };
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8'));
-    const items = Array.isArray(parsed?.items) ? parsed.items.map(normalizePreset).filter(Boolean) as PromptPreset[] : [];
-    return {
-      items: items.filter((p) => {
-        const builtin = BUILTIN_BY_SLUG.get(p.slug);
-        if (builtin && builtin.body === p.body && builtin.title === p.title && !p.builtin) return false;
-        if (builtin && builtin.body === p.body && builtin.title === p.title) return false;
-        return true;
-      }),
-    };
-  } catch {
-    return { items: [] };
-  }
+  const parsed = readJsonForUpdate(presetsPath(), {} as { items?: unknown[] }, isPlainJsonObject);
+  const items = Array.isArray(parsed?.items) ? parsed.items.map(normalizePreset).filter(Boolean) as PromptPreset[] : [];
+  return {
+    items: items.filter((p) => {
+      const builtin = BUILTIN_BY_SLUG.get(p.slug);
+      if (builtin && builtin.body === p.body && builtin.title === p.title && !p.builtin) return false;
+      if (builtin && builtin.body === p.body && builtin.title === p.title) return false;
+      return true;
+    }),
+  };
 }
 
 export function listPromptPresets(): PromptPreset[] {

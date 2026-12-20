@@ -55,6 +55,7 @@ import { auditDesktopHealth, auditDevinProcessesCached, auditDevinSkills, cleanB
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
 import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
+import { isPlainJsonObject, readJsonForUpdate, writeJsonAtomic } from './json-store.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -95,7 +96,7 @@ let worktreeFleet: WorktreeFleet | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(devinppDataDir(), 'ui-registry.json');
 function readUiRegistry() {
-  try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [], sessionActions: [] }; }
+  return readJsonForUpdate(uiRegistryFile, { statusItems: [], panels: [], pages: [], sessionActions: [] } as Record<string, unknown[]>, isPlainJsonObject);
 }
 function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
 async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<any> {
@@ -151,19 +152,17 @@ function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages' | 'sessionActions
   }
   else Object.assign(item, { title: cleanText(input?.title, 120), lines: Array.isArray(input?.lines) ? input.lines.slice(0, 80).map((line: unknown) => cleanText(line, 500)) : [] });
   registry[kind] = registry[kind].filter((old: any) => old.id !== item.id).concat(item);
-  mkdirSync(dirname(uiRegistryFile), { recursive: true });
-  writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
+  writeJsonAtomic(uiRegistryFile, registry);
   return registry;
 }
 
 const cloudActionsFile = join(devinppDataDir(), 'cloud-actions.json');
 type CloudAction = { id: string; kind: 'automation-toggle'; automationId: string; enabled: boolean; status: 'pending' | 'done' | 'failed'; result?: unknown; error?: string; createdAt: string; updatedAt: string };
 function readCloudActions(): CloudAction[] {
-  try { return JSON.parse(readFileSync(cloudActionsFile, 'utf8')); } catch { return []; }
+  return readJsonForUpdate(cloudActionsFile, [] as CloudAction[], Array.isArray);
 }
 function writeCloudActions(actions: CloudAction[]) {
-  mkdirSync(dirname(cloudActionsFile), { recursive: true });
-  writeFileSync(cloudActionsFile, JSON.stringify(actions.slice(-80), null, 2));
+  writeJsonAtomic(cloudActionsFile, actions.slice(-80));
 }
 function cleanCloudActionResult(input: unknown) {
   if (typeof input !== 'object' || input === null) return undefined;

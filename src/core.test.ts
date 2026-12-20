@@ -44,7 +44,7 @@ import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from '.
 import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
 import { InteractionBroker, mapPermissionDecisions, parseElicitationRequest, validateElicitationResponse } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
-import { DEFAULT_FEATURES } from './features.ts';
+import { DEFAULT_FEATURES, updateDevinppConfig } from './features.ts';
 import { encodeQr, renderQrSvg, renderQrTerminal } from './qr.ts';
 import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredRemoteScope } from './remote-bridge.ts';
 import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
@@ -6785,6 +6785,59 @@ test('shutdown watchdog force-exits when a connection blocks cleanup', { timeout
   assert.equal(exitCode, 1, `watchdog should force-exit with code 1: ${output}`);
   const events = readFileSync(join(dir, 'ledger', 'diagnostics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).event);
   assert.ok(events.includes('daemon.shutdown-watchdog-forced'), `expected watchdog event, got ${events.join(',')}`);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('corrupt state file is preserved and mutation proceeds from defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-corrupt-'));
+  const configFile = join(dir, 'config.json');
+  writeFileSync(configFile, '{not valid json!!!');
+  const next = updateDevinppConfig((existing) => ({ ...existing, features: { ...DEFAULT_FEATURES, hud: false } }), configFile);
+  assert.equal(next.features.hud, false);
+  const backups = readdirSync(dir).filter((f) => f.startsWith('config.json.corrupt-'));
+  assert.equal(backups.length, 1, 'corrupt original must be preserved');
+  assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), '{not valid json!!!');
+  // a second mutation keeps working and does not re-backup the same corrupt content
+  updateDevinppConfig((existing) => ({ ...existing, other: 1 }), configFile);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('config.json.corrupt-')).length, 1);
+  const final = JSON.parse(readFileSync(configFile, 'utf8'));
+  assert.equal(final.features.hud, false);
+  assert.equal(final.other, 1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('wrong-shape state file is preserved and mutation proceeds from defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-shape-'));
+  const queueFile = join(dir, 'queue.json');
+  writeFileSync(queueFile, '"definitely not an array"');
+  const item = addQueueItem(queueFile, 's1', 'hello');
+  assert.equal(item.sessionId, 's1');
+  const backups = readdirSync(dir).filter((f) => f.startsWith('queue.json.corrupt-'));
+  assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), '"definitely not an array"');
+  assert.equal(readQueue(queueFile).length, 1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('unreadable state file aborts the mutation and is never overwritten', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-eperm-'));
+  const configFile = join(dir, 'config.json');
+  const queueFile = join(dir, 'queue.json');
+  const originalConfig = '{"features":{"hud":true}}';
+  const originalQueue = JSON.stringify([{ id: 'q-1', sessionId: 's1', text: 'keep', state: 'pending' }]);
+  writeFileSync(configFile, originalConfig);
+  writeFileSync(queueFile, originalQueue);
+  chmodSync(configFile, 0o000);
+  chmodSync(queueFile, 0o000);
+  try {
+    assert.throws(() => updateDevinppConfig((existing) => ({ ...existing, injected: true }), configFile), /EACCES|EPERM/);
+    assert.throws(() => addQueueItem(queueFile, 's1', 'should not land'), /EACCES|EPERM/);
+  } finally {
+    chmodSync(configFile, 0o600);
+    chmodSync(queueFile, 0o600);
+  }
+  assert.equal(readFileSync(configFile, 'utf8'), originalConfig, 'config must be untouched after a read error');
+  assert.equal(readFileSync(queueFile, 'utf8'), originalQueue, 'queue must be untouched after a read error');
   rmSync(dir, { recursive: true, force: true });
 });
 

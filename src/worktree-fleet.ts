@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { devinppDataDir } from './state-paths.ts';
+import { readJsonForUpdate } from './json-store.ts';
 import { basename, join } from 'node:path';
 import { redactHookSecrets } from './live-hooks.ts';
 
@@ -265,13 +266,8 @@ function runsPath(dir: string) {
 }
 
 function readRuns(dir: string): FleetRun[] {
-  try {
-    const parsed = JSON.parse(readFileSync(runsPath(dir), 'utf8'));
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(validRun).filter((run): run is FleetRun => Boolean(run));
-  } catch {
-    return [];
-  }
+  const parsed = readJsonForUpdate(runsPath(dir), [] as unknown[], Array.isArray);
+  return parsed.map(validRun).filter((run): run is FleetRun => Boolean(run));
 }
 
 function writeRuns(dir: string, runs: FleetRun[]) {
