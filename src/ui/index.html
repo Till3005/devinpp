@@ -1330,6 +1330,23 @@
   .seg button.on { color: var(--fg); }
   .seg button:hover:not(.on) { color: var(--fg); }
   #nav-dyn { display: inline-flex; gap: 1px; }
+  /* nav health dots: a tab gets a corner dot when the subsystem behind it can fail */
+  .nav-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; pointer-events: none; }
+  .nav-dot.warn { background: var(--orange); box-shadow: 0 0 4px rgba(245,142,58,.6); }
+  .nav-dot.err { background: var(--red); box-shadow: 0 0 4px rgba(242,139,130,.6); }
+  .mbar-item { position: relative; }
+  .mbar-item .nav-dot { top: 5px; right: auto; left: calc(50% + 6px); }
+  /* inline ? help on non-obvious controls: hover/focus shows a one-line explainer */
+  .mp-help { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 5px; border-radius: 50%; border: 1px solid var(--border-2); color: var(--faint); font-size: 9.5px; font-weight: 600; cursor: help; position: relative; flex: none; vertical-align: 1px; }
+  .mp-help:hover, .mp-help:focus { color: var(--fg); border-color: var(--fg-2); outline: none; }
+  .mp-help::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); right: -8px; z-index: 60;
+    width: 200px; padding: 7px 10px; border-radius: 8px; text-align: left; white-space: normal;
+    font-size: 11px; font-weight: 400; line-height: 1.5; color: var(--fg-2);
+    background: var(--elevated); border: 1px solid var(--border-2); box-shadow: var(--shadow-overlay);
+    opacity: 0; pointer-events: none; transform: translateY(3px); transition: opacity .12s ease, transform .12s ease;
+  }
+  .mp-help:hover::after, .mp-help:focus::after { opacity: 1; transform: none; }
   .nav-badge {
     min-width: 14px; height: 14px; padding: 0 4px; border-radius: 99px;
     background: var(--orange); color: #141410; font-size: 9.5px; font-weight: 700;
@@ -1485,7 +1502,24 @@
     height: 24px; padding: 8px 12px 0; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--muted);
     display: flex; align-items: baseline;
   }
-  .mp-sess-group .rcount { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .mp-sess-group .rcount { margin-left: 8px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  /* collapsible project groups: name + count left, repo path trailing right */
+  .mp-sess-group { cursor: pointer; user-select: none; }
+  .mp-sess-group .fold-chev { width: 9px; height: 9px; color: var(--muted); flex: none; align-self: center; transition: transform .15s var(--ease); }
+  .mp-proj.folded .fold-chev { transform: rotate(-90deg); }
+  .mp-proj.folded .mp-sess { display: none; }
+  .mp-sess-group .proj-path { margin-left: auto; padding-left: 18px; min-width: 0; font-weight: 400; font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* maintenance strip — collapsed by default, collapsed line still shows state */
+  .mp-maint { border-radius: 12px; background: var(--inset-card); border: 1px solid var(--line); overflow: hidden; margin-bottom: 12px; }
+  .mp-maint summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 12px; cursor: pointer; list-style: none; font-size: 12.5px; user-select: none; }
+  .mp-maint summary::-webkit-details-marker { display: none; }
+  .mp-maint summary > svg { width: 12px; height: 12px; color: var(--muted); flex: none; }
+  .mp-maint summary b { font-weight: 550; color: var(--fg); flex: none; }
+  .mp-maint-state { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .mp-maint .maint-chev svg { transition: transform .15s var(--ease); }
+  .mp-maint[open] .maint-chev svg { transform: rotate(90deg); }
+  .mp-maint-body { border-top: .5px solid var(--line-2); }
+  .mp-maint-actions { display: flex; gap: 8px; padding: 9px 12px 12px; }
   .mp-row, .mp-sess {
     display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; min-height: 40px;
     position: relative; transition: background .1s;
@@ -1622,6 +1656,12 @@
   .mp-badge.err { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
   .mp-badge.muted { background: var(--seg-track); color: var(--muted); }
   .mp-num { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 12.5px; color: var(--fg); white-space: nowrap; }
+  /* cockpit row trailing chevron: healthy rows navigate, broken rows carry a fix */
+  .mp-chev { color: var(--faint); flex: none; display: inline-flex; align-items: center; }
+  .mp-chev svg { width: 9px; height: 9px; }
+  .mp-row.current { background: rgba(255,255,255,.035); }
+  html.light .mp-row.current, body.light .mp-row.current { background: rgba(0,0,0,.03); }
+  .mp-page .overview-strip { margin: 0 0 12px; }
   .mp-quota-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.09); overflow: hidden; width: 130px; flex: none; }
   html.light .mp-quota-bar, body.light .mp-quota-bar { background: rgba(0,0,0,.08); }
   .mp-quota-bar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(to right, #f58e3a, #f2635e); }
@@ -2303,7 +2343,7 @@ window.onboardMount = async (btn) => {
   window.__onboardBusyUntil = Date.now() + 15000;
   if (btn) { btn.disabled = true; btn.textContent = '操作中…'; }
   await desktopLaunchFlow(false);
-  if (currentTab === 'settings' && settingsSub === 'onboarding') renderOnboardingPage();
+  if (currentTab === 'settings' && (settingsSub === 'onboarding' || window.__mpHealthView === 'onboarding')) mpHealthView('onboarding');
 };
 window.onboardFixAll = async (btn) => {
   window.__onboardBusyUntil = Date.now() + 20000;
@@ -3878,6 +3918,21 @@ function updateTabChrome() {
     if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
     link.type = 'image/svg+xml';
     link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    /* nav health dots: a page gets a corner dot when the subsystem behind it can fail */
+    const dbg = rt.debugger || {};
+    const dots = {
+      home: offline ? 'err' : rt.overall && rt.overall !== 'ready' ? 'warn' : '',
+      boost: offline ? 'err' : dbg.status === 'detached' ? 'err' : dbg.status === 'stale' ? 'warn' : '',
+      usage: offline ? 'err' : rt.daemon?.status === 'degraded' ? 'warn' : '',
+    };
+    for (const [tab, tone] of Object.entries(dots)) {
+      document.querySelectorAll(`#nav-seg button[data-tab="${tab}"], .mbar-item[data-tab="${tab}"]`).forEach((el) => {
+        let dot = el.querySelector('.nav-dot');
+        if (!tone) { if (dot) dot.remove(); return; }
+        if (!dot) { dot = document.createElement('i'); el.appendChild(dot); }
+        dot.className = `nav-dot ${tone}`;
+      });
+    }
   } catch (e) {}
 }
 window.updateTabChrome = updateTabChrome;
@@ -4624,7 +4679,16 @@ window.switchTab = (tab, sub) => {
   currentTab = tab;
   document.body.dataset.tab = tab;
   if (sub) {
-    if (tab === 'settings') settingsSub = sub;
+    if (tab === 'settings') {
+      settingsSub = sub;
+      /* deep links land on the right group + health view directly — no
+         5s self-heal hop through the doctor page */
+      const group = MP_GROUP_FOR_SUB[sub];
+      if (group) {
+        window.__mpSettingsGroup = group;
+        window.__mpHealthView = MP_HEALTH_VIEWS[sub] ? sub : '';
+      }
+    }
     if (tab === 'boost') boostView = sub;
   }
   try {
@@ -4900,19 +4964,83 @@ function syncUiChrome() {
 const PED_NAMES = { daily: '日常省心', marathon: '挂机长跑', frugal: '极致省钱轻量' };
 const PED_DESCS = { daily: '平衡防护与省心', marathon: '长任务不断线', frugal: '极限压缩成本' };
 const PERM_MODES = ['smart', 'normal', 'accept-edits', 'bypass'];
+const MP_CHEV_R = '<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3.6 2.4 2.9 2.6-2.9 2.6"/></svg>';
+/* cockpit rows: every subsystem is a navigable row with a live status pill.
+   healthy rows trail a chevron into detail; broken rows carry the fix inline */
+function cockpitRows() {
+  const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || {};
+  const d = rt.daemon || {}, app = rt.devinApp || {}, dbg = rt.debugger || {};
+  const items = boardItems();
+  const watching = items.filter((l) => l.watching).length;
+  const actTurns = (state?.activeTurns || []).length + (app.activeTurnsCount || 0);
+  const pendQ = (state?.queue || []).filter((q) => q.state === 'pending').length;
+  const offline = connState === 'offline';
+  const launchdOk = !!(d.launchdInstalled && d.launchdRunning);
+  const appPill = { running_attached: ['已挂载', 'ok'], running_unattached: ['未挂载', 'warn'], stopped: ['未运行', 'warn'], not_installed: ['未安装', 'err'] }[app.status] || ['未知', 'muted'];
+  const appCta = desktopCtaFor(app);
+  const injPill = { live: ['实时注入', 'ok'], attached: ['已注入', 'ok'], detached: ['未注入', 'err'], stale: ['链路陈旧', 'warn'] }[dbg.status] || ['未知', 'muted'];
+  const rows = [
+    {
+      title: 'Daemon 守护进程',
+      sub: offline ? '连续健康检查失败 · 界面显示的是缓存状态' : `pid ${d.pid ?? '–'} · :${d.port ?? 3426} · 滞后 ${d.eventLoopLagMs ?? '–'}ms` + (launchdOk ? '' : ' · launchd 未运行'),
+      dot: offline || d.status !== 'running' ? 'err' : 'ok',
+      pill: offline ? ['离线', 'err'] : d.status === 'running' ? ['运行中', 'ok'] : ['降级', 'warn'],
+      go: 'service',
+      fix: offline ? { label: '重连', fn: 'manualReconnect()' } : !launchdOk ? { label: '修复服务', fn: "runDoctorFix('install_service', false, this)" } : null,
+    },
+    {
+      title: 'Devin Desktop',
+      sub: app.message || '状态未知',
+      dot: app.status === 'running_attached' ? 'ok' : app.status === 'not_installed' ? 'err' : 'warn',
+      pill: appPill,
+      go: 'takeover',
+      fix: appCta.action === 'activate' || appCta.disabled
+        ? (app.status === 'not_installed' ? { label: '检查安装', fn: "mpGo('doctor')" } : null)
+        : { label: appCta.label, fn: 'desktopLaunchFlow(false)' },
+    },
+    {
+      title: 'HUD 注入',
+      sub: (dbg.message || '状态未知') + (dbg.lastError ? ` · ${dbg.lastError}` : ''),
+      dot: injPill[1] === 'ok' ? 'ok' : injPill[1],
+      pill: injPill,
+      go: 'doctor',
+      fix: injPill[1] === 'ok' ? null : { label: '体检修复', fn: "mpGo('doctor')" },
+    },
+    {
+      title: '会话守护',
+      sub: `${watching} 个观察中 · ${actTurns} 个活跃回合${pendQ ? ` · ${pendQ} 条排队` : ''}`,
+      dot: watching ? 'live' : 'muted',
+      pill: watching ? [`${watching} 观察`, 'ok'] : ['待命', 'muted'],
+      go: 'sessions',
+      fix: null,
+    },
+  ];
+  return rows.map((r) => `<div class="mp-row clickable" onclick="mpGo('${r.go}')"><i class="mp-dot ${r.dot}"></i><div class="mp-row-main"><span class="mp-row-title">${esc(r.title)}</span><span class="mp-row-sub">${esc(r.sub)}</span></div><span class="mp-badge ${r.pill[1]}">${esc(r.pill[0])}</span>${r.fix ? `<button class="mp-act primary" onclick="event.stopPropagation();${r.fix.fn}">${esc(r.fix.label)}</button>` : `<span class="mp-chev">${MP_CHEV_R}</span>`}</div>`).join('');
+}
+/* today's token row in the stat strip fills from the shared usage cache */
+function fillHomeStats() {
+  const el = document.getElementById('hs-today');
+  if (!el) return;
+  const d = __mpUsageData;
+  const today = new Date().toISOString().slice(0, 10);
+  const row = d?.days?.[today] || null;
+  const total = row ? (row.input || 0) + (row.output || 0) + (row.cache || 0) : 0;
+  const turns = (d?.sessions || []).filter((s) => !s.internal).reduce((n, s) => n + (s.usage24h?.turns || 0), 0);
+  el.innerHTML = total ? `${mpCompact(total)}<span> tok</span>` : '—';
+  const sub = el.nextElementSibling;
+  if (sub) sub.textContent = total ? `今日用量 · ${turns} 轮` : '今日尚无用量记录';
+}
 window.renderHome = function () {
   if (!$('#content') || !state) return;
   const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || null;
-  const devinApp = rt?.devinApp || null;
   const at = state?.autoTakeover || latestHealth?.autoTakeover || null;
-  const cta = desktopCtaFor(devinApp);
   const items = boardItems();
   const weekly = state?.officialCloud?.quota?.weekly_percentage;
   const policyMode = state?.policy?.mode || 'off';
   let mountStrip = '';
   const na = rt?.nextAction || null;
   if (rt && rt.overall !== 'ready' && na && na.kind !== 'none') {
-    const naFn = { restart_mount_desktop: 'desktopLaunchFlow(false)', launch_desktop: 'desktopLaunchFlow(false)', install_service: "runDoctorFix('install_service', false, this)", inspect_doctor: "switchTab('settings','doctor')" }[na.kind] || "switchTab('settings','onboarding')";
+    const naFn = { restart_mount_desktop: 'desktopLaunchFlow(false)', launch_desktop: 'desktopLaunchFlow(false)', install_service: "runDoctorFix('install_service', false, this)", inspect_doctor: "mpGo('doctor')" }[na.kind] || "mpGo('onboarding')";
     mountStrip = `<div class="qstrip"><i class="chain-dot warn"></i><span style="flex:1">${esc(rt.summary || '守护未就绪')}</span><button class="mp-act primary" onclick="${naFn}">${esc(na.label)}</button></div>`;
   }
   const segMode = policyMode === 'enforce' ? (state?.policy?.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
@@ -4921,9 +5049,9 @@ window.renderHome = function () {
   const permMode = cliCfg.permissionMode || 'smart';
   const takeoverOn = !!(at && at.enabled);
   const weeklyPct = typeof weekly === 'number' ? Math.round(weekly) : null;
-  const qcls = weeklyPct > 85 ? 'err' : weeklyPct > 65 ? 'warn' : '';
   const attention = items.filter((item) => ['attention', 'rescue'].includes(laneOf(item)));
   const running = items.filter((item) => laneOf(item) === 'active');
+  const watching = items.filter((item) => item.watching).length;
   const ordered = [...attention, ...running, ...items.filter((item) => !attention.includes(item) && !running.includes(item))];
   const top = ordered.slice(0, 5);
   const sessRows = top.map((item) => {
@@ -4936,36 +5064,41 @@ window.renderHome = function () {
   $('#content').innerHTML = `<div class="mp-page">
     ${mountStrip}
     <div class="mp-list">
+      <div class="mp-list-h">运行状态</div>
+      ${cockpitRows()}
+    </div>
+    <div class="overview-strip" id="home-stats">
+      <button type="button" class="ov-cell" onclick="switchTab('usage')"><b id="hs-today">—</b><span>今日用量 · 本地观测</span></button>
+      <button type="button" class="ov-cell" onclick="switchTab('sessions')"><b>${running.length}<span> 活跃</span></b><span>${items.length} 会话 · ${attention.length} 待处理</span></button>
+      <button type="button" class="ov-cell" onclick="switchTab('usage')"><b id="hs-quota">${weeklyPct != null ? weeklyPct + '%' : '—'}</b><span>本周组织额度 · 观测非账单</span></button>
+      <button type="button" class="ov-cell" onclick="mpGo('service')"><b>:${rt?.daemon?.port ?? '–'}</b><span>本地服务 · ${watching} 观察中</span></button>
+    </div>
+    <div class="mp-list">
       <div class="mp-list-h">活跃与等待 · ${items.length} 个会话</div>
       ${sessRows || '<div class="qempty">暂无本地会话</div>'}
       ${items.length > 5 ? `<div class="mp-row clickable" onclick="switchTab('sessions')"><span style="flex:1;text-align:center;font-size:11.5px;color:var(--mp-accent)">查看全部 ${items.length} 个 →</span></div>` : ''}
     </div>
     <div class="mp-list">
       <div class="mp-list-h">快速设置</div>
-      <div class="mp-row qrow clickable" onclick="mpPedMenu(this)"><div class="mp-row-main"><span class="mp-row-title">护航模式</span><span class="mp-row-sub">防丢进度 · 危险防护 · 死循环熔断的组合场景</span></div>${mpPopBtnHtml(PED_NAMES[window.__homePedId || 'daily'] || '日常省心', 'event.stopPropagation();mpPedMenu(this.parentNode)')}</div>
-      <div class="mp-row qrow"><div class="mp-row-main"><span class="mp-row-title">费用保护</span><span class="mp-row-sub">超额时的自动干预强度</span></div>
+      <div class="mp-row qrow clickable" onclick="mpPedMenu(this)"><div class="mp-row-main"><span class="mp-row-title">护航模式<span class="mp-help" tabindex="0" onclick="event.stopPropagation()" data-tip="场景预设一键切换：挂机长跑保长任务不断线，极致省钱压到最低消耗；切换会整体调整护航参数">?</span></span><span class="mp-row-sub">防丢进度 · 危险防护 · 死循环熔断的组合场景</span></div>${mpPopBtnHtml(PED_NAMES[window.__homePedId || 'daily'] || '日常省心', 'event.stopPropagation();mpPedMenu(this.parentNode)')}</div>
+      <div class="mp-row qrow"><div class="mp-row-main"><span class="mp-row-title">费用保护<span class="mp-help" tabindex="0" onclick="event.stopPropagation()" data-tip="用量接近额度时的干预强度：仅提醒只看不拦，温和降速，严格强制切免费模型">?</span></span><span class="mp-row-sub">超额时的自动干预强度</span></div>
         <span class="mp-seg" data-mp-seg>${costOpts.map(([m, l]) => `<button class="${segMode === m ? 'on' : ''}" onclick="setCostModeHome('${m}')">${l}</button>`).join('')}<span class="mp-seg-thumb"></span></span></div>
-      <div class="mp-row qrow clickable" onclick="toggleTakeoverHome()"><div class="mp-row-main"><span class="mp-row-title">自动接管 Devin</span><span class="mp-row-sub">从 Dock 打开也自动注入增强</span></div><span class="qsw ${takeoverOn ? 'on' : ''}"><i></i></span></div>
-      <div class="mp-row qrow"><div class="mp-row-main"><span class="mp-row-title">自动压缩阈值</span><span class="mp-row-sub">CLI 独占 · compactionThresholdTokens</span></div>
+      <div class="mp-row qrow clickable" onclick="toggleTakeoverHome()"><div class="mp-row-main"><span class="mp-row-title">自动接管 Devin<span class="mp-help" tabindex="0" onclick="event.stopPropagation()" data-tip="检测到 Desktop 未挂载调试端口时自动平滑重启并注入 HUD；连续失败会自动暂停并提示">?</span></span><span class="mp-row-sub">从 Dock 打开也自动注入增强</span></div><span class="qsw ${takeoverOn ? 'on' : ''}"><i></i></span></div>
+      <div class="mp-row qrow"><div class="mp-row-main"><span class="mp-row-title">自动压缩阈值<span class="mp-help" tabindex="0" onclick="event.stopPropagation()" data-tip="CLI 的 compactionThresholdTokens：上下文 token 超过该值时自动压缩续写">?</span></span><span class="mp-row-sub">CLI 独占 · compactionThresholdTokens</span></div>
         <span class="mp-seg" data-mp-seg>${compactOpts.map((k) => `<button class="${compactK === k ? 'on' : ''}" onclick="setCompactHome(${k})">${k}k</button>`).join('')}<span class="mp-seg-thumb"></span></span></div>
-      <div class="mp-row qrow clickable" onclick="mpPermMenu(this)"><div class="mp-row-main"><span class="mp-row-title">本地审批模式</span><span class="mp-row-sub">CLI permission-mode 默认</span></div>${mpPopBtnHtml(permMode, 'event.stopPropagation();mpPermMenu(this.parentNode)')}</div>
-      <div class="mp-row qrow clickable" onclick="switchTab('usage')"><div class="mp-row-main"><span class="mp-row-title">本周组织额度</span><span class="mp-row-sub">官方云端周配额 · 观测非账单</span></div>
-        <span class="mp-quota-bar"><i class="${qcls}" style="width:${Math.min(100, weeklyPct || 0)}%"></i></span><b class="mp-num qpct">${weeklyPct != null ? weeklyPct + '%' : '—'}</b></div>
+      <div class="mp-row qrow clickable" onclick="mpPermMenu(this)"><div class="mp-row-main"><span class="mp-row-title">本地审批模式<span class="mp-help" tabindex="0" onclick="event.stopPropagation()" data-tip="CLI permission-mode 默认：smart 按风险自动审批，normal 官方交互，accept-edits 放行编辑，bypass 全放行">?</span></span><span class="mp-row-sub">CLI permission-mode 默认</span></div>${mpPopBtnHtml(permMode, 'event.stopPropagation();mpPermMenu(this.parentNode)')}</div>
     </div>
+    ${mpMaintStrip()}
   </div>`;
   mpLayoutSegThumbs();
+  mpEnsureUsage();
+  fillHomeStats();
   fetchCloudCached().then((cloud) => {
     const pct = cloud?.quota?.weekly_percentage;
     if (typeof pct !== 'number') return;
-    const b = document.querySelector('.qpct');
-    const bar = document.querySelector('.mp-quota-bar i');
+    const b = document.getElementById('hs-quota');
     if (!b || !document.body.contains(b)) return;
-    const rounded = Math.round(pct);
-    b.textContent = rounded + '%';
-    if (bar) {
-      bar.style.width = Math.min(100, rounded) + '%';
-      bar.className = rounded > 85 ? 'err' : rounded > 65 ? 'warn' : '';
-    }
+    b.textContent = Math.round(pct) + '%';
   }).catch(() => {});
 };
 window.mpPedMenu = function (rowEl) {
@@ -5007,26 +5140,31 @@ function mpSessAge(ts) {
   if (sec < 86400) return Math.round(sec / 3600) + 'h';
   return Math.round(sec / 86400) + 'd';
 }
+/* project-group fold state persists across renders and reloads */
+let __sessFold = null;
+function sessFold() {
+  if (!__sessFold) {
+    __sessFold = new Set();
+    try { __sessFold = new Set(JSON.parse(localStorage.getItem('devinpp:sessFold') || '[]')); } catch (e) {}
+  }
+  return __sessFold;
+}
+window.mpToggleProj = function (el) {
+  const wrap = el.closest('.mp-proj');
+  if (!wrap) return;
+  wrap.classList.toggle('folded');
+  const fold = sessFold();
+  if (wrap.classList.contains('folded')) fold.add(el.dataset.proj || ''); else fold.delete(el.dataset.proj || '');
+  try { localStorage.setItem('devinpp:sessFold', JSON.stringify([...fold])); } catch (e) {}
+};
 window.renderBoard = function () {
   if (!state) return;
   const items = visibleBoardItems();
   const allItems = boardItems();
-  const groups = { active: [], attention: [], idle: [] };
-  for (const item of items) {
+  const laneRank = (item) => {
     const lane = laneOf(item);
-    if (lane === 'active') groups.active.push(item);
-    else if (lane === 'attention' || lane === 'rescue' || lane === 'risk') groups.attention.push(item);
-    else groups.idle.push(item);
-  }
-  groups.active.sort((a, b) => (a.last_node_at || 0) - (b.last_node_at || 0));
-  groups.attention.sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
-  groups.idle.sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0));
-
-  const repoCounts = new Map();
-  for (const item of allItems) {
-    if (!item.repoName) continue;
-    repoCounts.set(item.repoName, (repoCounts.get(item.repoName) || 0) + 1);
-  }
+    return (lane === 'attention' || lane === 'rescue') ? 0 : lane === 'risk' ? 1 : lane === 'active' ? 2 : 3;
+  };
   const unreadCount = allItems.filter((item) => item.unread === true).length;
 
   const p = state.probe || {};
@@ -5066,12 +5204,27 @@ window.renderBoard = function () {
       ${right}
     </div>`;
   };
-  const applyLane = (list) => !laneFilter ? list : list.filter((item) => laneOf(item) === laneFilter || (laneFilter === 'attention' && ['attention', 'rescue'].includes(laneOf(item))));
-  const sections = [];
-  const gA = applyLane(groups.active), gB = applyLane(groups.attention), gC = applyLane(groups.idle);
-  if (gA.length) sections.push(['运行中', gA]);
-  if (gB.length) sections.push(['待处理 / 需关注', gB]);
-  if (gC.length) sections.push(['最近会话', laneFilter ? gC : gC.slice(0, 24)]);
+  /* sessions group by project: collapsible sections, repo path trailing right */
+  const laneOk = (item) => !laneFilter || laneOf(item) === laneFilter || (laneFilter === 'attention' && ['attention', 'rescue'].includes(laneOf(item)));
+  const projKey = (item) => item.repoName || (item.working_directory || item.cwd || '').split('/').filter(Boolean).pop() || '其他';
+  const projPath = (item) => item.repoRoot || item.working_directory || item.cwd || '';
+  const projGroups = new Map();
+  let idleSeen = 0;
+  for (const item of items.slice().sort((a, b) => (b.last_node_at || 0) - (a.last_node_at || 0))) {
+    if (!laneOk(item)) continue;
+    if (!laneFilter && laneRank(item) === 3 && ++idleSeen > 24) continue;
+    const k = projKey(item);
+    if (!projGroups.has(k)) projGroups.set(k, { name: k, path: projPath(item), items: [] });
+    projGroups.get(k).items.push(item);
+  }
+  const sortedGroups = [...projGroups.values()].sort((a, b) => {
+    const ra = Math.min(...a.items.map(laneRank)), rb = Math.min(...b.items.map(laneRank));
+    if (ra !== rb) return ra - rb;
+    return Math.max(...b.items.map((i) => i.last_node_at || 0)) - Math.max(...a.items.map((i) => i.last_node_at || 0));
+  });
+  for (const g of sortedGroups) g.items.sort((a, b) => laneRank(a) - laneRank(b) || (b.last_node_at || 0) - (a.last_node_at || 0));
+  const fold = sessFold();
+  const groupsHtml = sortedGroups.map((g) => `<div class="mp-list mp-proj${fold.has(g.name) ? ' folded' : ''}"><div class="mp-sess-group" data-proj="${esc(g.name)}" onclick="mpToggleProj(this)" title="点击折叠 / 展开"><svg class="fold-chev" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 3.5 2.5 2.5 2.5-2.5"/></svg>${esc(g.name)}<span class="rcount">${g.items.length}</span><span class="proj-path">${esc(g.path)}</span></div>${g.items.map(rowHtml).join('')}</div>`).join('');
   const projLabel = sessionRepoFilter || '全部项目';
   $('#content').innerHTML = `<div class="mp-page">
     <div class="mp-toolbar session-filter-strip">
@@ -5082,12 +5235,51 @@ window.renderBoard = function () {
       <span class="mp-field-wrap"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="5.2" cy="5.2" r="3.8"/><path d="m8.2 8.2 2.4 2.4"/></svg><input class="mp-search" id="session-search" placeholder="搜索会话、模型或全文…" value="${esc(sessionQuery)}" oninput="setSessionQuery(this.value)" onkeydown="if(event.key==='Enter')switchTab('search')"></span>
       <button class="mp-act primary" onclick="openCreateModal()">+ 新建</button>
     </div>
-    ${sections.map(([label, list]) => `<div class="mp-list"><div class="mp-sess-group">${label}<span class="rcount">${list.length}</span></div>${list.map(rowHtml).join('')}</div>`).join('') || '<div class="empty-state"><b>没有匹配结果</b><span>试试 session id、模型、状态，或清空搜索。</span></div>'}
+    ${groupsHtml || '<div class="empty-state"><b>没有匹配结果</b><span>试试 session id、模型、状态，或清空搜索。</span></div>'}
+    ${mpMaintStrip()}
   </div>`;
   mpLayoutSegThumbs();
   mpEnsureUsage();
 };
 window.mpSetLane = function (v) { window.__mpLaneFilter = v; renderBoard(); };
+
+/* 修复与维护 strip: collapsed by default at the bottom of content pages; the
+   collapsed line still carries live state, details open one click away */
+const MP_WRENCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+function mpMaintStrip() {
+  const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || {};
+  const offline = connState === 'offline';
+  const ok = !offline && rt.overall === 'ready';
+  const d = window.__lastDoctorReport;
+  const fails = d ? (d.checks || []).filter((c) => c.status === 'fail').length : 0;
+  const warns = d ? (d.checks || []).filter((c) => c.status === 'warn').length : 0;
+  const docTxt = d ? (fails ? `${fails} 项失败` : warns ? `${warns} 项注意` : '体检通过') : '';
+  const summary = offline ? 'Daemon 离线' : ok ? '全部正常' : (rt.nextAction?.label || rt.summary || '有异常');
+  const stateTxt = [summary, docTxt].filter(Boolean).join(' · ');
+  const docBadge = d ? `<span class="mp-badge ${fails ? 'err' : warns ? 'warn' : 'ok'}">${fails ? `${fails} 失败` : warns ? `${warns} 注意` : '通过'}</span>` : '<span class="mp-badge muted">未体检</span>';
+  return `<details class="mp-maint" ontoggle="mpMaintToggle(this)"${window.__maintOpen ? ' open' : ''}>
+    <summary>${MP_WRENCH}<b>修复与维护</b><span class="mp-maint-state">${esc(stateTxt)}</span><span class="mp-chev maint-chev">${MP_CHEV_R}</span></summary>
+    <div class="mp-maint-body">
+      <div class="mp-row clickable" onclick="mpGo('doctor')"><div class="who"><div class="mp-row-title">配置体检</div><div class="mp-row-sub">${d ? `${(d.checks || []).length} 项检查 · ${esc((d.generatedAt || '').slice(11, 19))}` : '首次展开时读取最新检查'}</div></div>${docBadge}</div>
+      <div class="mp-row clickable" onclick="mpGo('service')"><div class="who"><div class="mp-row-title">本地服务</div><div class="mp-row-sub">Daemon 进程 · LaunchAgent · HUD 注入器</div></div><span class="mp-chev">${MP_CHEV_R}</span></div>
+      <div class="mp-row clickable" onclick="mpGo('onboarding')"><div class="who"><div class="mp-row-title">上手引导</div><div class="mp-row-sub">三步完成挂载与守护配置</div></div><span class="mp-chev">${MP_CHEV_R}</span></div>
+      <div class="mp-row clickable" onclick="mpGo('proofs')"><div class="who"><div class="mp-row-title">运行证据</div><div class="mp-row-sub">探测、接管与守护的运行记录</div></div><span class="mp-chev">${MP_CHEV_R}</span></div>
+      <div class="mp-maint-actions"><button class="mp-act primary" onclick="onboardFixAll(this)">一键修复全部</button><button class="mp-act" onclick="mpMaintDoctor()">重新体检</button></div>
+    </div>
+  </details>`;
+}
+window.mpMaintToggle = function (el) {
+  window.__maintOpen = !!el.open;
+  if (el.open && (!window.__lastDoctorReport || Date.now() - (window.__lastDoctorReport.at || 0) > 60000)) mpMaintDoctor();
+};
+window.mpMaintDoctor = async function () {
+  const d = await fetch('/api/doctor').then((r) => r.ok ? r.json() : null).catch(() => null);
+  if (!d) return;
+  d.at = Date.now();
+  window.__lastDoctorReport = d;
+  const el = document.querySelector('.mp-maint');
+  if (el) el.outerHTML = mpMaintStrip();
+};
 
 /* one-line project pop-up replacing the old chip strip */
 window.mpRepoMenu = function (btn) {
@@ -5103,7 +5295,7 @@ window.mpRepoMenu = function (btn) {
 };
 
 /* session usage ledger → rich row metrics (cached 20s) */
-let __mpUsageMap = null, __mpUsageAt = 0, __mpUsageLoading = false;
+let __mpUsageMap = null, __mpUsageAt = 0, __mpUsageLoading = false, __mpUsageData = null;
 function mpUsageFor(id) {
   const live = (state?.sessions || []).find((s) => s.id === id)?.usage || {};
   const cached = __mpUsageMap?.get(id) || {};
@@ -5124,9 +5316,11 @@ function mpEnsureUsage() {
   if (__mpUsageLoading || Date.now() - __mpUsageAt < 20000) return;
   __mpUsageLoading = true;
   fetch('/api/usage').then((r) => (r.ok ? r.json() : null)).then((d) => {
+    __mpUsageData = d;
     __mpUsageMap = new Map((d?.sessions || []).map((s) => [s.id || s.session, s]));
     __mpUsageAt = Date.now();
     if (currentTab === 'sessions' && !selected) renderBoard();
+    if (currentTab === 'home' && !selected) fillHomeStats();
   }).catch(() => {}).finally(() => { __mpUsageLoading = false; });
 }
 
@@ -5276,6 +5470,7 @@ async function renderUsage() {
     <div class="mp-row"><div class="who"><div class="mp-row-title">本地观测汇总</div><div class="mp-row-sub">${esc(turnsSub || 'tokens in/out · 官方免费模型目录')}</div></div>
       <span class="mp-num">${esc(turnsVal)} 轮 · ${esc(avgTpsVal)} TPS</span></div>`;
   strip.insertAdjacentElement('afterend', summary);
+  wrap.insertAdjacentHTML('beforeend', mpMaintStrip());
   wrap.classList.add('mp-page');
   mpifySelects(wrap);
 }
@@ -5334,13 +5529,18 @@ const MP_GROUP_SECTIONS = {
   policy: ['policy', 'features'],
   remote: ['remote', 'notify', 'about'],
 };
+/* settings sub → group, and which subs are dedicated health views */
+const MP_GROUP_FOR_SUB = { doctor: 'health', service: 'health', takeover: 'health', onboarding: 'health', proofs: 'health', policy: 'policy', features: 'policy', plugins: 'plugins', remote: 'remote', notify: 'remote', about: 'remote' };
+const MP_HEALTH_VIEWS = { service: 1, takeover: 1, onboarding: 1, proofs: 1 };
 window.__mpSettingsGroup = window.__mpSettingsGroup || 'health';
+window.__mpHealthView = window.__mpHealthView || '';
 function mpSettingsStrip() {
   const g = window.__mpSettingsGroup;
   return `<div class="mp-subtabs" data-mp-seg>${MP_SETTINGS_GROUPS.map(([id, label]) => `<button class="${g === id ? 'on' : ''}" onclick="mpSetSettingsGroup('${id}')">${label}</button>`).join('')}<span class="mp-seg-thumb"></span></div>`;
 }
 window.mpSetSettingsGroup = function (id) {
   window.__mpSettingsGroup = id;
+  window.__mpHealthView = '';
   renderSettingsMode();
 };
 function mpSettingsPostProcess(stripHtml) {
@@ -5361,17 +5561,27 @@ window.renderSettingsMode = async function () {
   const g = window.__mpSettingsGroup;
   if (remoteDevice) { renderSettings(); return; }
   if (g === 'health') {
-    await renderDoctorPage();
+    const hv = window.__mpHealthView || '';
+    if (hv === 'service') await renderServicePage();
+    else if (hv === 'takeover') await renderTakeoverPage();
+    else if (hv === 'onboarding') await renderOnboardingPage();
+    else if (hv === 'proofs') await renderProofs();
+    else await renderDoctorPage();
     mpSettingsPostProcess(mpSettingsStrip());
     /* diagnostics sub-views as quiet rows inside the same page — no second pill row */
     const page = $('#content .mp-page');
     if (page) {
+      const views = [
+        ['doctor', '配置体检', '8 项检查覆盖 Daemon、Desktop、HUD 与钩子'],
+        ['service', '本地服务', 'Daemon 进程 · LaunchAgent · HUD 注入器状态与修复'],
+        ['takeover', '自动接管', '未挂载时自动平滑重启并注入 HUD'],
+        ['onboarding', '上手引导', '三步完成挂载与守护配置'],
+        ['proofs', '运行证据', '探测、接管与守护的运行记录'],
+      ];
+      const cur = hv || 'doctor';
       const subs = document.createElement('div');
       subs.className = 'mp-list';
-      subs.innerHTML = `<div class="mp-list-h">诊断子视图</div>
-        <div class="mp-row clickable" onclick="mpServicePage()"><div class="who"><div class="mp-row-title">本地服务</div><div class="mp-row-sub">Daemon 进程 · LaunchAgent · HUD 注入器状态与修复</div></div><span class="rowtime">打开</span></div>
-        <div class="mp-row clickable" onclick="mpOnboardPage()"><div class="who"><div class="mp-row-title">上手引导</div><div class="mp-row-sub">三步完成挂载与守护配置</div></div><span class="rowtime">打开</span></div>
-        <div class="mp-row clickable" onclick="mpProofsPage()"><div class="who"><div class="mp-row-title">运行证据</div><div class="mp-row-sub">探测、接管与守护的运行记录</div></div><span class="rowtime">打开</span></div>`;
+      subs.innerHTML = `<div class="mp-list-h">诊断子视图</div>` + views.map(([v, t, s]) => `<div class="mp-row clickable${cur === v ? ' current' : ''}" onclick="mpHealthView('${v}')"><div class="who"><div class="mp-row-title">${t}</div><div class="mp-row-sub">${s}</div></div>${cur === v ? '<span class="mp-badge muted">当前</span>' : `<span class="mp-chev">${MP_CHEV_R}</span>`}</div>`).join('');
       page.appendChild(subs);
     }
     return;
@@ -5395,18 +5605,22 @@ window.renderSettingsMode = async function () {
   }
   mpSettingsPostProcess(mpSettingsStrip());
 };
-window.mpServicePage = async function () {
-  await renderServicePage();
-  mpSettingsPostProcess(mpSettingsStrip());
+/* one-hop navigation into a management view. mpGo picks the group + view via
+   switchTab's mapping; mpHealthView switches views inside the health group */
+window.mpGo = function (view) {
+  if (view === 'sessions') return switchTab('sessions');
+  if (view === 'usage') return switchTab('usage');
+  return switchTab('settings', MP_GROUP_FOR_SUB[view] ? view : 'doctor');
 };
-window.mpProofsPage = async function () {
-  await renderProofs();
-  mpSettingsPostProcess(mpSettingsStrip());
+window.mpHealthView = function (v) {
+  window.__mpHealthView = MP_HEALTH_VIEWS[v] ? v : '';
+  window.__mpSettingsGroup = 'health';
+  settingsSub = SETTINGS_SUBS.includes(v) ? v : 'doctor';
+  renderSettingsMode();
 };
-window.mpOnboardPage = async function () {
-  await renderOnboardingPage();
-  mpSettingsPostProcess(mpSettingsStrip());
-};
+window.mpServicePage = function () { mpHealthView('service'); };
+window.mpProofsPage = function () { mpHealthView('proofs'); };
+window.mpOnboardPage = function () { mpHealthView('onboarding'); };
 
 const initialParams = new URLSearchParams(location.search);
 const initialHash = location.hash.slice(1);
@@ -5419,7 +5633,7 @@ if (initialTab.startsWith('session-')) {
   switchTab('sessions');
   load().then(() => select(sessionId));
 } else if (['home', 'sessions', 'search', 'boost', 'usage', 'plugins', 'settings', 'proofs', 'workbench', 'prompts'].includes(initialTab)) {
-  switchTab(initialTab);
+  switchTab(initialTab, initialSub || undefined);
   load();
 } else {
   switchTab('home');
@@ -5442,10 +5656,10 @@ setInterval(() => { if (currentTab === 'sessions') load(true); }, 3000);
 setInterval(() => { pollHealth(); }, 4000);
 setInterval(() => {
   if (document.hidden) return;
-  if (currentTab !== 'settings' || settingsSub !== 'onboarding') return;
+  if (currentTab !== 'settings' || window.__mpHealthView !== 'onboarding') return;
   if ((window.__onboardBusyUntil || 0) > Date.now()) return;
   if (window.__onboardAllReady) return;
-  renderOnboardingPage();
+  renderSettingsMode();
 }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollHealth(); load(true); } });
 pollHealth();
