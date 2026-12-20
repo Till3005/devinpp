@@ -115,6 +115,8 @@ const HUD_PAYLOAD_RAW = `
       + '#devinpp-dock .dpp-seg.on{color:var(--dpp-fg);background:var(--dpp-surface-hover)}'
       + '#devinpp-dock .dpp-dot{width:6px;height:6px;border-radius:50%;background:var(--dpp-green);flex-shrink:0}'
       + '#devinpp-dock .dpp-dot.amber{background:var(--dpp-amber)}#devinpp-dock .dpp-dot.red{background:var(--dpp-red)}'
+      + '#devinpp-dock .dpp-dot.offline{background:transparent;border:1.5px solid rgba(140,140,140,.85);box-sizing:border-box}'
+      + '#devinpp-dock.offline{opacity:.55}'
       + '#devinpp-dock .dpp-quota{font-variant-numeric:tabular-nums;color:var(--dpp-fg)}'
       + '#devinpp-dock .dpp-badge{min-width:15px;height:15px;border-radius:99px;background:var(--dpp-amber);color:#fff;font-size:9.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 4px}'
       + '#devinpp-dock .dpp-cache{font-size:10px;color:var(--dpp-amber);font-variant-numeric:tabular-nums}'
@@ -301,7 +303,7 @@ const HUD_PAYLOAD_RAW = `
   }
   function daemonFetch(url, init) {
     return fetch(url, init)
-      .then((r) => { flushDiagnostics(); return r; })
+      .then((r) => { window.__devinppDaemonOkAt = Date.now(); flushDiagnostics(); return r; })
       .catch((e) => { noteDaemonUnreachable(e); throw e; });
   }
   function noteCommandFailed(path, error) {
@@ -894,8 +896,17 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         .catch(() => {})
         .finally(() => { cloudRead.at = Date.now(); cloudRead.busy = false; });
     }
+    // offline detection: the daemon pushes applyState every ~3s; if pushes stop
+    // landing for 10s the daemon is dead/unreachable — surface it on the pill.
+    const pushAt = Number(window.__devinppStatePushAt || 0);
+    const offline = pushAt > 0 && (Date.now() - pushAt) > 10000;
+    dock.classList.toggle('offline', offline);
+    const pillBtn = dock.querySelector('#devinpp-cmd-btn');
+    if (pillBtn) pillBtn.title = offline
+      ? 'Devin++ 守护进程未连接 — HUD 状态已停止更新（显示的是最后一次缓存）'
+      : 'Devin++ 命令面板 (⌘⇧K) — 模板 / 任务 / 状态与动作';
     const pct = cloudQ && typeof cloudQ.weekly_percentage === 'number' ? cloudQ.weekly_percentage : (stateQ && typeof stateQ.weekly_percentage === 'number' ? stateQ.weekly_percentage : cloudRead.pct);
-    if (quotaEl) quotaEl.textContent = pct != null ? '周 ' + pct + '%' : '空闲';
+    if (quotaEl) quotaEl.textContent = offline ? '离线' : (pct != null ? '周 ' + pct + '%' : '空闲');
     const localsList = Array.isArray(cur.locals) ? cur.locals : [];
     const attentionStatuses = ['waiting_question', 'waiting_permission', 'needs_rescue'];
     let waiting = 0;
@@ -919,8 +930,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       }
     }
     if (dot) {
-      dot.classList.remove('amber', 'red');
-      if (ramWarn || doom) dot.classList.add('red');
+      dot.classList.remove('amber', 'red', 'offline');
+      if (offline) dot.classList.add('offline');
+      else if (ramWarn || doom) dot.classList.add('red');
       else if (waiting > 0) dot.classList.add('amber');
     }
     const tasksChipEl = dock.querySelector('[data-role="tasks"]');
@@ -2728,6 +2740,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   const runtime = {
     version: '__DPP_VERSION__',
     applyState(nextState) {
+      window.__devinppStatePushAt = Date.now();
       cur = nextState || {};
       window.__devinppPasteFixState = cur;
       window.__devinppCmdPaletteState = cur;
@@ -2760,6 +2773,11 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   installCommandPaletteHotkey();
   installTasksPolling();
   installDismissal();
+  // offline watchdog: applyState-driven updateDock stops when the daemon dies,
+  // so a self-powered 5s tick is what lets the offline pill ever appear.
+  if (!window.__devinppOfflineWatchdog && typeof window.setInterval === 'function') {
+    window.__devinppOfflineWatchdog = window.setInterval(() => { try { updateDock(); } catch (e) {} }, 5000);
+  }
   diagnosticsLog('hud.installed', { version: VERSION });
   return runtime;
   }

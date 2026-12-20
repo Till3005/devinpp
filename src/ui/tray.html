@@ -126,6 +126,7 @@
     <button data-m="metrics">数值</button>
     <button data-m="icon">仅图标</button>
   </div>
+  <button class="pillbtn" id="btn-copydiag" style="height:19px;font-size:10px" title="复制 daemon 诊断包（系统信息 + 近期事件日志），反馈问题时粘贴给开发者">诊断</button>
   <span style="flex:1"></span>
   <button class="pillbtn" id="btn-openmain" style="height:19px;font-size:10px">打开主窗口 ⌘O</button>
 </div>
@@ -439,6 +440,28 @@ async function refreshAll() {
 $('#btn-refresh').onclick = refreshAll;
 $('#btn-openwin').onclick = () => openMainWindow();
 $('#btn-openmain').onclick = () => openMainWindow();
+async function copyTextToClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) { return false; }
+}
+$('#btn-copydiag').onclick = async () => {
+  const b = $('#btn-copydiag');
+  const prev = b.textContent;
+  b.textContent = '…';
+  const bundle = await j('/api/diagnostics/bundle');
+  const ok = bundle ? await copyTextToClipboard(JSON.stringify(bundle, null, 2)) : false;
+  b.textContent = ok ? '已复制' : '失败';
+  setTimeout(() => { b.textContent = prev; }, 1600);
+};
 
 // hooks consumed by devinpp-app.swift
 window.__devinppTrayRefresh = refreshAll;

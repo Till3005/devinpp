@@ -1,6 +1,7 @@
 import AppKit
 import WebKit
 import Foundation
+import ServiceManagement
 
 // MARK: - Vector tray icon (exact geometry of design/devinpp-logo.svg, 128x128 viewBox)
 
@@ -408,6 +409,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     NSApplication.shared.setActivationPolicy(.accessory)
+    if #available(macOS 13.0, *) {
+      do {
+        try SMAppService.mainApp.register()
+        NSLog("devinpp-app: login item status after register: \(SMAppService.mainApp.status.rawValue)")
+      } catch {
+        NSLog("devinpp-app: login item registration failed: \(error.localizedDescription)")
+      }
+    }
     installMenus()
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {

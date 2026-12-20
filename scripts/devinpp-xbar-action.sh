@@ -1,6 +1,16 @@
 #!/bin/bash
 set -u
-BASE='http://127.0.0.1:3426'
+_src="$0"
+while [ -L "$_src" ]; do
+  _dir=$(CDPATH= cd -P -- "$(dirname -- "$_src")" && pwd)
+  _src=$(readlink "$_src")
+  case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
+done
+_repo_root=$(CDPATH= cd -- "$(dirname -- "$_src")/.." && pwd)
+_ledger="${DEVINPP_LEDGER_DIR:-${DEVINPP_DATA_DIR:+$DEVINPP_DATA_DIR/ledger}}"
+_ledger="${_ledger:-$_repo_root/.devinpp}"
+_port=$(sed -n 's/.*"port":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$_ledger/daemon.json" 2>/dev/null | head -n 1)
+BASE="http://127.0.0.1:${_port:-${DEVINPP_PORT:-3426}}"
 action="$1"
 id="${2:-}"
 

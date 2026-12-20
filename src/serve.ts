@@ -1209,7 +1209,27 @@ async function usageReportAsync() {
 }
 
 export const PORT = Number(process.env.DEVINPP_PORT ?? 3426);
-export const LOCAL_WRITE_TOKEN = process.env.DEVINPP_LOCAL_WRITE_TOKEN ?? randomBytes(24).toString('hex');
+
+function loadLocalWriteToken() {
+  if (process.env.DEVINPP_LOCAL_WRITE_TOKEN) return process.env.DEVINPP_LOCAL_WRITE_TOKEN;
+  const tokenPath = join(ledgerDir, 'write-token');
+  try {
+    const persisted = readFileSync(tokenPath, 'utf8').trim();
+    if (persisted) return persisted;
+  } catch {
+  }
+  const token = randomBytes(24).toString('hex');
+  try {
+    mkdirSync(ledgerDir, { recursive: true });
+    const tmp = `${tokenPath}.${process.pid}.tmp`;
+    writeFileSync(tmp, token, { mode: 0o600 });
+    renameSync(tmp, tokenPath);
+  } catch (error) {
+    console.error(`[${new Date().toISOString()}] devinpp daemon: failed to persist write token: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return token;
+}
+export const LOCAL_WRITE_TOKEN = loadLocalWriteToken();
 
 function trustedBrowserOrigin(req: IncomingMessage) {
   const origin = req.headers.origin;

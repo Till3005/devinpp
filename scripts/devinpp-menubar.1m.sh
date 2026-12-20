@@ -2,12 +2,20 @@
 # xbar/SwiftBar plugin. Copy or symlink into the xbar/SwiftBar plugins folder.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 SCRIPT_PATH="$0" node --input-type=module <<'NODE'
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const base = 'http://127.0.0.1:3426';
-let siblingAction = '';
-try { siblingAction = join(dirname(realpathSync(process.env.SCRIPT_PATH || '')), 'devinpp-xbar-action.sh'); } catch {}
+let scriptDir = '';
+try { scriptDir = dirname(realpathSync(process.env.SCRIPT_PATH || '')); } catch {}
+const ledgerDir = process.env.DEVINPP_LEDGER_DIR
+  ?? (process.env.DEVINPP_DATA_DIR ? join(process.env.DEVINPP_DATA_DIR, 'ledger') : (scriptDir ? join(dirname(scriptDir), '.devinpp') : ''));
+let port = Number(process.env.DEVINPP_PORT) || 3426;
+try {
+  const discovered = Number(JSON.parse(readFileSync(join(ledgerDir, 'daemon.json'), 'utf8'))?.port);
+  if (Number.isInteger(discovered) && discovered > 0) port = discovered;
+} catch {}
+const base = 'http://127.0.0.1:' + port;
+const siblingAction = scriptDir ? join(scriptDir, 'devinpp-xbar-action.sh') : '';
 const state = await fetch(base + '/api/state').then((r) => r.json()).catch(() => null);
 const repoAction = state?.repoRoot ? join(state.repoRoot, 'scripts', 'devinpp-xbar-action.sh') : '';
 const action = siblingAction && existsSync(siblingAction) ? siblingAction : repoAction || siblingAction;
@@ -68,13 +76,13 @@ if (state.probe?.state) {
   console.log(`限流探针 ${label}${state.probe.resetAt ? ' · reset ' + state.probe.resetAt.slice(11, 19) : ''} | color=${ok ? '#3fb970' : '#d9a13c'}`);
 } else console.log('限流探针 未运行');
 console.log(`探测限流（一次最小调用） | bash=${action} param1=probe terminal=false refresh=true`);
-console.log('打开 Devin++ 控制面 | href=http://127.0.0.1:3426/');
+console.log(`打开 Devin++ 控制面 | href=${base}/`);
 console.log('---');
 if (questionItems.length || permissionItems.length) {
   console.log('等你处理');
   for (const l of [...questionItems, ...permissionItems].slice(0, 6)) {
     const detail = l.liveHook?.toolSummary || l.liveHook?.toolName || l.assessment?.label || '';
-    console.log(`${l.assessment?.status === 'waiting_question' ? '问' : '权'} ${l.id}${detail ? ' — ' + detail : ''} | href=http://127.0.0.1:3426/#session-${l.id}`);
+    console.log(`${l.assessment?.status === 'waiting_question' ? '问' : '权'} ${l.id}${detail ? ' — ' + detail : ''} | href=${base}/#session-${l.id}`);
   }
   console.log('---');
 }
@@ -96,7 +104,7 @@ if (runningItems.length) {
   console.log('运行中');
   for (const l of runningItems.slice(0, 6)) {
     const tool = l.liveHook?.toolName ? ` · ${l.liveHook.toolName}` : '';
-    console.log(`${l.id}${tool}${l.watching ? ' · watching' : ''} | href=http://127.0.0.1:3426/#session-${l.id}`);
+    console.log(`${l.id}${tool}${l.watching ? ' · watching' : ''} | href=${base}/#session-${l.id}`);
     if (l.watching) console.log(`--停止 watch | bash=${action} param1=unwatch param2=${l.id} terminal=false refresh=true`);
   }
   console.log('---');
@@ -106,7 +114,7 @@ if (riskItems.length) {
   for (const l of riskItems.slice(0, 4)) console.log(`${l.id} — ${(l.assessment?.risks || []).join('、') || '成本风险'}`);
   console.log('---');
 }
-console.log(`检查更新 | href=http://127.0.0.1:3426/#settings`);
+console.log(`检查更新 | href=${base}/#settings`);
 console.log(`切换 enforce | bash=${action} param1=policy-enforce terminal=false refresh=true`);
 console.log(`切换 warn | bash=${action} param1=policy-warn terminal=false refresh=true`);
 NODE

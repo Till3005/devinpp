@@ -2118,9 +2118,16 @@ async function renderDoctorPage() {
 }
 window.copyDoctorSummary = async () => {
   const d = window.__lastDoctorReport;
-  if (!d) return;
-  const lines = [`Devin++ Doctor ${d.generatedAt} — overall: ${d.overall}`, ...(d.checks || []).map((c) => `[${c.status}] ${c.title}: ${c.detail}`)];
-  try { await navigator.clipboard.writeText(lines.join('\n')); showToast('诊断摘要已复制'); } catch { window.prompt('复制诊断摘要', lines.join('\n')); }
+  const lines = [`Devin++ Doctor ${d?.generatedAt || ''} — overall: ${d?.overall || 'unknown'}`, ...(d?.checks || []).map((c) => `[${c.status}] ${c.title}: ${c.detail}`)];
+  let bundle = null;
+  try {
+    const r = await fetch('/api/diagnostics/bundle');
+    if (r.ok) bundle = await r.json();
+  } catch (e) {}
+  const text = bundle
+    ? `${lines.join('\n')}\n\n--- diagnostics bundle ---\n${JSON.stringify(bundle, null, 2)}`
+    : lines.join('\n');
+  try { await navigator.clipboard.writeText(text); showToast(bundle ? '诊断摘要+日志包已复制' : '诊断摘要已复制'); } catch { window.prompt('复制诊断摘要', text); }
 };
 window.runDoctorFix = async (action, destructive, btn) => {
   if (action === 'clean_broken_skills') {
