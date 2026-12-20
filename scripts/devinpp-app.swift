@@ -231,8 +231,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     win.isReleasedWhenClosed = false
     win.minSize = NSSize(width: 900, height: 600)
     win.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
-    if !win.setFrameUsingName("DevinppMainWindow") { win.center() }
-    win.setFrameAutosaveName("DevinppMainWindow")
+    restoreFrame(win)
     win.delegate = self
     win.backgroundColor = canvasColor(for: win.effectiveAppearance)
     let wv = makeNativeWebView(frame: win.contentView?.bounds ?? rect, handler: self)
@@ -252,6 +251,49 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     }
     self.webView = wv
     return win
+  }
+
+  // MARK: geometry persistence (codex++ lightweight.rs): size always restores;
+  // position only when a point near the title bar sits on a connected screen,
+  // so an unplugged monitor never reopens the window off-screen.
+
+  private let savedFrameKey = "devinpp.mainWindowFrame"
+
+  private func restoreFrame(_ win: NSWindow) {
+    guard let saved = UserDefaults.standard.string(forKey: savedFrameKey) else {
+      win.center()
+      return
+    }
+    let frame = NSRectFromString(saved)
+    guard frame.width > 0, frame.height > 0 else {
+      win.center()
+      return
+    }
+    let titleBarPoint = NSPoint(x: frame.minX + 40, y: frame.maxY - 10)
+    if NSScreen.screens.contains(where: { NSMouseInRect(titleBarPoint, $0.frame, false) }) {
+      win.setFrame(frame, display: false)
+    } else {
+      win.setFrame(NSRect(origin: win.frame.origin, size: frame.size), display: false)
+      win.center()
+    }
+  }
+
+  private func persistFrame() {
+    // minimized origins are bogus and a zoomed frame would lose the pre-zoom geometry
+    guard let win = window, !win.isMiniaturized, !win.isZoomed else { return }
+    UserDefaults.standard.set(NSStringFromRect(win.frame), forKey: savedFrameKey)
+  }
+
+  func windowDidMove(_ notification: Notification) {
+    persistFrame()
+  }
+
+  func windowDidResize(_ notification: Notification) {
+    persistFrame()
+  }
+
+  func windowDidEndLiveResize(_ notification: Notification) {
+    persistFrame()
   }
 
   func startNativeDrag() {
@@ -301,10 +343,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
       wv.load(URLRequest(url: url, timeoutInterval: 8))
     }
     if win.isMiniaturized { win.deminiaturize(nil) }
-    win.orderFrontRegardless()
-    win.makeKeyAndOrderFront(nil)
+    // activate BEFORE ordering the window: an accessory app ordering windows
+    // before activation can leave them ordered but never composited
     NSRunningApplication.current.activate(options: [.activateAllWindows])
     NSApp.activate(ignoringOtherApps: true)
+    win.orderFrontRegardless()
+    win.makeKeyAndOrderFront(nil)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
       NSRunningApplication.current.activate(options: [.activateAllWindows])
       NSApp.activate(ignoringOtherApps: true)
@@ -314,6 +358,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   }
 
   func windowWillClose(_ notification: Notification) {
+    persistFrame()
     // exact magpie behavior: hide back to menu-bar-only mode without quitting
     NSApp.setActivationPolicy(.accessory)
   }
@@ -395,13 +440,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let cliPath = NSHomeDirectory() + "/.local/bin/devinpp"
   private var launchedInBackground = false
   var lastCliError: String?
+  // open/reopen/deep-link events can arrive before didFinishLaunching finishes
+  // building popover/statusItem (observed: cold `open devinpp://open` SIGTRAP'd on
+  // the nil popover inside openMainWindow). Queue them, drain once booted.
+  private var booted = false
+  private var pendingBootActions: [() -> Void] = []
+  private let processStartedAt = Date()
+  // codex++ window-activation request file: a second instance writes a token here,
+  // the running instance polls it — survives delivery while the app is still booting
+  private let activationRequestPath = NSHomeDirectory() + "/.config/devinpp/window-activation.request"
+  private var lastActivationToken = ""
+  private var shutdownWatchdogArmed = false
+
+  private func afterBoot(_ action: @escaping () -> Void) {
+    if booted { action() } else { pendingBootActions.append(action) }
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     let args = CommandLine.arguments
-    launchedInBackground = args.contains("--background") || args.contains("--menubar-only")
+    launchedInBackground = args.contains("--background") || args.contains("--menubar-only") || args.contains("--autostart")
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "ai.devinpp.app")
     for app in running where app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
       if !launchedInBackground {
+        writeActivationRequest()
         DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
       }
       NSLog("devinpp-app: another instance is already running (pid \(app.processIdentifier)); signaled it and exiting")
@@ -409,14 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     NSApplication.shared.setActivationPolicy(.accessory)
-    if #available(macOS 13.0, *) {
-      do {
-        try SMAppService.mainApp.register()
-        NSLog("devinpp-app: login item status after register: \(SMAppService.mainApp.status.rawValue)")
-      } catch {
-        NSLog("devinpp-app: login item registration failed: \(error.localizedDescription)")
-      }
-    }
+    installLoginItem()
     installMenus()
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     if let button = statusItem.button {
@@ -446,6 +500,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     poll()
     Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
       self?.poll()
+    }
+    startActivationRequestPoller()
+    booted = true
+    let pending = pendingBootActions
+    pendingBootActions.removeAll()
+    for action in pending { action() }
+  }
+
+  // MARK: login item + activation request file (codex++ watcher/lightweight patterns)
+
+  /// SMAppService.mainApp cannot pass argv to the login launch, so the login item is a
+  /// LaunchAgent plist that adds --autostart (same as codex++ watcher.rs). Written only
+  /// when missing or stale; the legacy SMAppService registration is removed once.
+  private func installLoginItem() {
+    if #available(macOS 13.0, *) {
+      try? SMAppService.mainApp.unregister()
+    }
+    guard let executable = Bundle.main.executablePath else { return }
+    let plist = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>Label</key><string>ai.devinpp.app</string>
+      <key>ProgramArguments</key>
+      <array>
+        <string>\(executable)</string>
+        <string>--autostart</string>
+      </array>
+      <key>RunAtLoad</key><true/>
+      <key>ProcessType</key><string>Interactive</string>
+    </dict>
+    </plist>
+    """
+    let path = NSHomeDirectory() + "/Library/LaunchAgents/ai.devinpp.app.plist"
+    if (try? String(contentsOfFile: path, encoding: .utf8)) != plist {
+      do {
+        try plist.write(toFile: path, atomically: true, encoding: .utf8)
+      } catch {
+        NSLog("devinpp-app: login agent write failed: \(error.localizedDescription)")
+      }
+    }
+  }
+
+  private func writeActivationRequest() {
+    let dir = (activationRequestPath as NSString).deletingLastPathComponent
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let token = String(UInt64(Date().timeIntervalSince1970 * 1_000_000_000))
+    try? token.write(toFile: activationRequestPath, atomically: true, encoding: .utf8)
+  }
+
+  /// Polls the request file every 300ms like codex++ start_window_activation_listener.
+  /// A token written while we were still booting (mtime newer than our start) is
+  /// honored, not treated as baseline — that is exactly the lost-event window.
+  private func startActivationRequestPoller() {
+    lastActivationToken = (try? String(contentsOfFile: activationRequestPath, encoding: .utf8)) ?? ""
+    let attrs = try? FileManager.default.attributesOfItem(atPath: activationRequestPath)
+    if let mtime = attrs?[.modificationDate] as? Date, mtime > processStartedAt, !lastActivationToken.isEmpty {
+      let stale = lastActivationToken
+      lastActivationToken = stale
+      afterBoot { [weak self] in self?.openMainWindow(nil) }
+    }
+    Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      guard let token = try? String(contentsOfFile: self.activationRequestPath, encoding: .utf8),
+            !token.isEmpty, token != self.lastActivationToken else { return }
+      self.lastActivationToken = token
+      self.openMainWindow(nil)
+    }
+  }
+
+  // MARK: shutdown watchdog (codex++ shutdown_watchdog.rs): force-exit on a timer
+  // regardless of cleanup completion, so a stuck terminate can't wedge the process.
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    armShutdownWatchdog()
+    return .terminateNow
+  }
+
+  private func armShutdownWatchdog() {
+    guard !shutdownWatchdogArmed else { return }
+    shutdownWatchdogArmed = true
+    DispatchQueue.global(qos: .utility).async {
+      Thread.sleep(forTimeInterval: 4)
+      NSLog("devinpp-app: shutdown watchdog forcing exit")
+      exit(0)
     }
   }
 
@@ -566,29 +706,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // MARK: reopen + devinpp:// url scheme + distributed notifications
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    openMainWindow(nil)
+    afterBoot { [weak self] in self?.openMainWindow(nil) }
     return true
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
     for url in urls {
       guard url.scheme == "devinpp" else { continue }
-      let host = url.host ?? "open"
-      if host == "popover" {
-        togglePopover()
-      } else {
-        let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "tab" })?.value
-        if let tab, !tab.isEmpty {
-          openMainWindow("tab=\(tab)&native=1")
-        } else {
-          openMainWindow(nil)
-        }
-      }
+      afterBoot { [weak self] in self?.handleOpenURL(url) }
+    }
+  }
+
+  private func handleOpenURL(_ url: URL) {
+    let host = url.host ?? "open"
+    if host == "popover" {
+      togglePopover()
+      return
+    }
+    let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "tab" })?.value
+    if let tab, !tab.isEmpty {
+      openMainWindow("tab=\(tab)&native=1")
+    } else {
+      openMainWindow(nil)
     }
   }
 
   @objc private func distributedOpenMainWindow() {
-    openMainWindow(nil)
+    afterBoot { [weak self] in self?.openMainWindow(nil) }
   }
 
   @objc private func reloadMainWindow() {
