@@ -1708,6 +1708,34 @@
   .empty { font-size: 12px; }
   .label-hint { font-size: 10.5px; }
 
+  /* ================= feature tour spotlight ================= */
+  .tour-dim {
+    position: fixed; z-index: 9997; background: rgba(8,8,10,.55);
+    transition: top .24s var(--ease), left .24s var(--ease), width .24s var(--ease), height .24s var(--ease);
+  }
+  html.light .tour-dim, body.light .tour-dim { background: rgba(28,30,38,.4); }
+  #tour-ring {
+    position: fixed; z-index: 9998; border-radius: 9px; pointer-events: none;
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--blue) 78%, transparent), 0 0 24px color-mix(in srgb, var(--blue) 26%, transparent), inset 0 0 0 .5px rgba(255,255,255,.14);
+    transition: top .24s var(--ease), left .24s var(--ease), width .24s var(--ease), height .24s var(--ease);
+  }
+  html.light #tour-ring, body.light #tour-ring { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--blue) 70%, transparent), 0 0 18px color-mix(in srgb, var(--blue) 18%, transparent); }
+  #tour-card {
+    position: fixed; z-index: 9999; padding: 12px 13px 11px; border-radius: 13px;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shadow), var(--glass-ring-shadow);
+    animation: mp-pop-in .18s var(--ease);
+  }
+  #tour-card .tour-head { display: flex; align-items: center; gap: 4px; height: 18px; margin-bottom: 4px; }
+  #tour-card .tour-count { font-size: 10.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: .05em; }
+  #tour-card .tour-back { width: 20px; height: 20px; margin-left: -5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--muted); }
+  #tour-card .tour-back:hover { background: var(--pill); color: var(--fg); }
+  #tour-card .tour-copy { font-size: 12.5px; line-height: 1.5; color: var(--fg); }
+  #tour-card .tour-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 11px; }
+  #tour-card .tour-skip { padding: 3px 7px; margin-left: -7px; border-radius: 6px; font-size: 11.5px; color: var(--muted); }
+  #tour-card .tour-skip:hover { color: var(--fg); background: var(--pill); }
+
 </style>
 <body data-tab="home">
 <header class="top" id="top" data-drag-region="true">
@@ -2116,7 +2144,7 @@ async function renderDoctorPage() {
   const statusMeta = { pass: ['通过', 'ok'], warn: ['注意', 'warn'], fail: ['失败', 'err'] };
   const overallMeta = statusMeta[d.overall] || ['未知', 'muted'];
   $('#content').innerHTML = `<div class="settings-page">
-    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="onboardFixAll(this)">一键修复全部</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div></div>
+    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="onboardFixAll(this)">一键修复全部</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button><button class="btn" style="background:transparent;border-color:transparent;color:var(--muted)" onclick="startTour(true)">功能导览</button></div></div>
     <div class="card-rows">
       ${(d.checks || []).map((check) => `<div class="card-row" data-check="${esc(check.id)}">
         <div class="card-row-main"><div class="card-row-title"><span class="status-badge ${statusMeta[check.status]?.[1] || 'muted'}">${statusMeta[check.status]?.[0] || check.status}</span><b>${esc(check.title)}</b></div><div class="card-row-sub">${esc(check.detail)}${doctorImpact(check)}</div></div>
@@ -2227,6 +2255,7 @@ async function renderOnboardingPage() {
   window.__onboardAllReady = allReady;
   if (allReady) {
     try { localStorage.setItem('devinpp:onboardingDone', '1'); } catch (e) {}
+    maybeAutoStartTour();
   }
 }
 window.onboardFix = async (action, destructive, btn) => {
@@ -2261,7 +2290,110 @@ window.finishOnboarding = () => {
   showToast('引导完成');
   renderConnBanner();
   switchTab('home');
+  maybeAutoStartTour();
 };
+
+/* ---- feature tour: five-stop spotlight, once ever, Esc or dim-click to dismiss ---- */
+const TOUR_STEPS = [
+  { copy: '所有会话和需要你处理的事，都汇总在这一页。', sel: ['#nav-seg > button[data-tab="home"]', '.mbar-item[data-tab="home"]', '#nav-collapsed-btn'] },
+  { copy: '按 ⌘K 跳到任何视图或会话；在 Devin Desktop 里对应 ⌘⇧K。', sel: ['button.icon[data-tab="search"]'] },
+  { copy: '每个本地会话的实时状态都在这里，点进去看完整对话记录。', sel: ['#nav-seg > button[data-tab="sessions"]', '.mbar-item[data-tab="sessions"]', '#nav-collapsed-btn'] },
+  { copy: '提示词模板一键复用，包括 poteto 工作流。', sel: ['#nav-seg > button[data-tab="prompts"]', '.mbar-item[data-tab="prompts"]', '#nav-collapsed-btn'] },
+  { copy: '体检自动发现问题并一键修复，诊断摘要可复制带走。', sel: ['button.icon[data-tab="settings"]', '.mbar-item[data-tab="settings"]'] },
+];
+let tourStep = -1;
+function tourDone() { try { return !!localStorage.getItem('devinpp:tourDone'); } catch (e) { return true; } }
+/* padded cutout rect for the first visible candidate, or null → centered card */
+function tourHole() {
+  for (const sel of TOUR_STEPS[tourStep].sel) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const pad = 7, x = Math.max(0, r.left - pad), y = Math.max(0, r.top - pad);
+      return { x, y, w: Math.min(innerWidth, r.right + pad) - x, h: Math.min(innerHeight, r.bottom + pad) - y };
+    }
+  }
+  return null;
+}
+const tourSet = (el, x, y, w, h) => { el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.width = Math.max(0, w) + 'px'; el.style.height = Math.max(0, h) + 'px'; };
+function tourRender() {
+  const root = $('#tour-root');
+  if (!root || tourStep < 0) return;
+  const last = tourStep === TOUR_STEPS.length - 1;
+  $('#tour-card').innerHTML = `
+    <div class="tour-head">${tourStep > 0 ? '<button class="tour-back" onclick="tourGo(-1)" title="上一步" aria-label="上一步"><svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 2.4 3.8 5l2.6 2.6"/></svg></button>' : ''}<span class="tour-count">${tourStep + 1} / ${TOUR_STEPS.length}</span></div>
+    <div class="tour-copy">${esc(TOUR_STEPS[tourStep].copy)}</div>
+    <div class="tour-foot"><button class="tour-skip" onclick="endTour()">跳过</button><button class="mp-act primary" onclick="tourGo(1)">${last ? '完成' : '下一步'}</button></div>`;
+  const dims = root.querySelectorAll('.tour-dim');
+  const ring = $('#tour-ring'), card = $('#tour-card');
+  const W = innerWidth, H = innerHeight;
+  const hole = tourHole();
+  if (hole) {
+    tourSet(dims[0], 0, 0, W, hole.y);
+    tourSet(dims[1], 0, hole.y + hole.h, W, H - hole.y - hole.h);
+    tourSet(dims[2], 0, hole.y, hole.x, hole.h);
+    tourSet(dims[3], hole.x + hole.w, hole.y, W - hole.x - hole.w, hole.h);
+    ring.style.display = '';
+    tourSet(ring, hole.x, hole.y, hole.w, hole.h);
+  } else {
+    tourSet(dims[0], 0, 0, W, H);
+    tourSet(dims[1], 0, 0, 0, 0);
+    tourSet(dims[2], 0, 0, 0, 0);
+    tourSet(dims[3], 0, 0, 0, 0);
+    ring.style.display = 'none';
+  }
+  const cw = Math.min(280, W - 24);
+  card.style.width = cw + 'px';
+  const ch = card.offsetHeight;
+  let cx, cy;
+  if (hole) {
+    cy = hole.y + hole.h + 10;
+    if (cy + ch > H - 12) cy = hole.y - ch - 10;
+    cy = Math.max(10, Math.min(cy, H - ch - 10));
+    cx = Math.max(12, Math.min(hole.x + hole.w / 2 - cw / 2, W - cw - 12));
+  } else {
+    cx = (W - cw) / 2;
+    cy = Math.max(10, (H - ch) / 2);
+  }
+  card.style.left = cx + 'px';
+  card.style.top = cy + 'px';
+}
+function tourOnKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(); } }
+function tourOnResize() { clearTimeout(window.__tourRs); window.__tourRs = setTimeout(tourRender, 60); }
+window.endTour = () => {
+  if (tourStep < 0) return;
+  tourStep = -1;
+  $('#tour-root')?.remove();
+  window.removeEventListener('resize', tourOnResize);
+  document.removeEventListener('keydown', tourOnKey, true);
+  try { localStorage.setItem('devinpp:tourDone', '1'); } catch (e) {}
+};
+window.startTour = (manual) => {
+  if (tourStep >= 0) return;
+  if (!state || !latestHealth || connState === 'offline') { if (manual) showToast('Daemon 未连接，导览暂不可用'); return; }
+  const root = document.createElement('div');
+  root.id = 'tour-root';
+  root.innerHTML = '<div class="tour-dim"></div><div class="tour-dim"></div><div class="tour-dim"></div><div class="tour-dim"></div><i id="tour-ring"></i><div id="tour-card" role="dialog" aria-label="功能导览"></div>';
+  root.querySelectorAll('.tour-dim').forEach((d) => d.addEventListener('click', endTour));
+  document.body.appendChild(root);
+  tourStep = 0;
+  tourRender();
+  window.addEventListener('resize', tourOnResize);
+  document.addEventListener('keydown', tourOnKey, true);
+};
+window.tourGo = (d) => {
+  const next = tourStep + d;
+  if (next < 0 || tourStep < 0) return;
+  if (next >= TOUR_STEPS.length) return endTour();
+  tourStep = next;
+  tourRender();
+};
+function maybeAutoStartTour() {
+  if (tourDone()) return;
+  if (!state || !latestHealth || connState === 'offline') return;
+  setTimeout(() => { if (!tourDone() && tourStep < 0) startTour(); }, 450);
+}
 
 /* ---- command palette ---- */
 let paletteItems = [];
