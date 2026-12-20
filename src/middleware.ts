@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { updateDevinppConfig } from './features.ts';
 import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -66,8 +67,7 @@ function readConfig(path = configPath) {
 }
 
 function writeConfig(patch: Record<string, unknown>, path = configPath) {
-  mkdirSync(join(path, '..'), { recursive: true });
-  writeFileSync(path, JSON.stringify({ ...readConfig(path), ...patch }, null, 2));
+  updateDevinppConfig((existing) => ({ ...existing, ...patch }), path);
 }
 
 function enabledMap(path = configPath) {

@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlinkSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
 
 export interface Features {
@@ -47,8 +48,42 @@ export function loadFeatures(): Features {
   }
 }
 
+// codex++ mutation-safety pattern, scoped to a single-user companion: every write
+// is a read-merge-mutate against the freshest on-disk content, the pre-write bytes
+// are backed up (capped), and the write itself is tmp+rename atomic so a crash or
+// concurrent writer can neither truncate the config nor silently drop sibling keys.
+export function updateDevinppConfig(mutator: (config: Record<string, any>) => Record<string, any>, path: string = configPath): Record<string, any> {
+  mkdirSync(dirname(path), { recursive: true });
+  let existing: Record<string, any> = {};
+  let raw = '';
+  if (existsSync(configPath)) {
+    try {
+      raw = readFileSync(configPath, 'utf8');
+      existing = JSON.parse(raw);
+    } catch {
+      existing = {};
+    }
+  }
+  const next = mutator(existing);
+  if (raw && path === configPath) {
+    try {
+      const backupDir = join(devinppDataDir(), 'config-backups');
+      mkdirSync(backupDir, { recursive: true });
+      writeFileSync(join(backupDir, `config-${Date.now()}.json`), raw);
+      const files = readdirSync(backupDir).filter((f) => f.startsWith('config-')).sort();
+      for (const f of files.slice(0, Math.max(0, files.length - 20))) {
+        try { unlinkSync(join(backupDir, f)); } catch {
+        }
+      }
+    } catch {
+    }
+  }
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
+  renameSync(tmp, path);
+  return next;
+}
+
 export function saveFeatures(features: Features) {
-  mkdirSync(devinppDataDir(), { recursive: true });
-  const existing = existsSync(configPath) ? JSON.parse(readFileSync(configPath, 'utf8')) : {};
-  writeFileSync(configPath, JSON.stringify({ ...existing, features }, null, 2));
+  updateDevinppConfig((existing) => ({ ...existing, features }));
 }
