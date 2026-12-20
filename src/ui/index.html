@@ -4763,6 +4763,12 @@ window.renderHome = function () {
   $('#content').innerHTML = `<div class="mp-page">
     ${mountStrip}
     <div class="mp-list">
+      <div class="mp-list-h">活跃与等待 · ${items.length} 个会话</div>
+      ${sessRows || '<div class="qempty">暂无本地会话</div>'}
+      ${items.length > 5 ? `<div class="mp-row clickable" onclick="switchTab('sessions')"><span style="flex:1;text-align:center;font-size:11.5px;color:var(--mp-accent)">查看全部 ${items.length} 个 →</span></div>` : ''}
+    </div>
+    <div class="mp-list">
+      <div class="mp-list-h">快速设置</div>
       <div class="mp-row qrow clickable" onclick="mpPedMenu(this)"><div class="mp-row-main"><span class="mp-row-title">护航模式</span><span class="mp-row-sub">防丢进度 · 危险防护 · 死循环熔断的组合场景</span></div>${mpPopBtnHtml(PED_NAMES[window.__homePedId || 'daily'] || '日常省心', 'event.stopPropagation();mpPedMenu(this.parentNode)')}</div>
       <div class="mp-row qrow"><div class="mp-row-main"><span class="mp-row-title">费用保护</span><span class="mp-row-sub">超额时的自动干预强度</span></div>
         <span class="mp-seg" data-mp-seg>${costOpts.map(([m, l]) => `<button class="${segMode === m ? 'on' : ''}" onclick="setCostModeHome('${m}')">${l}</button>`).join('')}<span class="mp-seg-thumb"></span></span></div>
@@ -4772,11 +4778,6 @@ window.renderHome = function () {
       <div class="mp-row qrow clickable" onclick="mpPermMenu(this)"><div class="mp-row-main"><span class="mp-row-title">本地审批模式</span><span class="mp-row-sub">CLI permission-mode 默认</span></div>${mpPopBtnHtml(permMode, 'event.stopPropagation();mpPermMenu(this.parentNode)')}</div>
       <div class="mp-row qrow clickable" onclick="switchTab('usage')"><div class="mp-row-main"><span class="mp-row-title">本周组织额度</span><span class="mp-row-sub">官方云端周配额 · 观测非账单</span></div>
         <span class="mp-quota-bar"><i class="${qcls}" style="width:${Math.min(100, weeklyPct || 0)}%"></i></span><b class="mp-num qpct">${weeklyPct != null ? weeklyPct + '%' : '—'}</b></div>
-    </div>
-    <div class="mp-list">
-      <div class="mp-list-h">活跃与等待 · ${items.length} 个会话</div>
-      ${sessRows || '<div class="qempty">暂无本地会话</div>'}
-      ${items.length > 5 ? `<div class="mp-row clickable" onclick="switchTab('sessions')"><span style="flex:1;text-align:center;font-size:11.5px;color:var(--mp-accent)">查看全部 ${items.length} 个 →</span></div>` : ''}
     </div>
   </div>`;
   mpLayoutSegThumbs();
