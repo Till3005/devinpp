@@ -140,11 +140,21 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
   var onAction: ((String, [String: Any]?) -> Void)?
 
   override func loadView() {
-    // magpie frosted translucency: vibrancy shines softly through the glassy tray surfaces
+    // transparent-panel glass: the hosting TrayPanel is non-opaque, so this is the
+    // only backdrop layer. state = .active is load-bearing — the LG spec documents
+    // that inactive-state material flattens, and the panel resigns key on every
+    // outside click before it closes, so followsWindowActiveState would die flat.
     let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 440))
     effect.material = .popover
     effect.blendingMode = .behindWindow
-    effect.state = .followsWindowActiveState
+    effect.state = .active
+    // continuous 13px corner + the spec's material-fallback 0.5pt outline
+    effect.wantsLayer = true
+    effect.layer?.cornerRadius = 13
+    effect.layer?.cornerCurve = .continuous
+    effect.layer?.masksToBounds = true
+    effect.layer?.borderWidth = 0.5
+    effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
     webView = makeNativeWebView(frame: effect.bounds, handler: self)
     webView.navigationDelegate = self
     webView.autoresizingMask = [.width, .height]
@@ -209,6 +219,17 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
     guard let body = message.body as? [String: Any], let action = body["action"] as? String else { return }
     onAction?(action, body)
   }
+}
+
+// MARK: - glass tray panel (transparent borderless panel; NSPopover's private
+// window cannot be made non-opaque, so real desktop refraction needs our own)
+
+final class TrayPanel: NSPanel {
+  // Borderless panels default canBecomeKey=false. The LG spec forbids
+  // .nonactivatingPanel for windows that take input — key-capable keeps the
+  // webview interactive and the material in its active state.
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { false }
 }
 
 // MARK: - standalone native main window (magpie architecture, zero chrome)
@@ -492,7 +513,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItem: NSStatusItem!
-  private var popover: NSPopover!
+  private var trayPanel: TrayPanel!
   private var trayVC: TrayViewController!
   private let mainWC = MainWindowController()
   private var latestHud: [String: Any]?
@@ -538,7 +559,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ProcessInfo.processInfo.automaticTerminationSupportEnabled = false
     installLoginItem()
     installMenus()
-    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    // fixed 44pt footprint: variableLength pads to ~50pt even for a 4-char title,
+    // and macOS overflow-hides items too wide for the space left of the notch.
+    statusItem = NSStatusBar.system.statusItem(withLength: 44)
     if let button = statusItem.button {
       button.image = trayTemplateIcon()
       button.imagePosition = .imageLeading
@@ -549,11 +572,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     trayVC = TrayViewController()
     trayVC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
     mainWC.onAction = { [weak self] action, body in self?.handleWebAction(action, body: body) }
-    popover = NSPopover()
-    popover.contentSize = NSSize(width: 360, height: 440)
-    popover.behavior = .transient
-    popover.animates = true
-    popover.contentViewController = trayVC
+    // transparent borderless panel replaces NSPopover: the popover's private
+    // window stays opaque no matter what the content does, which is why the
+    // wallpaper never refracted through. isOpaque=false + clear background is
+    // what lets the .behindWindow vibrancy reach the desktop.
+    trayPanel = TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 440), styleMask: [.borderless], backing: .buffered, defer: false)
+    trayPanel.isOpaque = false
+    trayPanel.backgroundColor = .clear
+    // spec lists hasShadow=false for glass windows; kept true deliberately —
+    // the tray reads over arbitrary wallpaper and needs the drop shadow.
+    trayPanel.hasShadow = true
+    trayPanel.level = .popUpMenu
+    trayPanel.isReleasedWhenClosed = false
+    trayPanel.hidesOnDeactivate = false
+    trayPanel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+    trayPanel.contentViewController = trayVC
+    // transient popover semantics: resigning key (outside click, app switch)
+    // closes the panel
+    NotificationCenter.default.addObserver(self, selector: #selector(trayPanelResignedKey), name: NSWindow.didResignKeyNotification, object: trayPanel)
+    // belt-and-braces dismissal: if activation is denied (deep-link open with no
+    // user activity), the panel can be visible without ever becoming key, so
+    // resignKey never fires — a global outside-click monitor covers that case.
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+      guard let self, self.trayShown else { return }
+      let loc = NSEvent.mouseLocation
+      let inPanel = self.trayPanel.frame.contains(loc)
+      let inStatusItem = self.statusItem.button?.window?.frame.contains(loc) ?? false
+      if !inPanel && !inStatusItem { self.trayPanel.close() }
+    }
     DistributedNotificationCenter.default().addObserver(self, selector: #selector(distributedOpenMainWindow), name: NSNotification.Name("ai.devinpp.openMainWindow"), object: nil)
     // auto-bootstrap daemon in background so the user never sees a dead screen
     bootstrapDaemon()
@@ -809,7 +855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func openMainWindow(_ query: String?) {
-    if popover.isShown { popover.performClose(nil) }
+    if trayShown { trayPanel.close() }
     mainWC.openMainWindow(query: query)
   }
 
@@ -824,20 +870,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  private var trayShown: Bool { trayPanel?.isVisible == true }
+
   private func togglePopover() {
     guard let button = statusItem.button else { return }
-    if popover.isShown {
-      popover.performClose(nil)
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-      popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-      popover.contentViewController?.view.window?.makeKey()
-      if self.trayVC.trayLoaded {
-        self.trayVC.refreshContent()
-      } else {
-        self.trayVC.loadTray()
-      }
+    if trayShown {
+      trayPanel.close()
+      return
     }
+    // same activation pair as openMainWindow: activate(ignoringOtherApps:) alone
+    // is ignored on modern macOS without a fresh user event, leaving the panel
+    // visible-but-keyless and dead to clicks.
+    NSRunningApplication.current.activate(options: [.activateAllWindows])
+    NSApp.activate(ignoringOtherApps: true)
+    // anchor under the status item like a menu extra; the button lives in the
+    // system status-bar window, whose frame is already in screen coordinates
+    if let buttonWindow = button.window, buttonWindow.frame.width > 0 {
+      var x = buttonWindow.frame.midX - trayPanel.frame.width / 2
+      if let screen = buttonWindow.screen {
+        let v = screen.visibleFrame
+        x = min(max(x, v.minX + 4), v.maxX - trayPanel.frame.width - 4)
+      }
+      trayPanel.setFrameTopLeftPoint(NSPoint(x: x, y: buttonWindow.frame.minY - 4))
+    } else if let screen = NSScreen.main {
+      // status item overflow-hidden: fall back to the menubar's right edge
+      let v = screen.visibleFrame
+      trayPanel.setFrameTopLeftPoint(NSPoint(x: v.maxX - trayPanel.frame.width - 8, y: v.maxY))
+    }
+    trayPanel.makeKeyAndOrderFront(nil)
+    if trayVC.trayLoaded {
+      trayVC.refreshContent()
+    } else {
+      trayVC.loadTray()
+    }
+  }
+
+  @objc private func trayPanelResignedKey(_ notification: Notification) {
+    if trayShown { trayPanel.close() }
   }
 
   private func showContextMenu() {
@@ -902,7 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openMainWindow(nil)
       }
     case "closePopover":
-      if popover.isShown { popover.performClose(nil) }
+      if trayShown { trayPanel.close() }
     case "startDaemon":
       runCli(["start"])
       consecutiveHealthFails = 0
@@ -1014,8 +1083,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   private func setBadge(_ title: String, color: NSColor) {
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    statusItem.button?.attributedTitle = NSAttributedString(string: title, attributes: [.foregroundColor: color, .font: font])
+    // Crowded menubars overflow-hide wide items with no API to prevent it
+    // (measured here: 24pt icon-only item survives, 65pt metrics item got hidden).
+    // The item is pinned at 44pt, so budget the title under ~34pt to avoid clipping.
+    func attr(_ s: String, _ size: CGFloat) -> NSAttributedString {
+      NSAttributedString(string: s, attributes: [
+        .foregroundColor: color,
+        .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium),
+      ])
+    }
+    var text = title
+    var size: CGFloat = 10.5
+    var best = attr(text, size)
+    while best.size().width > 34, size > 9.5 {
+      size -= 0.5
+      best = attr(text, size)
+    }
+    // 3-digit percent + 2-digit count cannot fit even shrunk: drop the count tail
+    // (it remains visible in the tooltip and the tray popover).
+    if best.size().width > 34, let sep = text.firstIndex(of: "·") {
+      text = String(text[..<sep])
+      size = 10.5
+      best = attr(text, size)
+      while best.size().width > 34, size > 9.5 {
+        size -= 0.5
+        best = attr(text, size)
+      }
+    }
+    statusItem.button?.attributedTitle = best
   }
 
   private func updateBadge() {
@@ -1026,22 +1121,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let attention = attentionCount()
     let running = activeTurnsCount()
     let daemonLine: String
+    let title: String
+    let color: NSColor
     if !daemonOnline() {
-      setBadge(" !", color: .systemRed)
+      title = metrics ? "!" : " !"; color = .systemRed
       daemonLine = "后台服务：离线"
     } else if attention > 0 {
-      setBadge(metrics ? (pctShort.isEmpty ? " \(attention)待" : " \(attention)·\(pctShort)") : " \(attention)", color: .systemOrange)
+      title = metrics ? (pctShort.isEmpty ? "\(attention)" : "\(pctShort)·\(attention)") : " \(attention)"
+      color = .systemOrange
       daemonLine = "后台服务：正常"
     } else if running > 0 {
-      setBadge(metrics ? (pctShort.isEmpty ? " \(running)跑" : " \(pctShort)") : "", color: .labelColor)
+      title = metrics ? (pctShort.isEmpty ? "\(running)" : "\(pctShort)·\(running)") : ""
+      color = .labelColor
       daemonLine = "后台服务：正常"
     } else if desktopNeedsMount() {
-      setBadge(metrics ? (pctShort.isEmpty ? " •" : " •\(pctShort)") : " •", color: .systemOrange)
+      title = metrics ? (pctShort.isEmpty ? "•" : pctShort) : " •"; color = .systemOrange
       daemonLine = "后台服务：正常"
     } else {
-      setBadge(metrics && !pctShort.isEmpty ? " \(pctShort)" : "", color: .labelColor)
+      title = metrics ? pctShort : ""; color = .labelColor
       daemonLine = "后台服务：正常"
     }
+    // metrics mode is text-only: the 18pt icon alone is most of the ~44pt width
+    // budget, so the colored text itself carries the state signal. An empty
+    // title (quota unknown, nothing running) falls back to the icon so the
+    // item never collapses to zero width.
+    button.image = metrics && !title.isEmpty ? nil : trayTemplateIcon()
+    button.imagePosition = .imageLeading
+    setBadge(title, color: color)
     let lines = [
       daemonLine,
       pct != nil ? "周额度：已用 \(pct!)%" : "周额度：未知",
@@ -1050,8 +1156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       "Devin 桌面端：\(latestHud?["devinAppStatus"] as? String ?? "未知")",
     ]
     button.toolTip = lines.joined(separator: "\n")
-    button.image = trayTemplateIcon()
-    button.imagePosition = .imageLeading
   }
 
   // MARK: actions
