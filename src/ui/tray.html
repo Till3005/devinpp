@@ -154,7 +154,7 @@ async function post(path, body) {
   } catch (e) { return false; }
 }
 
-let hud = null, cloud = null, locals = [], health = null;
+let hud = null, cloud = null, locals = [], health = null, runtimeHealth = null;
 let menubarMode = window.__devinppMenubarMode || 'metrics';
 let confirmMount = false;
 
@@ -206,31 +206,50 @@ function renderQuota() {
 
 function renderMount() {
   const slot = $('#mount-slot');
-  if (!health || mounted()) { slot.innerHTML = ''; confirmMount = false; return; }
+  const rh = runtimeHealth;
+  const na = rh?.nextAction || null;
+  // state-driven: the strip exists only while the daemon verifiably reports
+  // the setup as not ready, and it renders whatever the daemon says the next
+  // action is. legacy fallback: mount-only detection when runtimeHealth is absent.
+  if (rh && rh.overall === 'ready') { slot.innerHTML = ''; confirmMount = false; return; }
+  if (!rh && (!health || mounted())) { slot.innerHTML = ''; confirmMount = false; return; }
+  const kind = na?.kind || (mounted() ? 'none' : 'restart_mount_desktop');
+  const label = na?.label || '挂载 Devin Desktop';
+  if (kind === 'none') { slot.innerHTML = ''; confirmMount = false; return; }
   const turns = activeTurns();
-  if (turns > 0 && !confirmMount) {
-    slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">桌面增强未挂载</span>
-      <button class="pillbtn primary" id="mount-btn">挂载</button></div>`;
-    $('#mount-btn').onclick = () => {
-      if (turns > 0) { confirmMount = true; renderMount(); }
-    };
-    // single click still asks once when active turns exist; zero turns mounts directly
-    if (turns === 0) $('#mount-btn').onclick = doMount;
-  } else if (confirmMount) {
+  const isDesktopAction = kind === 'restart_mount_desktop' || kind === 'launch_desktop';
+  const short = { restart_mount_desktop: '重启并挂载', launch_desktop: '启动并挂载', install_service: '修复服务', inspect_doctor: '去修复' }[kind] || '去修复';
+  const what = isDesktopAction
+    ? (kind === 'launch_desktop' ? 'Devin Desktop 未挂载' : (rh?.summary || '桌面增强未挂载'))
+    : (rh?.summary || '守护未就绪');
+  if (isDesktopAction && turns > 0 && confirmMount) {
     slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">重启将打断 ${turns} 个活跃回合</span>
       <button class="pillbtn primary" id="mount-yes">确认</button>
       <button class="pillbtn" id="mount-no">取消</button></div>`;
-    $('#mount-yes').onclick = doMount;
+    $('#mount-yes').onclick = () => runHealthAction(kind);
     $('#mount-no').onclick = () => { confirmMount = false; renderMount(); };
-  } else {
-    slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp">桌面增强未挂载</span>
-      <button class="pillbtn primary" id="mount-btn">挂载</button></div>`;
-    $('#mount-btn').onclick = doMount;
+    return;
   }
+  slot.innerHTML = `<div class="p-mount"><span class="dot warn"></span><span class="sp" title="${escTitle(what)}">${escTitle(what)}</span>
+    <button class="pillbtn primary" id="mount-btn">${short}</button></div>`;
+  $('#mount-btn').onclick = () => {
+    if (isDesktopAction && turns > 0) { confirmMount = true; renderMount(); return; }
+    runHealthAction(kind);
+  };
 }
-async function doMount() {
+function escTitle(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+}
+async function runHealthAction(kind) {
   confirmMount = false;
-  await post('/api/desktop/launch', { restartIfUnattached: true });
+  if (kind === 'install_service') {
+    await post('/api/doctor/fix', { action: 'install_service', confirm: true });
+  } else if (kind === 'inspect_doctor') {
+    openMainWindow('settings', 'doctor');
+    return;
+  } else {
+    await post('/api/desktop/launch', { restartIfUnattached: true });
+  }
   setTimeout(refreshAll, 2500);
   renderMount();
 }
@@ -429,6 +448,7 @@ async function refreshAll() {
   ]);
   hud = h; cloud = c; health = he;
   locals = st?.locals || [];
+  runtimeHealth = st?.runtimeHealth || null;
   if (st?.policy) {
     costState = st.policy.mode === 'enforce' ? (st.policy.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
   }
