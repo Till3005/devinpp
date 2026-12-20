@@ -721,7 +721,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let semaphore = DispatchSemaphore(value: 0)
     var ok = false
     URLSession.shared.dataTask(with: request) { data, response, _ in
-      if let http = response as? HTTPURLResponse, http.statusCode == 200, data != nil { ok = true }
+      // codex++ identity-probe pattern: port-open is not proof the daemon is ours.
+      // A foreign process squatting the port must read as down so the nanny heals.
+      if let http = response as? HTTPURLResponse, http.statusCode == 200, let data,
+         let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+         body["service"] as? String == "devinpp" { ok = true }
       semaphore.signal()
     }.resume()
     _ = semaphore.wait(timeout: .now() + 3.5)
