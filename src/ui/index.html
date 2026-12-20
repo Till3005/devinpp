@@ -1378,9 +1378,9 @@
   }
   .conn-pill:hover { background: var(--pill-hover); color: var(--fg); }
   .conn-pill .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
-  .conn-pill[data-tone="ok"] .conn-dot { background: var(--green); box-shadow: 0 0 3px rgba(0,236,126,.65); }
-  .conn-pill[data-tone="warn"] .conn-dot { background: var(--orange); box-shadow: 0 0 3px rgba(245,142,58,.6); }
-  .conn-pill[data-tone="err"] .conn-dot { background: var(--red); box-shadow: 0 0 3px rgba(242,139,130,.6); }
+  .conn-pill[data-tone="ok"] .conn-dot { background: var(--green); }
+  .conn-pill[data-tone="warn"] .conn-dot { background: var(--orange); }
+  .conn-pill[data-tone="err"] .conn-dot { background: var(--red); }
   .ui-status-item { display: none; }
   /* header fit: hide the brand word, then fold the switcher into the row */
   .top.tight .brand-word { display: none; }
@@ -1527,14 +1527,14 @@
   .mp-maint-actions { display: flex; gap: 8px; padding: 9px 12px 12px; }
   .mp-row, .mp-sess {
     display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; min-height: 40px;
-    position: relative; transition: background .1s;
+    position: relative; transition: background .16s var(--ease-x, ease-out);
   }
   .mp-sess { min-height: 46px; }
   .mp-row:hover, .mp-sess:hover, .mp-row.clickable:hover { background: rgba(255,255,255,.025); }
   html.light .mp-row:hover, html.light .mp-sess:hover, body.light .mp-row:hover, body.light .mp-sess:hover { background: rgba(0,0,0,.02); }
   .mp-row + .mp-row::before, .mp-row + .mp-sess::before, .mp-sess + .mp-sess::before,
   .mp-list-h + .mp-row::before, .mp-sess-group + .mp-sess::before, .mp-sess-group + .mp-row::before {
-    content: ''; position: absolute; top: 0; left: 11px; right: 0; height: .5px; background: var(--line-2);
+    content: ''; position: absolute; top: 0; left: 28px; right: 0; height: .5px; background: var(--line-2);
   }
   .mp-list-h + .mp-row:first-of-type::before, .mp-sess-group + .mp-sess:first-of-type::before { display: none; }
   .mp-sess + .mp-sess-group, .mp-row + .mp-sess-group, .mp-sess + .mp-list-h, .mp-row + .mp-list-h { border-top: .5px solid var(--line); }
@@ -1554,9 +1554,9 @@
   .rowtime .n { display: block; color: var(--faint); font-size: 10.5px; margin-top: 2px; }
   /* status dots — green glow for live only */
   .mp-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .mp-dot.ok, .mp-dot.live { background: var(--green); box-shadow: 0 0 6px rgba(0,236,126,.55); }
-  .mp-dot.warn { background: var(--orange); box-shadow: 0 0 6px rgba(245,142,58,.4); }
-  .mp-dot.err { background: var(--red); box-shadow: 0 0 5px rgba(242,139,130,.4); }
+  .mp-dot.ok, .mp-dot.live { background: var(--green); }
+  .mp-dot.warn { background: var(--orange); }
+  .mp-dot.err { background: var(--red); }
   .mp-dot.muted, .mp-dot.idle { background: rgba(255,255,255,.18); }
   html.light .mp-dot.muted, body.light .mp-dot.muted, html.light .mp-dot.idle, body.light .mp-dot.idle { background: rgba(0,0,0,.18); }
   /* quiet single-line toolbar */
@@ -1656,9 +1656,9 @@
   .qsw.on::after, .qsw.on i { transform: translateX(13px); }
   /* quiet badges */
   .mp-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; flex: none; }
-  .mp-badge.ok { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
-  .mp-badge.warn { background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--orange); }
-  .mp-badge.err { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
+  .mp-badge.ok { background: transparent; color: var(--muted); font-weight: 400; padding: 0 2px; }
+  .mp-badge.warn { background: color-mix(in srgb, var(--orange) 10%, transparent); color: var(--orange); }
+  .mp-badge.err { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
   .mp-badge.muted { background: var(--seg-track); color: var(--muted); }
   .mp-num { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 12.5px; color: var(--fg); white-space: nowrap; }
   /* cockpit row trailing chevron: healthy rows navigate, broken rows carry a fix */
@@ -1960,6 +1960,13 @@ async function pollHealth() {
     const r = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error('health ' + r.status);
     latestHealth = await r.json();
+    // stale-ui self-heal: this webview is long-lived and never reloads on its own,
+    // so daemon updates would never reach it. startedAt changes per daemon boot —
+    // reload once to pick up the fresh document, then the marker matches.
+    if (latestHealth?.startedAt) {
+      if (!window.__daemonBirth) window.__daemonBirth = latestHealth.startedAt;
+      else if (window.__daemonBirth !== latestHealth.startedAt) { location.reload(); return; }
+    }
     healthFails = 0;
   } catch (e) {
     healthFails += 1;
