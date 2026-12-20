@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -173,13 +174,7 @@ export function updateDevinConfig(patch: {
   }
 
   const path = devinConfigPath(configPath);
-  let parsed: any = {};
-  try {
-    if (existsSync(path)) parsed = JSON.parse(readFileSync(path, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = {};
-  } catch {
-    parsed = {};
-  }
+  const parsed = readJsonForUpdate(path, {} as Record<string, any>, isPlainJsonObject);
 
   if ('compactionThresholdTokens' in patch) {
     parsed.agent = { ...(parsed.agent ?? {}) };

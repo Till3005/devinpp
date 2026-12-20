@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { devinppConfigPath } from './state-paths.ts';
-import { dirname } from 'node:path';
+import { updateDevinppConfig } from './features.ts';
 
 export type SafetyShieldMode = 'off' | 'warn' | 'protect';
 export type DoomLoopMode = 'off' | 'warn' | 'intervene';
@@ -116,22 +116,14 @@ function readConfig(configPath: string): any {
   }
 }
 
-function atomicWriteJson(path: string, value: unknown) {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
-  renameSync(tmp, path);
-}
-
 export function loadPedPolicy(configPath = pedConfigPath()): PedPolicy {
   return sanitizePolicy({ ...DEFAULT_PED_POLICY, ...(readConfig(configPath)?.ped ?? {}) });
 }
 
 export function savePedPolicy(patch: Partial<PedPolicy>, configPath = pedConfigPath()): PedPolicy {
-  const existing = readConfig(configPath);
   const current = loadPedPolicy(configPath);
   const next = sanitizePolicy({ ...current, ...patch });
-  atomicWriteJson(configPath, { ...existing, ped: next });
+  updateDevinppConfig((existing) => ({ ...existing, ped: next }), configPath);
   return next;
 }
 

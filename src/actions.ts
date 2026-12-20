@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { AcpClient, type AcpAgentType } from './acp-client.ts';
 import { loadFeatures } from './features.ts';
+import { readJsonForUpdate } from './json-store.ts';
 import { sortRescueQueue } from './priority.ts';
 import { loadPedPolicy } from './ped-policy.ts';
 import { clearSessionUnread } from './unread.ts';
@@ -38,7 +39,9 @@ export interface QueueItem {
 }
 
 export function readQueue(path: string): QueueItem[] {
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return []; }
+  // strict load: a read error throws so mutation callers can never turn it into
+  // an empty-state overwrite; corrupt content is preserved next to the file
+  return readJsonForUpdate(path, [] as QueueItem[], Array.isArray);
 }
 
 function writeQueueUnlocked(path: string, items: QueueItem[]) {

@@ -23,7 +23,7 @@ import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, re
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus, serviceStatusAsync, installService, portOwners, portSquatterKind } from './service.ts';
 import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.ts';
-import { AutoTakeoverController } from './auto-takeover.ts';
+import { AutoTakeoverController, createWakeDetector } from './auto-takeover.ts';
 import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
 import { buildProofs } from './proofs.ts';
 import { readCliBridgeSnapshot, warmCliBridgeSnapshot, peekCliBridgeSnapshot, launchSandboxedCliSession, updateDevinConfig, toggleMcpServer, addMcpServer, removeMcpServer, controlDevinDaemon, runPluginsOp, startCloudForward, stopCloudForward, stopAllCloudForwards } from './cli-bridge.ts';
@@ -55,6 +55,7 @@ import { auditDesktopHealth, auditDevinProcessesCached, auditDevinSkills, cleanB
 import { clearSessionUnread, readUnreadMap, setSessionUnread } from './unread.ts';
 import { devinppDataDir } from './state-paths.ts';
 import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
+import { isPlainJsonObject, readJsonForUpdate, writeJsonAtomic } from './json-store.ts';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(srcDir);
@@ -95,7 +96,7 @@ let worktreeFleet: WorktreeFleet | null = null;
 const sseClients = new Set<ServerResponse>();
 const uiRegistryFile = join(devinppDataDir(), 'ui-registry.json');
 function readUiRegistry() {
-  try { return JSON.parse(readFileSync(uiRegistryFile, 'utf8')); } catch { return { statusItems: [], panels: [], pages: [], sessionActions: [] }; }
+  return readJsonForUpdate(uiRegistryFile, { statusItems: [], panels: [], pages: [], sessionActions: [] } as Record<string, unknown[]>, isPlainJsonObject);
 }
 function cleanText(value: unknown, max = 500) { return typeof value === 'string' ? value.slice(0, max) : ''; }
 async function readJsonBody(req: IncomingMessage, maxBytes = 64 * 1024): Promise<any> {
@@ -151,19 +152,17 @@ function upsertUiItem(kind: 'statusItems' | 'panels' | 'pages' | 'sessionActions
   }
   else Object.assign(item, { title: cleanText(input?.title, 120), lines: Array.isArray(input?.lines) ? input.lines.slice(0, 80).map((line: unknown) => cleanText(line, 500)) : [] });
   registry[kind] = registry[kind].filter((old: any) => old.id !== item.id).concat(item);
-  mkdirSync(dirname(uiRegistryFile), { recursive: true });
-  writeFileSync(uiRegistryFile, JSON.stringify(registry, null, 2));
+  writeJsonAtomic(uiRegistryFile, registry);
   return registry;
 }
 
 const cloudActionsFile = join(devinppDataDir(), 'cloud-actions.json');
 type CloudAction = { id: string; kind: 'automation-toggle'; automationId: string; enabled: boolean; status: 'pending' | 'done' | 'failed'; result?: unknown; error?: string; createdAt: string; updatedAt: string };
 function readCloudActions(): CloudAction[] {
-  try { return JSON.parse(readFileSync(cloudActionsFile, 'utf8')); } catch { return []; }
+  return readJsonForUpdate(cloudActionsFile, [] as CloudAction[], Array.isArray);
 }
 function writeCloudActions(actions: CloudAction[]) {
-  mkdirSync(dirname(cloudActionsFile), { recursive: true });
-  writeFileSync(cloudActionsFile, JSON.stringify(actions.slice(-80), null, 2));
+  writeJsonAtomic(cloudActionsFile, actions.slice(-80));
 }
 function cleanCloudActionResult(input: unknown) {
   if (typeof input !== 'object' || input === null) return undefined;
@@ -2926,6 +2925,7 @@ export function serve(opts: StartServerOpts = {}) {
   const autoTakeover = new AutoTakeoverController({
     enabled: loadFeatures().autoTakeover === true,
     onTakeover: async () => {
+      if (shuttingDown) return { ok: false, error: 'daemon shutting down' };
       const result = await launchOrMountDesktop({
         port: cdpPort,
         restartIfUnattached: true,
@@ -2947,8 +2947,10 @@ export function serve(opts: StartServerOpts = {}) {
     return tracked;
   }
 
+  const detectWakeGap = createWakeDetector();
   async function refreshRuntimeHealthInner() {
     try {
+      const wakeGapMs = detectWakeGap(Date.now(), performance.now());
       const [snapshot, cdpReachable] = await Promise.all([getProcessSnapshot(), isCdpUp(cdpPort)]);
       if (launchdStatusCache.at === 0) {
         try {
@@ -2986,7 +2988,7 @@ export function serve(opts: StartServerOpts = {}) {
         },
       });
       sharedRuntimeHealth = latestRuntimeHealth;
-      if (autoTakeoverAllowed && autoTakeover.getState().enabled) {
+      if (autoTakeoverAllowed && !shuttingDown && autoTakeover.getState().enabled) {
         void autoTakeover.observe({
           appRunning: latestRuntimeHealth.devinApp.status === 'running_attached' || latestRuntimeHealth.devinApp.status === 'running_unattached',
           pid: latestRuntimeHealth.devinApp.pid,
@@ -2994,6 +2996,7 @@ export function serve(opts: StartServerOpts = {}) {
           cdpReachable,
           injectorState: injector.state,
           activeTurnsCount,
+          wakeGapMs,
         }).catch((e) => console.error(`auto-takeover observe failed: ${e instanceof Error ? e.message : String(e)}`));
       }
     } catch (e) {
@@ -3103,25 +3106,30 @@ export function serve(opts: StartServerOpts = {}) {
   void refreshLiveSessions();
   void localStateViaWorker(localSessionsDbPath(), Math.floor(Date.now() / 1000)).catch(() => {});
   server.on('close', () => {
-    clearInterval(lagSampler);
-    clearInterval(notificationScanner);
-    clearInterval(continuityScanner);
-    clearInterval(cacheKeepaliveScanner);
-    clearInterval(officialCloudScanner);
-    clearInterval(middlewareTicker);
-    clearInterval(rescueScheduler);
-    clearInterval(runtimeHealthTicker);
-    try { injector.stop(); } catch {
-    }
-    for (const client of sseClients) {
-      try { client.end(); } catch {
+    const cleanupStep = (step: string, fn: () => unknown) => {
+      try { fn(); } catch (error) {
+        diagEvent('daemon.cleanup-step-error', { step, message: diagError(error) });
       }
-    }
-    sseClients.clear();
-    terminateDbWorker();
-    void stopRemoteServer();
-    try { stopAllCloudForwards(); } catch {
-    }
+    };
+    cleanupStep('lagSampler', () => clearInterval(lagSampler));
+    cleanupStep('notificationScanner', () => clearInterval(notificationScanner));
+    cleanupStep('continuityScanner', () => clearInterval(continuityScanner));
+    cleanupStep('cacheKeepaliveScanner', () => clearInterval(cacheKeepaliveScanner));
+    cleanupStep('officialCloudScanner', () => clearInterval(officialCloudScanner));
+    cleanupStep('middlewareTicker', () => clearInterval(middlewareTicker));
+    cleanupStep('rescueScheduler', () => clearInterval(rescueScheduler));
+    cleanupStep('runtimeHealthTicker', () => clearInterval(runtimeHealthTicker));
+    cleanupStep('injector.stop', () => injector.stop());
+    cleanupStep('sse-clients', () => {
+      for (const client of sseClients) {
+        try { client.end(); } catch {
+        }
+      }
+      sseClients.clear();
+    });
+    cleanupStep('db-worker', () => terminateDbWorker());
+    cleanupStep('remote-server', () => { void stopRemoteServer(); });
+    cleanupStep('cloud-forwards', () => stopAllCloudForwards());
   });
   let bridgeWarmTimer: ReturnType<typeof setTimeout> | null = null;
   server.on('close', () => {
@@ -3151,6 +3159,51 @@ export function serve(opts: StartServerOpts = {}) {
       process.exit(0);
     })();
   });
+  const shutdownWatchdogMs = Math.max(1_000, Number(process.env.DEVINPP_SHUTDOWN_WATCHDOG_MS ?? 10_000));
+  let shuttingDown = false;
+  const onShutdownSignal = (signal: 'SIGTERM' | 'SIGINT') => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    diagEvent('daemon.shutdown-requested', { signal });
+    let cleanupComplete = false;
+    // codex++ #2611: if any cleanup step hangs, force-exit instead of
+    // lingering as a half-dead process; the watchdog is cleared on success.
+    const watchdog = setTimeout(() => {
+      diagEvent('daemon.shutdown-watchdog-forced', { signal, cleanupComplete });
+      process.exit(1);
+    }, shutdownWatchdogMs);
+    watchdog.unref();
+    const finish = () => {
+      cleanupComplete = true;
+      clearTimeout(watchdog);
+      diagEvent('daemon.shutdown-complete', { signal });
+      process.exit(0);
+    };
+    // drain long-lived connections first so server.close() can complete
+    try {
+      for (const client of sseClients) {
+        try { client.end(); } catch {
+        }
+      }
+      sseClients.clear();
+    } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'sse-clients', message: diagError(error) });
+    }
+    try { server.closeIdleConnections?.(); } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'closeIdleConnections', message: diagError(error) });
+    }
+    try {
+      server.close((error?: Error) => {
+        if (error) diagEvent('daemon.cleanup-step-error', { step: 'server.close', message: diagError(error) });
+        finish();
+      });
+    } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'server.close', message: diagError(error) });
+      finish();
+    }
+  };
+  process.on('SIGTERM', () => onShutdownSignal('SIGTERM'));
+  process.on('SIGINT', () => onShutdownSignal('SIGINT'));
   server.listen(PORT, '127.0.0.1', () => {
     try {
       mkdirSync(ledgerDir, { recursive: true });

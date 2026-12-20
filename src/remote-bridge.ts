@@ -3,6 +3,8 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
+import { updateDevinppConfig } from './features.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 import { renderQrSvg, renderQrTerminal } from './qr.ts';
 
 export type RemoteScope = 'read' | 'steer' | 'create' | 'approve';
@@ -63,10 +65,8 @@ export function loadRemoteConfig(configPath = defaultConfigPath()): RemoteBridge
 }
 
 export function saveRemoteConfig(patch: Partial<RemoteBridgeConfig>, configPath = defaultConfigPath()): RemoteBridgeConfig {
-  let existing: any = {};
-  try { existing = JSON.parse(readFileSync(configPath, 'utf8')); } catch {}
   const next = sanitizeConfig({ ...loadRemoteConfig(configPath), ...patch });
-  atomicWriteJson(configPath, { ...existing, remoteBridge: next });
+  updateDevinppConfig((existing) => ({ ...existing, remoteBridge: next }), configPath);
   return next;
 }
 
@@ -156,13 +156,9 @@ export class RemoteBridgeStore {
   get configPath() { return this.#configPath; }
 
   #loadDevices() {
-    try {
-      const parsed = JSON.parse(readFileSync(this.#devicesPath, 'utf8'));
-      const rows = Array.isArray(parsed) ? parsed : parsed?.devices;
-      this.#devices = Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === 'string' && typeof row.tokenHash === 'string') : [];
-    } catch {
-      this.#devices = [];
-    }
+    const parsed = readJsonForUpdate(this.#devicesPath, null, (v) => isPlainJsonObject(v) || Array.isArray(v)) as any;
+    const rows = Array.isArray(parsed) ? parsed : parsed?.devices;
+    this.#devices = Array.isArray(rows) ? rows.filter((row) => row && typeof row.id === 'string' && typeof row.tokenHash === 'string') : [];
   }
 
   #saveDevices() {

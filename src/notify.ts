@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { devinppConfigPath, devinppDataDir } from './state-paths.ts';
+import { updateDevinppConfig } from './features.ts';
 
 function quoted(value: string) {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').slice(0, 220);
@@ -35,15 +36,10 @@ export function readWebhookConfig(path = configPath): WebhookConfig {
 }
 
 export function saveWebhookConfig(patch: WebhookConfig, path = configPath) {
-  const config = readConfig(path);
   const current = readWebhookConfig(path);
   const next = { ...current, ...patch };
   if (!next.url) delete next.url;
-  config.webhook = next;
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(config, null, 2));
-  renameSync(tmp, path);
+  updateDevinppConfig((existing) => ({ ...existing, webhook: next }), path);
   return next;
 }
 

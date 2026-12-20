@@ -226,7 +226,7 @@ export class InteractionBroker {
         fields,
         choices,
         settled: false,
-        timeout: setTimeout(() => this.#settle(id, 'timeout', fallback), ttl),
+        timeout: setTimeout(() => this.#settle(id, 'timeout', fallback), ttl).unref(),
       };
       this.#pending.set(id, entry);
       this.#onChange?.({ kind: 'enqueued', view });

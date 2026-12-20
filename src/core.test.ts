@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { readEvents, replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, buildDeltaExpression, compactHudState, HUD_RUNTIME_VERSION, findWorkbenchTarget } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, buildDeltaExpression, compactHudState, HUD_RUNTIME_VERSION, findWorkbenchTarget, CdpInjector } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -17,6 +17,7 @@ import { readDevinConfig, updateDevinConfig, discoverDevinBinaries, readCliBridg
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { connect as netConnect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
@@ -43,7 +44,7 @@ import { renderTranscriptMarkdown, renderUsageCsv, renderUsageMarkdown } from '.
 import { discoverWorkspaces, validateWorkspacePath } from './workspaces.ts';
 import { InteractionBroker, mapPermissionDecisions, parseElicitationRequest, validateElicitationResponse } from './interaction.ts';
 import { TurnRunner } from './turn-runner.ts';
-import { DEFAULT_FEATURES } from './features.ts';
+import { DEFAULT_FEATURES, updateDevinppConfig } from './features.ts';
 import { encodeQr, renderQrSvg, renderQrTerminal } from './qr.ts';
 import { classifyPrivateIpv4, isAllowedBindAddress, RemoteBridgeStore, requiredRemoteScope } from './remote-bridge.ts';
 import { DEFAULT_PED_POLICY, findMatchingFinishGate, loadPedPolicy, removeFinishGate, savePedPolicy, upsertFinishGate } from './ped-policy.ts';
@@ -59,7 +60,7 @@ import { officialCapabilities, officialCapabilitiesAsync } from './official.ts';
 import { findDevinDesktopMainProcess, assessRuntimeHealth } from './runtime-health.ts';
 import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
 import { selectMacosLaunchAction } from './desktop.ts';
-import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, MAX_RESTARTS_PER_HOUR } from './auto-takeover.ts';
+import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, createWakeDetector, MAX_RESTARTS_PER_HOUR, WAKE_GRACE_MS } from './auto-takeover.ts';
 import { servicePlist } from './service.ts';
 import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
@@ -69,6 +70,15 @@ let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
   nextPort += 1;
   return String(nextPort);
+}
+
+// Daemon children trap SIGTERM for graceful shutdown, so a bare kill() races
+// their final ledger writes; wait for exit before removing their directories.
+async function killAndWait(child: ReturnType<typeof spawn>) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill();
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 15_000))]);
 }
 
 function enableOfficialDaemon(home: string) {
@@ -4016,7 +4026,7 @@ test('HTTP API exposes search transcript analytics and export formats', { timeou
     assert.match(usageCsv.headers.get('content-type') ?? '', /text\/csv/);
     assert.match(await usageCsv.text(), /^id,kind,model/);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -4385,7 +4395,7 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
     for (let i = 0; i < 100 && !existsSync(files.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(readFileSync(files.close, 'utf8'), 'fake-interactive-session');
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -4535,7 +4545,7 @@ test('phase 12 API exposes PED chain review fleet hygiene and memory boundaries'
     assert.equal((await base('/api/memory?source=memory&name=..%2Fnote.md')).status, 404);
     assert.equal((await base('/api/memory?source=memory&name=%2Fetc%2Fpasswd')).status, 404);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
     rmSync(repoTemp, { recursive: true, force: true });
   }
@@ -4752,7 +4762,7 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
     assert.equal(revoke.status, 200);
     assert.equal((await remote('/api/state', { headers: { authorization: `Bearer ${fullToken}` } })).status, 401);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6448,7 +6458,7 @@ test('local session controls plans and broken-skills cleanup HTTP routes enforce
     assert.equal(existsSync(brokenPath), false);
     assert.equal(existsSync(join(skillDir, 'valid-skill', 'SKILL.md')), true);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6618,7 +6628,7 @@ test('daemon health endpoint is instant and stays responsive under concurrent he
     const warmMs = performance.now() - warmStart;
     assert.ok(warmMs < 500, `warm analytics took ${warmMs}ms`);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6669,6 +6679,198 @@ test('server close releases worker threads and timers cleanly', { timeout: 20_00
   assert.notEqual(exitCode, 'timeout', `close-test process did not exit: ${output}`);
   assert.ok(Date.now() - start < 12_000);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('SIGTERM runs ordered cleanup and exits 0 with shutdown diagnostics', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-sigterm-'));
+  mkdirSync(join(dir, '.local', 'share', 'devin', 'cli'), { recursive: true });
+  const port = testPort();
+  const script = join(dir, 'sigterm-test.mjs');
+  writeFileSync(script, `
+    const { serve } = await import(${JSON.stringify(join(process.cwd(), 'src/serve.ts'))});
+    const server = serve();
+    server.on('listening', () => console.log('listening'));
+  `);
+  const child = spawn(process.execPath, [script], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+      DEVINPP_SHUTDOWN_WATCHDOG_MS: '4000',
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19995',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    child.stdout.on('data', function onData(chunk) {
+      if (String(chunk).includes('listening')) { clearTimeout(timer); child.stdout.off('data', onData); resolve(undefined); }
+    });
+  });
+  const exitCode = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('timeout'); }, 10_000);
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    child.kill('SIGTERM');
+  });
+  assert.equal(exitCode, 0, `SIGTERM should exit 0 after cleanup: ${output}`);
+  const diagPath = join(dir, 'ledger', 'diagnostics.jsonl');
+  assert.ok(existsSync(diagPath), 'diagnostics log should exist');
+  const events = readFileSync(diagPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).event);
+  assert.ok(events.includes('daemon.shutdown-requested'), `expected shutdown-requested, got ${events.join(',')}`);
+  assert.ok(events.includes('daemon.shutdown-complete'), `expected shutdown-complete, got ${events.join(',')}`);
+  assert.ok(!events.includes('daemon.shutdown-watchdog-forced'), 'watchdog must not fire when cleanup completes');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('shutdown watchdog force-exits when a connection blocks cleanup', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-watchdog-'));
+  mkdirSync(join(dir, '.local', 'share', 'devin', 'cli'), { recursive: true });
+  const port = testPort();
+  const script = join(dir, 'watchdog-test.mjs');
+  writeFileSync(script, `
+    const { serve } = await import(${JSON.stringify(join(process.cwd(), 'src/serve.ts'))});
+    const server = serve();
+    server.on('listening', () => console.log('listening'));
+  `);
+  const child = spawn(process.execPath, [script], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+      DEVINPP_SHUTDOWN_WATCHDOG_MS: '2000',
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19996',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    child.stdout.on('data', function onData(chunk) {
+      if (String(chunk).includes('listening')) { clearTimeout(timer); child.stdout.off('data', onData); resolve(undefined); }
+    });
+  });
+  // a socket holding a partial request keeps server.close() from completing
+  const socket = netConnect(Number(port), '127.0.0.1');
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.write('GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+  const exitCode = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('timeout'); }, 10_000);
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    child.kill('SIGTERM');
+  });
+  socket.destroy();
+  assert.equal(exitCode, 1, `watchdog should force-exit with code 1: ${output}`);
+  const events = readFileSync(join(dir, 'ledger', 'diagnostics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).event);
+  assert.ok(events.includes('daemon.shutdown-watchdog-forced'), `expected watchdog event, got ${events.join(',')}`);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('corrupt state file is preserved and mutation proceeds from defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-corrupt-'));
+  const configFile = join(dir, 'config.json');
+  writeFileSync(configFile, '{not valid json!!!');
+  const next = updateDevinppConfig((existing) => ({ ...existing, features: { ...DEFAULT_FEATURES, hud: false } }), configFile);
+  assert.equal(next.features.hud, false);
+  const backups = readdirSync(dir).filter((f) => f.startsWith('config.json.corrupt-'));
+  assert.equal(backups.length, 1, 'corrupt original must be preserved');
+  assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), '{not valid json!!!');
+  // a second mutation keeps working and does not re-backup the same corrupt content
+  updateDevinppConfig((existing) => ({ ...existing, other: 1 }), configFile);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('config.json.corrupt-')).length, 1);
+  const final = JSON.parse(readFileSync(configFile, 'utf8'));
+  assert.equal(final.features.hud, false);
+  assert.equal(final.other, 1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('wrong-shape state file is preserved and mutation proceeds from defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-shape-'));
+  const queueFile = join(dir, 'queue.json');
+  writeFileSync(queueFile, '"definitely not an array"');
+  const item = addQueueItem(queueFile, 's1', 'hello');
+  assert.equal(item.sessionId, 's1');
+  const backups = readdirSync(dir).filter((f) => f.startsWith('queue.json.corrupt-'));
+  assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), '"definitely not an array"');
+  assert.equal(readQueue(queueFile).length, 1);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('unreadable state file aborts the mutation and is never overwritten', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-eperm-'));
+  const configFile = join(dir, 'config.json');
+  const queueFile = join(dir, 'queue.json');
+  const originalConfig = '{"features":{"hud":true}}';
+  const originalQueue = JSON.stringify([{ id: 'q-1', sessionId: 's1', text: 'keep', state: 'pending' }]);
+  writeFileSync(configFile, originalConfig);
+  writeFileSync(queueFile, originalQueue);
+  chmodSync(configFile, 0o000);
+  chmodSync(queueFile, 0o000);
+  try {
+    assert.throws(() => updateDevinppConfig((existing) => ({ ...existing, injected: true }), configFile), /EACCES|EPERM/);
+    assert.throws(() => addQueueItem(queueFile, 's1', 'should not land'), /EACCES|EPERM/);
+  } finally {
+    chmodSync(configFile, 0o600);
+    chmodSync(queueFile, 0o600);
+  }
+  assert.equal(readFileSync(configFile, 'utf8'), originalConfig, 'config must be untouched after a read error');
+  assert.equal(readFileSync(queueFile, 'utf8'), originalQueue, 'queue must be untouched after a read error');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('CdpInjector dedupes overlapping ticks and an in-flight tick cannot outlive stop()', async () => {
+  let targetRequests = 0;
+  const fakeCdp = createServer((_req, res) => {
+    targetRequests += 1;
+    res.end(JSON.stringify([{ type: 'page', url: 'vscode-file://workbench', webSocketDebuggerUrl: 'ws://127.0.0.1:1/dead' }]));
+  });
+  await new Promise((resolve) => fakeCdp.listen(0, '127.0.0.1', () => resolve(undefined)));
+  try {
+    const port = (fakeCdp.address() as { port: number }).port;
+    const slowState = async () => { await new Promise((resolve) => setTimeout(resolve, 60)); return {}; };
+    const injector = new CdpInjector(port, slowState);
+
+    const first = injector.tick();
+    const overlapStart = Date.now();
+    await injector.tick();
+    assert.ok(Date.now() - overlapStart < 50, 'overlapping tick must return current state without doing work');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(targetRequests, 1, 'overlapping tick must not probe CDP twice');
+    await first;
+
+    // stop() mid-flight: the surviving tick must not reopen a socket or overwrite 'detached'
+    const inFlight = injector.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    injector.stop();
+    const stateAfter = await inFlight;
+    assert.equal(stateAfter, 'detached');
+    assert.equal(injector.state, 'detached', 'an orphaned tick must not resurrect the injector state');
+  } finally {
+    fakeCdp.close();
+  }
 });
 
 test('findDevinDesktopMainProcess selects only the main Electron process', () => {
@@ -6798,6 +7000,58 @@ test('AutoTakeoverController enforces grace, consecutive misses, pauses, and bac
   assert.equal(state3.status, 'ready');
   controller3.setEnabled(false);
   assert.equal((await controller3.observe(running)).status, 'off');
+});
+
+test('wake detector fires on wall-vs-mono skew and on wall gap, not on normal ticks', () => {
+  const detect = createWakeDetector();
+  assert.equal(detect(0, 0), 0);
+  assert.equal(detect(4_000, 4_000), 0);
+  assert.equal(detect(8_500, 8_400), 0);
+  // sleep signature: wall clock jumped 2 minutes while monotonic only ticked ~4s
+  const gap = detect(128_500, 12_400);
+  assert.ok(gap > 0, 'wall-vs-mono skew should be detected as a wake');
+  assert.equal(detect(132_500, 16_400), 0);
+  // platform where monotonic ticks through sleep: wall gap alone still detects
+  assert.ok(detect(232_500, 116_400) > 0, 'large wall gap should be detected as a wake');
+  const strict = createWakeDetector({ minSkewMs: 60_000, minGapMs: 300_000 });
+  assert.equal(strict(0, 0), 0);
+  assert.equal(strict(30_000, 5_000), 0);
+  assert.ok(strict(400_000, 10_000) > 0);
+});
+
+test('AutoTakeoverController never accumulates misses during post-wake grace', async () => {
+  let nowMs = 1_000_000;
+  const takeovers: Array<{ pid: number; lstart: string }> = [];
+  const controller = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async (input) => { takeovers.push(input); return { ok: true }; },
+  });
+  const running = { appRunning: true, pid: 42, lstart: 'x', cdpReachable: false, injectorState: 'detached' as const, activeTurnsCount: 0 };
+
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 1);
+
+  nowMs += 120_000; // daemon ticks again right after a 2-minute sleep
+  const woken = await controller.observe({ ...running, wakeGapMs: 120_000 });
+  assert.equal(woken.status, 'watching');
+  assert.equal(woken.consecutiveUnattached, 0, 'misses must not accumulate inside wake grace');
+  assert.equal(woken.wakeGraceUntil, new Date(nowMs + WAKE_GRACE_MS).toISOString());
+
+  for (let i = 0; i < 5; i += 1) {
+    nowMs += 4_000;
+    const state = await controller.observe(running);
+    assert.equal(state.consecutiveUnattached, 0);
+    assert.equal(state.status, 'watching');
+  }
+  assert.equal(takeovers.length, 0, 'no takeover during post-wake grace');
+
+  nowMs += 12_000; // past the 30s grace window
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 1);
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 2);
+  const third = await controller.observe(running);
+  assert.equal(third.status, 'taking_over');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(takeovers.length, 1, 'takeover still works once grace expired and misses accumulate');
 });
 
 test('AutoTakeoverController backoff engages after hourly restart cap', async () => {
@@ -7093,7 +7347,7 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
     assert.equal(faviconRes.status, 200);
     assert.match(await faviconRes.text(), /rx="28" fill="#171717"/);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { devinppDataDir } from './state-paths.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
 export type TaskPriority = 'high' | 'normal' | 'low';
@@ -50,17 +51,11 @@ function normalizeTask(raw: any): TaskItem | null {
 }
 
 function readStore(): { nextNumber: number; items: TaskItem[] } {
-  const path = tasksPath();
-  if (!existsSync(path)) return { nextNumber: 1, items: [] };
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8'));
-    const items = Array.isArray(parsed?.items) ? parsed.items.map(normalizeTask).filter(Boolean) as TaskItem[] : [];
-    const maxNumber = items.reduce((max, t) => Math.max(max, t.number), 0);
-    const nextNumber = typeof parsed?.nextNumber === 'number' && parsed.nextNumber > maxNumber ? parsed.nextNumber : maxNumber + 1;
-    return { nextNumber, items };
-  } catch {
-    return { nextNumber: 1, items: [] };
-  }
+  const parsed = readJsonForUpdate(tasksPath(), {} as { nextNumber?: number; items?: unknown[] }, isPlainJsonObject);
+  const items = Array.isArray(parsed?.items) ? parsed.items.map(normalizeTask).filter(Boolean) as TaskItem[] : [];
+  const maxNumber = items.reduce((max, t) => Math.max(max, t.number), 0);
+  const nextNumber = typeof parsed?.nextNumber === 'number' && parsed.nextNumber > maxNumber ? parsed.nextNumber : maxNumber + 1;
+  return { nextNumber, items };
 }
 
 function writeStore(store: { nextNumber: number; items: TaskItem[] }) {

@@ -1,5 +1,6 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { devinppDataDir } from './state-paths.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 import { dirname, join } from 'node:path';
 
 export interface UnreadSessionState {
@@ -62,11 +63,7 @@ function writeState(path: string, state: UnreadState) {
 }
 
 export function readUnreadMap(path = unreadStatePath()): UnreadState {
-  try {
-    return normalize(JSON.parse(readFileSync(path, 'utf8')));
-  } catch {
-    return { updatedAt: new Date(0).toISOString(), sessions: {} };
-  }
+  return normalize(readJsonForUpdate(path, {}, isPlainJsonObject));
 }
 
 export function setSessionUnread(sessionId: string, unread: boolean, path = unreadStatePath()): UnreadState {

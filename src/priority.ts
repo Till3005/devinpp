@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { devinppDataDir } from './state-paths.ts';
+import { isPlainJsonObject, readJsonForUpdate } from './json-store.ts';
 
 export const DEFAULT_SESSION_PRIORITY = 50;
 
@@ -17,14 +18,10 @@ export function normalizePriority(value: unknown, fallback = DEFAULT_SESSION_PRI
 }
 
 export function readSessionPriorities(path = prioritiesPath()): SessionPriorities {
-  try {
-    const raw = JSON.parse(readFileSync(path, 'utf8'));
-    const out: SessionPriorities = {};
-    for (const [id, value] of Object.entries(raw ?? {})) out[id] = normalizePriority(value);
-    return out;
-  } catch {
-    return {};
-  }
+  const raw = readJsonForUpdate(path, {} as Record<string, unknown>, isPlainJsonObject);
+  const out: SessionPriorities = {};
+  for (const [id, value] of Object.entries(raw ?? {})) out[id] = normalizePriority(value);
+  return out;
 }
 
 export function writeSessionPriorities(priorities: SessionPriorities, path = prioritiesPath()) {
