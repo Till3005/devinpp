@@ -3106,25 +3106,30 @@ export function serve(opts: StartServerOpts = {}) {
   void refreshLiveSessions();
   void localStateViaWorker(localSessionsDbPath(), Math.floor(Date.now() / 1000)).catch(() => {});
   server.on('close', () => {
-    clearInterval(lagSampler);
-    clearInterval(notificationScanner);
-    clearInterval(continuityScanner);
-    clearInterval(cacheKeepaliveScanner);
-    clearInterval(officialCloudScanner);
-    clearInterval(middlewareTicker);
-    clearInterval(rescueScheduler);
-    clearInterval(runtimeHealthTicker);
-    try { injector.stop(); } catch {
-    }
-    for (const client of sseClients) {
-      try { client.end(); } catch {
+    const cleanupStep = (step: string, fn: () => unknown) => {
+      try { fn(); } catch (error) {
+        diagEvent('daemon.cleanup-step-error', { step, message: diagError(error) });
       }
-    }
-    sseClients.clear();
-    terminateDbWorker();
-    void stopRemoteServer();
-    try { stopAllCloudForwards(); } catch {
-    }
+    };
+    cleanupStep('lagSampler', () => clearInterval(lagSampler));
+    cleanupStep('notificationScanner', () => clearInterval(notificationScanner));
+    cleanupStep('continuityScanner', () => clearInterval(continuityScanner));
+    cleanupStep('cacheKeepaliveScanner', () => clearInterval(cacheKeepaliveScanner));
+    cleanupStep('officialCloudScanner', () => clearInterval(officialCloudScanner));
+    cleanupStep('middlewareTicker', () => clearInterval(middlewareTicker));
+    cleanupStep('rescueScheduler', () => clearInterval(rescueScheduler));
+    cleanupStep('runtimeHealthTicker', () => clearInterval(runtimeHealthTicker));
+    cleanupStep('injector.stop', () => injector.stop());
+    cleanupStep('sse-clients', () => {
+      for (const client of sseClients) {
+        try { client.end(); } catch {
+        }
+      }
+      sseClients.clear();
+    });
+    cleanupStep('db-worker', () => terminateDbWorker());
+    cleanupStep('remote-server', () => { void stopRemoteServer(); });
+    cleanupStep('cloud-forwards', () => stopAllCloudForwards());
   });
   let bridgeWarmTimer: ReturnType<typeof setTimeout> | null = null;
   server.on('close', () => {
@@ -3154,6 +3159,51 @@ export function serve(opts: StartServerOpts = {}) {
       process.exit(0);
     })();
   });
+  const shutdownWatchdogMs = Math.max(1_000, Number(process.env.DEVINPP_SHUTDOWN_WATCHDOG_MS ?? 10_000));
+  let shuttingDown = false;
+  const onShutdownSignal = (signal: 'SIGTERM' | 'SIGINT') => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    diagEvent('daemon.shutdown-requested', { signal });
+    let cleanupComplete = false;
+    // codex++ #2611: if any cleanup step hangs, force-exit instead of
+    // lingering as a half-dead process; the watchdog is cleared on success.
+    const watchdog = setTimeout(() => {
+      diagEvent('daemon.shutdown-watchdog-forced', { signal, cleanupComplete });
+      process.exit(1);
+    }, shutdownWatchdogMs);
+    watchdog.unref();
+    const finish = () => {
+      cleanupComplete = true;
+      clearTimeout(watchdog);
+      diagEvent('daemon.shutdown-complete', { signal });
+      process.exit(0);
+    };
+    // drain long-lived connections first so server.close() can complete
+    try {
+      for (const client of sseClients) {
+        try { client.end(); } catch {
+        }
+      }
+      sseClients.clear();
+    } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'sse-clients', message: diagError(error) });
+    }
+    try { server.closeIdleConnections?.(); } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'closeIdleConnections', message: diagError(error) });
+    }
+    try {
+      server.close((error?: Error) => {
+        if (error) diagEvent('daemon.cleanup-step-error', { step: 'server.close', message: diagError(error) });
+        finish();
+      });
+    } catch (error) {
+      diagEvent('daemon.cleanup-step-error', { step: 'server.close', message: diagError(error) });
+      finish();
+    }
+  };
+  process.on('SIGTERM', () => onShutdownSignal('SIGTERM'));
+  process.on('SIGINT', () => onShutdownSignal('SIGINT'));
   server.listen(PORT, '127.0.0.1', () => {
     try {
       mkdirSync(ledgerDir, { recursive: true });

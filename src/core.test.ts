@@ -17,6 +17,7 @@ import { readDevinConfig, updateDevinConfig, discoverDevinBinaries, readCliBridg
 import { MiddlewareHost, DEVINPLUS_API_VERSION } from './middleware.ts';
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { connect as netConnect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
@@ -69,6 +70,15 @@ let nextPort = 20_000 + (process.pid % 20_000);
 function testPort() {
   nextPort += 1;
   return String(nextPort);
+}
+
+// Daemon children trap SIGTERM for graceful shutdown, so a bare kill() races
+// their final ledger writes; wait for exit before removing their directories.
+async function killAndWait(child: ReturnType<typeof spawn>) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill();
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 15_000))]);
 }
 
 function enableOfficialDaemon(home: string) {
@@ -4016,7 +4026,7 @@ test('HTTP API exposes search transcript analytics and export formats', { timeou
     assert.match(usageCsv.headers.get('content-type') ?? '', /text\/csv/);
     assert.match(await usageCsv.text(), /^id,kind,model/);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -4385,7 +4395,7 @@ test('HTTP API exposes create options interactive inbox responses and turns', { 
     for (let i = 0; i < 100 && !existsSync(files.close); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(readFileSync(files.close, 'utf8'), 'fake-interactive-session');
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -4535,7 +4545,7 @@ test('phase 12 API exposes PED chain review fleet hygiene and memory boundaries'
     assert.equal((await base('/api/memory?source=memory&name=..%2Fnote.md')).status, 404);
     assert.equal((await base('/api/memory?source=memory&name=%2Fetc%2Fpasswd')).status, 404);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
     rmSync(repoTemp, { recursive: true, force: true });
   }
@@ -4752,7 +4762,7 @@ test('remote HTTP bridge enforces pairing scopes admin denial workspace boundary
     assert.equal(revoke.status, 200);
     assert.equal((await remote('/api/state', { headers: { authorization: `Bearer ${fullToken}` } })).status, 401);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6448,7 +6458,7 @@ test('local session controls plans and broken-skills cleanup HTTP routes enforce
     assert.equal(existsSync(brokenPath), false);
     assert.equal(existsSync(join(skillDir, 'valid-skill', 'SKILL.md')), true);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6618,7 +6628,7 @@ test('daemon health endpoint is instant and stays responsive under concurrent he
     const warmMs = performance.now() - warmStart;
     assert.ok(warmMs < 500, `warm analytics took ${warmMs}ms`);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -6668,6 +6678,113 @@ test('server close releases worker threads and timers cleanly', { timeout: 20_00
   });
   assert.notEqual(exitCode, 'timeout', `close-test process did not exit: ${output}`);
   assert.ok(Date.now() - start < 12_000);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('SIGTERM runs ordered cleanup and exits 0 with shutdown diagnostics', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-sigterm-'));
+  mkdirSync(join(dir, '.local', 'share', 'devin', 'cli'), { recursive: true });
+  const port = testPort();
+  const script = join(dir, 'sigterm-test.mjs');
+  writeFileSync(script, `
+    const { serve } = await import(${JSON.stringify(join(process.cwd(), 'src/serve.ts'))});
+    const server = serve();
+    server.on('listening', () => console.log('listening'));
+  `);
+  const child = spawn(process.execPath, [script], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+      DEVINPP_SHUTDOWN_WATCHDOG_MS: '4000',
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19995',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    child.stdout.on('data', function onData(chunk) {
+      if (String(chunk).includes('listening')) { clearTimeout(timer); child.stdout.off('data', onData); resolve(undefined); }
+    });
+  });
+  const exitCode = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('timeout'); }, 10_000);
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    child.kill('SIGTERM');
+  });
+  assert.equal(exitCode, 0, `SIGTERM should exit 0 after cleanup: ${output}`);
+  const diagPath = join(dir, 'ledger', 'diagnostics.jsonl');
+  assert.ok(existsSync(diagPath), 'diagnostics log should exist');
+  const events = readFileSync(diagPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).event);
+  assert.ok(events.includes('daemon.shutdown-requested'), `expected shutdown-requested, got ${events.join(',')}`);
+  assert.ok(events.includes('daemon.shutdown-complete'), `expected shutdown-complete, got ${events.join(',')}`);
+  assert.ok(!events.includes('daemon.shutdown-watchdog-forced'), 'watchdog must not fire when cleanup completes');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('shutdown watchdog force-exits when a connection blocks cleanup', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'devinpp-watchdog-'));
+  mkdirSync(join(dir, '.local', 'share', 'devin', 'cli'), { recursive: true });
+  const port = testPort();
+  const script = join(dir, 'watchdog-test.mjs');
+  writeFileSync(script, `
+    const { serve } = await import(${JSON.stringify(join(process.cwd(), 'src/serve.ts'))});
+    const server = serve();
+    server.on('listening', () => console.log('listening'));
+  `);
+  const child = spawn(process.execPath, [script], {
+    env: {
+      ...process.env,
+      HOME: dir,
+      DEVINPP_PORT: port,
+      DEVINPP_LEDGER_DIR: join(dir, 'ledger'),
+      DEVINPP_SHUTDOWN_WATCHDOG_MS: '2000',
+      DEVINPP_RESCUE_SCAN_MS: '60000',
+      DEVINPP_CONTINUITY_SCAN_MS: '60000',
+      DEVINPP_NOTIFY_SCAN_MS: '60000',
+      DEVINPP_CACHE_KEEPALIVE_SCAN_MS: '60000',
+      DEVINPP_CLOUD_OFFICIAL_SCAN_MS: '60000',
+      DEVINPP_MIDDLEWARE_TICK_MS: '60000',
+      DEVINPP_CDP_PORT: '19996',
+      DEVINPP_NOTIFY: '0',
+      DEVIN_BIN: join(process.cwd(), 'fixtures', 'fake-acp-cooldown.mjs'),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { output += chunk.toString(); });
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    child.stdout.on('data', function onData(chunk) {
+      if (String(chunk).includes('listening')) { clearTimeout(timer); child.stdout.off('data', onData); resolve(undefined); }
+    });
+  });
+  // a socket holding a partial request keeps server.close() from completing
+  const socket = netConnect(Number(port), '127.0.0.1');
+  await new Promise((resolve) => socket.once('connect', resolve));
+  socket.write('GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n');
+  const exitCode = await new Promise((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('timeout'); }, 10_000);
+    child.on('exit', (code) => { clearTimeout(timer); resolve(code); });
+    child.kill('SIGTERM');
+  });
+  socket.destroy();
+  assert.equal(exitCode, 1, `watchdog should force-exit with code 1: ${output}`);
+  const events = readFileSync(join(dir, 'ledger', 'diagnostics.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).event);
+  assert.ok(events.includes('daemon.shutdown-watchdog-forced'), `expected watchdog event, got ${events.join(',')}`);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -7145,7 +7262,7 @@ test('daemon doctor health and auto-takeover HTTP routes work locally', { timeou
     assert.equal(faviconRes.status, 200);
     assert.match(await faviconRes.text(), /rx="28" fill="#171717"/);
   } finally {
-    child.kill();
+    await killAndWait(child);
     rmSync(dir, { recursive: true, force: true });
   }
 });
