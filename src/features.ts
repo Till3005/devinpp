@@ -29,7 +29,7 @@ export const DEFAULT_FEATURES: Features = {
   autoWatch: true,
   autoResume: true,
   autoApproveSafeTools: true,
-  pasteFix: true,
+  pasteFix: false,
   cacheKeepalive: false,
   cloudOfficial: true,
   autoTakeover: false,

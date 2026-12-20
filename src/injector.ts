@@ -534,36 +534,6 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   let cur = {};
   window.__devinppPasteFixState = cur;
   window.__devinppCmdPaletteState = cur;
-  if (!window.__devinppPasteFixInstalled) {
-    window.__devinppPasteFixInstalled = true;
-    document.addEventListener('paste', (event) => {
-      if (event.__devinppSynthetic) return;
-      const current = window.__devinppPasteFixState;
-      if (!current || !current.features || current.features.pasteFix === false) return;
-      const cd = event.clipboardData;
-      if (!cd) return;
-      // plain-text-only pastes (the common case) and file pastes (intentional
-      // attachments) must pass through native handling untouched.
-      const types = Array.from(cd.types || []);
-      if (types.length === 0 || types.includes('Files')) return;
-      if (!types.includes('text/html') && !types.includes('text/rtf')) return;
-      if (cd.files && cd.files.length > 0) return;
-      const text = cd.getData('text/plain');
-      if (typeof text !== 'string' || text.length === 0 || text.length > 20000) return;
-      // rich-text paste without files: downgrade to plain text by re-dispatching
-      // a synthetic plain-only paste at the real target, so the editor's own
-      // pipeline (slate) inserts it natively instead of the rich original.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      try {
-        const dt = new DataTransfer();
-        dt.setData('text/plain', text);
-        const pasteEv = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
-        pasteEv.__devinppSynthetic = true;
-        (event.target || document).dispatchEvent(pasteEv);
-      } catch (e) {}
-    }, true);
-  }
   function fmtStatusNum(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\\.0$/, '') + 'k' : String(n); }
   function commandPort() {
     return (window.__devinppCmdPaletteState && window.__devinppCmdPaletteState.port) || (cur && cur.port) || 3426;
