@@ -978,6 +978,16 @@ function mergePassiveMetrics(usage: ReturnType<typeof aggregateUsageEvents>, pas
   }
   usage.context.postCompactionCompleteTurns = Math.max(usage.context.postCompactionCompleteTurns, passive.postCompactionCompleteTurns);
   usage.context.postCompactionOutputTokens = Math.max(usage.context.postCompactionOutputTokens, passive.postCompactionOutputTokens);
+  // per-day activity: ledger agent_stopped coverage is sparse, so take the
+  // larger of the two observers per field (same max-merge semantics as totals)
+  usage.days ??= {};
+  for (const [day, row] of Object.entries(passive.days ?? {})) {
+    const cur = usage.days[day] ??= { turns: 0, input: 0, output: 0, cache: 0, acu: null };
+    cur.turns = Math.max(cur.turns, row.turns);
+    cur.input = Math.max(cur.input, row.input);
+    cur.output = Math.max(cur.output, row.output);
+    cur.cache = Math.max(cur.cache, row.cache);
+  }
   (usage as any).recent10m = passive.recent10m;
   return usage;
 }

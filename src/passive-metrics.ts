@@ -34,6 +34,7 @@ export interface PassiveMetrics {
   latestTps: number | null;
   modelUsage: PassiveModelUsage[];
   modelUsage24h: PassiveModelUsage[];
+  days: Record<string, { turns: number; input: number; output: number; cache: number }>;
   recent10m: BurnWindowMetrics;
 }
 
@@ -154,9 +155,17 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
   const modelUsageMap = new Map<string, PassiveModelUsage>();
   const modelUsage24hMap = new Map<string, PassiveModelUsage>();
   const cutoff24h = nowSec - 86400;
+  const days: PassiveMetrics['days'] = {};
   for (const message of operationalAssistants) {
     addModelUsage(modelUsageMap, message);
     if (message.createdAt >= cutoff24h) addModelUsage(modelUsage24hMap, message);
+    if (!Number.isFinite(message.createdAt) || message.createdAt <= 0) continue;
+    const day = new Date(message.createdAt * 1000).toISOString().slice(0, 10);
+    const row = days[day] ??= { turns: 0, input: 0, output: 0, cache: 0 };
+    row.turns += 1;
+    row.input += numberOrNull(message.metrics?.input_tokens) ?? 0;
+    row.output += numberOrNull(message.metrics?.output_tokens) ?? 0;
+    row.cache += numberOrNull(message.metrics?.cache_read_tokens) ?? 0;
   }
   const firstAt = windowRows.length ? Math.min(...windowRows.map((m) => m.createdAt)) : null;
   const latestAt = windowRows.length ? Math.max(...windowRows.map((m) => m.createdAt)) : null;
@@ -181,6 +190,7 @@ export function analyzePassiveMessages(rows: PassiveMessageRow[], nowSec = Math.
     latestTps: numberOrNull(operationalAssistants.at(-1)?.metrics?.tokens_per_sec),
     modelUsage: [...modelUsageMap.values()],
     modelUsage24h: [...modelUsage24hMap.values()],
+    days,
     recent10m: {
       windowSec,
       turns: windowRows.length,

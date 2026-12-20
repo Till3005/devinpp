@@ -7626,14 +7626,14 @@ test('cli-bridge handles empty mcp list and missing binary cleanly', async () =>
   }
 });
 
-test('phase i: unified app uses d2 offline-only drag strip, magpie space behavior, and 360x440 glass tray panel', () => {
+test('phase i: unified app uses d2 offline-only drag strip, magpie space behavior, and 440x660 glass tray panel', () => {
   const swift = readFileSync(join(process.cwd(), 'scripts', 'devinpp-app.swift'), 'utf8');
   assert.match(swift, /offlineDragStrip/);
   assert.match(swift, /offlineDragStrip\?\.isHidden = true/);
   assert.match(swift, /didFailProvisionalNavigation/);
   assert.match(swift, /moveToActiveSpace/);
   assert.match(swift, /fullScreenPrimary/);
-  assert.ok(swift.includes('TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 440)'), 'tray glass panel is 360x440');
+  assert.ok(swift.includes('TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 660)'), 'tray glass panel is 440x660');
   assert.match(swift, /trayPanel\.isOpaque = false/, 'tray panel is non-opaque so the desktop refracts through');
   assert.match(swift, /trayPanel\.backgroundColor = \.clear/, 'tray panel background is clear');
   assert.match(swift, /effect\.state = \.active/, 'tray vibrancy is pinned active');
