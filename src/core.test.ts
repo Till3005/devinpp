@@ -59,7 +59,7 @@ import { officialCapabilities, officialCapabilitiesAsync } from './official.ts';
 import { findDevinDesktopMainProcess, assessRuntimeHealth } from './runtime-health.ts';
 import { DiagnosticsLog, normalizeDiagnosticsClientEvent, tailDiagnosticsEntries } from './diagnostics-log.ts';
 import { selectMacosLaunchAction } from './desktop.ts';
-import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, MAX_RESTARTS_PER_HOUR } from './auto-takeover.ts';
+import { AutoTakeoverController, CONSECUTIVE_FAILS_BEFORE_TAKEOVER, createWakeDetector, MAX_RESTARTS_PER_HOUR, WAKE_GRACE_MS } from './auto-takeover.ts';
 import { servicePlist } from './service.ts';
 import type { DevinProcessEntry, LogForensicsReport, ProcessHealthReport, SecretAuditReport, SecretExposureMatch, SkillCleanupResult, SkillProviderHealth, SkillsHealthReport } from './diagnostics.ts';
 
@@ -6798,6 +6798,58 @@ test('AutoTakeoverController enforces grace, consecutive misses, pauses, and bac
   assert.equal(state3.status, 'ready');
   controller3.setEnabled(false);
   assert.equal((await controller3.observe(running)).status, 'off');
+});
+
+test('wake detector fires on wall-vs-mono skew and on wall gap, not on normal ticks', () => {
+  const detect = createWakeDetector();
+  assert.equal(detect(0, 0), 0);
+  assert.equal(detect(4_000, 4_000), 0);
+  assert.equal(detect(8_500, 8_400), 0);
+  // sleep signature: wall clock jumped 2 minutes while monotonic only ticked ~4s
+  const gap = detect(128_500, 12_400);
+  assert.ok(gap > 0, 'wall-vs-mono skew should be detected as a wake');
+  assert.equal(detect(132_500, 16_400), 0);
+  // platform where monotonic ticks through sleep: wall gap alone still detects
+  assert.ok(detect(232_500, 116_400) > 0, 'large wall gap should be detected as a wake');
+  const strict = createWakeDetector({ minSkewMs: 60_000, minGapMs: 300_000 });
+  assert.equal(strict(0, 0), 0);
+  assert.equal(strict(30_000, 5_000), 0);
+  assert.ok(strict(400_000, 10_000) > 0);
+});
+
+test('AutoTakeoverController never accumulates misses during post-wake grace', async () => {
+  let nowMs = 1_000_000;
+  const takeovers: Array<{ pid: number; lstart: string }> = [];
+  const controller = new AutoTakeoverController({
+    enabled: true,
+    now: () => nowMs,
+    onTakeover: async (input) => { takeovers.push(input); return { ok: true }; },
+  });
+  const running = { appRunning: true, pid: 42, lstart: 'x', cdpReachable: false, injectorState: 'detached' as const, activeTurnsCount: 0 };
+
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 1);
+
+  nowMs += 120_000; // daemon ticks again right after a 2-minute sleep
+  const woken = await controller.observe({ ...running, wakeGapMs: 120_000 });
+  assert.equal(woken.status, 'watching');
+  assert.equal(woken.consecutiveUnattached, 0, 'misses must not accumulate inside wake grace');
+  assert.equal(woken.wakeGraceUntil, new Date(nowMs + WAKE_GRACE_MS).toISOString());
+
+  for (let i = 0; i < 5; i += 1) {
+    nowMs += 4_000;
+    const state = await controller.observe(running);
+    assert.equal(state.consecutiveUnattached, 0);
+    assert.equal(state.status, 'watching');
+  }
+  assert.equal(takeovers.length, 0, 'no takeover during post-wake grace');
+
+  nowMs += 12_000; // past the 30s grace window
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 1);
+  assert.equal((await controller.observe(running)).consecutiveUnattached, 2);
+  const third = await controller.observe(running);
+  assert.equal(third.status, 'taking_over');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(takeovers.length, 1, 'takeover still works once grace expired and misses accumulate');
 });
 
 test('AutoTakeoverController backoff engages after hourly restart cap', async () => {

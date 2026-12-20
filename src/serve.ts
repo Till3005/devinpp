@@ -23,7 +23,7 @@ import { decorateProbeState, probeBackoffAt, probeSessionIds, readProbeState, re
 import { DatabaseSync } from 'node:sqlite';
 import { serviceStatus, serviceStatusAsync, installService, portOwners, portSquatterKind } from './service.ts';
 import { assessRuntimeHealth, type RuntimeHealthReport } from './runtime-health.ts';
-import { AutoTakeoverController } from './auto-takeover.ts';
+import { AutoTakeoverController, createWakeDetector } from './auto-takeover.ts';
 import { activateDesktop, isCdpUp, launchOrMountDesktop } from './desktop.ts';
 import { buildProofs } from './proofs.ts';
 import { readCliBridgeSnapshot, warmCliBridgeSnapshot, peekCliBridgeSnapshot, launchSandboxedCliSession, updateDevinConfig, toggleMcpServer, addMcpServer, removeMcpServer, controlDevinDaemon, runPluginsOp, startCloudForward, stopCloudForward, stopAllCloudForwards } from './cli-bridge.ts';
@@ -2947,8 +2947,10 @@ export function serve(opts: StartServerOpts = {}) {
     return tracked;
   }
 
+  const detectWakeGap = createWakeDetector();
   async function refreshRuntimeHealthInner() {
     try {
+      const wakeGapMs = detectWakeGap(Date.now(), performance.now());
       const [snapshot, cdpReachable] = await Promise.all([getProcessSnapshot(), isCdpUp(cdpPort)]);
       if (launchdStatusCache.at === 0) {
         try {
@@ -2994,6 +2996,7 @@ export function serve(opts: StartServerOpts = {}) {
           cdpReachable,
           injectorState: injector.state,
           activeTurnsCount,
+          wakeGapMs,
         }).catch((e) => console.error(`auto-takeover observe failed: ${e instanceof Error ? e.message : String(e)}`));
       }
     } catch (e) {
