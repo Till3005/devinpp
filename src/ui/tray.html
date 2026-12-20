@@ -42,13 +42,33 @@
   html, body { background: transparent; }
   /* ambient aurora — glass must have something to refract; static for battery */
   body::before {
-    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -2;
     background:
       radial-gradient(ellipse 62% 48% at 18% -8%, rgba(38,99,235,.14), transparent 70%),
       radial-gradient(ellipse 48% 40% at 88% 12%, rgba(56,189,248,.08), transparent 70%),
       radial-gradient(ellipse 55% 45% at 50% 115%, rgba(79,70,229,.10), transparent 70%);
   }
   html.light body::before { opacity: .5; }
+  /* spec 2.4 top-down feathering scrim (degree 0.45): black anchored over the
+     top ~37%, smooth feather to a 0.18 floor so the bottom stays clear glass */
+  .scrim {
+    position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    background: linear-gradient(to bottom,
+      rgba(0,0,0,1.0) 0.0%, rgba(0,0,0,1.0) 36.9%, rgba(0,0,0,0.89) 40.9%,
+      rgba(0,0,0,0.787) 45.0%, rgba(0,0,0,0.69) 49.0%, rgba(0,0,0,0.6) 53.1%,
+      rgba(0,0,0,0.517) 57.1%, rgba(0,0,0,0.441) 61.2%, rgba(0,0,0,0.373) 65.3%,
+      rgba(0,0,0,0.314) 69.3%, rgba(0,0,0,0.263) 73.4%, rgba(0,0,0,0.223) 77.4%,
+      rgba(0,0,0,0.27) 81.5%, rgba(0,0,0,0.30) 85.5%, rgba(0,0,0,0.30) 100.0%);
+  }
+  html.light .scrim {
+    background: linear-gradient(to bottom,
+      rgba(255,255,255,0.96) 0.0%, rgba(255,255,255,0.96) 36.9%, rgba(255,255,255,0.85) 40.9%,
+      rgba(255,255,255,0.76) 45.0%, rgba(255,255,255,0.66) 49.0%, rgba(255,255,255,0.58) 53.1%,
+      rgba(255,255,255,0.5) 57.1%, rgba(255,255,255,0.42) 61.2%, rgba(255,255,255,0.36) 65.3%,
+      rgba(255,255,255,0.3) 69.3%, rgba(255,255,255,0.25) 73.4%, rgba(255,255,255,0.21) 77.4%,
+      rgba(255,255,255,0.25) 81.5%, rgba(255,255,255,0.28) 85.5%, rgba(255,255,255,0.28) 100.0%);
+  }
+  @media (prefers-reduced-transparency: reduce) { .scrim { background: rgb(20,20,22); } html.light .scrim { background: rgb(252,252,252); } }
   body {
     font: 12px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
     color: var(--fg); -webkit-font-smoothing: antialiased;
@@ -142,6 +162,7 @@
 </style>
 </head>
 <body>
+<div class="scrim"></div>
 <div class="p-head">
   <span class="brand"><svg viewBox="0 0 128 128" fill="currentColor"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></svg>Devin++</span>
   <span class="status-chip" id="status-chip"><span class="dot off"></span>…</span>

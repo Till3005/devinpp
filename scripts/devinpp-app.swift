@@ -144,22 +144,41 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
     // only backdrop layer. state = .active is load-bearing — the LG spec documents
     // that inactive-state material flattens, and the panel resigns key on every
     // outside click before it closes, so followsWindowActiveState would die flat.
-    let effect = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 440))
-    effect.material = .popover
-    effect.blendingMode = .behindWindow
-    effect.state = .active
+    // TRAY_MATERIAL env picks the backdrop for tuning: none|popover|hudWindow|
+    // toolTip|contentBackground|underWindowBackground|fullScreenUI|menu
+    let frame = NSRect(x: 0, y: 0, width: 360, height: 440)
+    let root: NSView
+    let matName = ProcessInfo.processInfo.environment["TRAY_MATERIAL"] ?? "none"
+    if matName == "none" {
+      root = NSView(frame: frame)
+    } else {
+      let effect = NSVisualEffectView(frame: frame)
+      effect.material = [
+        "popover": NSVisualEffectView.Material.popover,
+        "hudWindow": .hudWindow,
+        "toolTip": .toolTip,
+        "contentBackground": .contentBackground,
+        "underWindowBackground": .underWindowBackground,
+        "fullScreenUI": .fullScreenUI,
+        "menu": .menu,
+      ][matName] ?? .popover
+      effect.blendingMode = .behindWindow
+      effect.state = .active
+      root = effect
+    }
     // continuous 13px corner + the spec's material-fallback 0.5pt outline
-    effect.wantsLayer = true
-    effect.layer?.cornerRadius = 13
-    effect.layer?.cornerCurve = .continuous
-    effect.layer?.masksToBounds = true
-    effect.layer?.borderWidth = 0.5
-    effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
-    webView = makeNativeWebView(frame: effect.bounds, handler: self)
+    root.wantsLayer = true
+    root.layer?.cornerRadius = 13
+    root.layer?.cornerCurve = .continuous
+    root.layer?.masksToBounds = true
+    root.layer?.borderWidth = 0.5
+    root.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
+    root.layer?.backgroundColor = NSColor.clear.cgColor
+    webView = makeNativeWebView(frame: root.bounds, handler: self)
     webView.navigationDelegate = self
     webView.autoresizingMask = [.width, .height]
-    effect.addSubview(webView)
-    self.view = effect
+    root.addSubview(webView)
+    self.view = root
   }
 
   func loadTray() {
