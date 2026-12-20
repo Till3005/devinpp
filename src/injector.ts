@@ -2911,6 +2911,8 @@ export class CdpInjector {
   lastError?: string;
   #port: number;
   #timer: ReturnType<typeof setInterval> | null = null;
+  #ticking = false;
+  #generation = 0;
   #getState: () => Promise<unknown>;
   #msgId = 0;
   #ws: WebSocket | null = null;
@@ -2930,6 +2932,7 @@ export class CdpInjector {
   }
 
   stop() {
+    this.#generation += 1; // invalidate any in-flight tick so it cannot reopen a socket or overwrite state
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
     this.state = 'detached';
@@ -3015,35 +3018,67 @@ export class CdpInjector {
   }
 
   async tick(): Promise<InjectorState> {
-    const target = await findWorkbenchTarget(this.#port);
-    if (!target?.webSocketDebuggerUrl) {
-      this.state = 'detached';
-      this.#closeWs();
-      return this.state;
-    }
-    this.state = 'attached';
+    if (this.#ticking) return this.state;
+    this.#ticking = true;
+    const generation = this.#generation;
+    const stale = () => generation !== this.#generation;
     try {
-      const appState = await this.#getState();
-      const compact = compactHudState(appState);
-      await this.#ensureWs(target.webSocketDebuggerUrl);
-      let result: unknown;
-      try {
-        result = await this.#evaluatePersistent(buildDeltaExpression(compact));
-      } catch (e) {
-        // stale socket: force one reconnect and retry the delta once
+      const target = await findWorkbenchTarget(this.#port);
+      if (stale()) {
         this.#closeWs();
+        return this.state;
+      }
+      if (!target?.webSocketDebuggerUrl) {
+        this.state = 'detached';
+        this.#closeWs();
+        return this.state;
+      }
+      this.state = 'attached';
+      try {
+        const appState = await this.#getState();
+        if (stale()) {
+          this.#closeWs();
+          return this.state;
+        }
+        const compact = compactHudState(appState);
         await this.#ensureWs(target.webSocketDebuggerUrl);
-        result = await this.#evaluatePersistent(buildDeltaExpression(compact));
+        if (stale()) {
+          this.#closeWs();
+          return this.state;
+        }
+        let result: unknown;
+        try {
+          result = await this.#evaluatePersistent(buildDeltaExpression(compact));
+        } catch (e) {
+          // stale socket: force one reconnect and retry the delta once
+          this.#closeWs();
+          await this.#ensureWs(target.webSocketDebuggerUrl);
+          result = await this.#evaluatePersistent(buildDeltaExpression(compact));
+        }
+        if (stale()) {
+          this.#closeWs();
+          return this.state;
+        }
+        if (result === 'devinpp-need-install') {
+          result = await this.#evaluatePersistent(buildExpression(compact));
+          if (stale()) {
+            this.#closeWs();
+            return this.state;
+          }
+        }
+        this.state = result === 'devinpp-hud-ok' || result === 'devinpp-hud-disabled' ? 'live' : 'stale';
+      } catch (e) {
+        if (stale()) {
+          this.#closeWs();
+          return this.state;
+        }
+        this.lastError = e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300);
+        this.state = 'stale';
       }
-      if (result === 'devinpp-need-install') {
-        result = await this.#evaluatePersistent(buildExpression(compact));
-      }
-      this.state = result === 'devinpp-hud-ok' || result === 'devinpp-hud-disabled' ? 'live' : 'stale';
-    } catch (e) {
-      this.lastError = e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300);
-      this.state = 'stale';
+      return this.state;
+    } finally {
+      this.#ticking = false;
     }
-    return this.state;
   }
 
   evaluate(wsUrl: string, expression: string): Promise<unknown> {

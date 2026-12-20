@@ -3,7 +3,7 @@ import test from 'node:test';
 import { detectCooldown } from './detectors.ts';
 import { stoppedStats, usageFrom } from './events.ts';
 import { readEvents, replayTranscript } from './ledger.ts';
-import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, buildDeltaExpression, compactHudState, HUD_RUNTIME_VERSION, findWorkbenchTarget } from './injector.ts';
+import { HUD_PAYLOAD, RATE_LIMIT_NOTIFICATION_PARSER, buildExpression, buildDeltaExpression, compactHudState, HUD_RUNTIME_VERSION, findWorkbenchTarget, CdpInjector } from './injector.ts';
 import { AcpClient } from './acp-client.ts';
 import { assessBurnPressure, assessLocalSession } from './session-state.ts';
 import { applyPolicy, DEFAULT_POLICY } from './policy.ts';
@@ -6839,6 +6839,38 @@ test('unreadable state file aborts the mutation and is never overwritten', () =>
   assert.equal(readFileSync(configFile, 'utf8'), originalConfig, 'config must be untouched after a read error');
   assert.equal(readFileSync(queueFile, 'utf8'), originalQueue, 'queue must be untouched after a read error');
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('CdpInjector dedupes overlapping ticks and an in-flight tick cannot outlive stop()', async () => {
+  let targetRequests = 0;
+  const fakeCdp = createServer((_req, res) => {
+    targetRequests += 1;
+    res.end(JSON.stringify([{ type: 'page', url: 'vscode-file://workbench', webSocketDebuggerUrl: 'ws://127.0.0.1:1/dead' }]));
+  });
+  await new Promise((resolve) => fakeCdp.listen(0, '127.0.0.1', () => resolve(undefined)));
+  try {
+    const port = (fakeCdp.address() as { port: number }).port;
+    const slowState = async () => { await new Promise((resolve) => setTimeout(resolve, 60)); return {}; };
+    const injector = new CdpInjector(port, slowState);
+
+    const first = injector.tick();
+    const overlapStart = Date.now();
+    await injector.tick();
+    assert.ok(Date.now() - overlapStart < 50, 'overlapping tick must return current state without doing work');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(targetRequests, 1, 'overlapping tick must not probe CDP twice');
+    await first;
+
+    // stop() mid-flight: the surviving tick must not reopen a socket or overwrite 'detached'
+    const inFlight = injector.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    injector.stop();
+    const stateAfter = await inFlight;
+    assert.equal(stateAfter, 'detached');
+    assert.equal(injector.state, 'detached', 'an orphaned tick must not resurrect the injector state');
+  } finally {
+    fakeCdp.close();
+  }
 });
 
 test('findDevinDesktopMainProcess selects only the main Electron process', () => {

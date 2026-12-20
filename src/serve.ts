@@ -2925,6 +2925,7 @@ export function serve(opts: StartServerOpts = {}) {
   const autoTakeover = new AutoTakeoverController({
     enabled: loadFeatures().autoTakeover === true,
     onTakeover: async () => {
+      if (shuttingDown) return { ok: false, error: 'daemon shutting down' };
       const result = await launchOrMountDesktop({
         port: cdpPort,
         restartIfUnattached: true,
@@ -2987,7 +2988,7 @@ export function serve(opts: StartServerOpts = {}) {
         },
       });
       sharedRuntimeHealth = latestRuntimeHealth;
-      if (autoTakeoverAllowed && autoTakeover.getState().enabled) {
+      if (autoTakeoverAllowed && !shuttingDown && autoTakeover.getState().enabled) {
         void autoTakeover.observe({
           appRunning: latestRuntimeHealth.devinApp.status === 'running_attached' || latestRuntimeHealth.devinApp.status === 'running_unattached',
           pid: latestRuntimeHealth.devinApp.pid,
