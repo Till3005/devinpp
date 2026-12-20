@@ -6,11 +6,11 @@
 <title>Devin++</title>
 <link rel="icon" href="/design/devinpp-favicon.svg" type="image/svg+xml">
 <style>
-  /* P1 — usage-first 3-second glance · 360x660 · zero tabs · zero forms · zero scroll */
+  /* P1 — true magpie 3-second glance · 360x440 · zero tabs · zero forms · zero scroll */
   :root {
     color-scheme: dark;
     --card: rgb(255 255 255 / 0.05); --hairline: rgb(255 255 255 / 0.07);
-    --inset-card: rgba(0,0,0,.86); --chip-bg: rgba(0,0,0,.24);
+    --inset-card: rgba(0,0,0,.22); --chip-bg: rgba(0,0,0,.24);
     --pill: rgb(255 255 255 / 0.07); --pill-hover: rgb(255 255 255 / 0.12);
     --seg-track: rgb(255 255 255 / 0.08);
     --fg: rgb(255 255 255 / .9); --fg-2: rgb(255 255 255 / .66);
@@ -18,20 +18,11 @@
     --primary: rgb(37 93 240); --primary-fg: rgb(255 255 255);
     --ok: #00ec7e; --warn: #f58e3a; --err: #f28b82; --blue: #49b0ff; --cobalt: rgb(37 93 240);
     --border-strong: rgb(255 255 255 / 0.14);
-    /* single accent: the green. everything else is monochrome */
-    --accent: #00ec7e;
-    --heat-0: rgb(255 255 255 / .055);
-    --heat-1: rgb(0 236 126 / .16);
-    --heat-2: rgb(0 236 126 / .34);
-    --heat-3: rgb(0 236 126 / .58);
-    --heat-4: rgb(0 236 126 / .92);
-    --bar-idle: rgb(255 255 255 / .26);
-    --u-card-fill: rgba(0,0,0,.86);
   }
   .light {
     color-scheme: light;
     --card: rgb(255 255 255 / 0.5); --hairline: rgb(0 0 0 / 0.07);
-    --inset-card: rgb(255 255 255 / 0.93); --chip-bg: rgb(0 0 0 / 0.05);
+    --inset-card: rgb(255 255 255 / 0.35); --chip-bg: rgb(0 0 0 / 0.05);
     --pill: rgb(0 0 0 / 0.05); --pill-hover: rgb(0 0 0 / 0.09);
     --seg-track: rgb(0 0 0 / 0.06);
     --fg: rgb(25 25 25); --fg-2: rgb(25 25 25 / .7);
@@ -39,14 +30,6 @@
     --primary: rgb(37 93 240); --primary-fg: rgb(255 255 255);
     --ok: #009b52; --warn: #f58e3a; --err: #d64545; --blue: #2563eb; --cobalt: rgb(37 93 240);
     --border-strong: rgb(0 0 0 / 0.14);
-    --accent: #009b52;
-    --heat-0: rgb(0 0 0 / .06);
-    --heat-1: rgb(0 155 82 / .18);
-    --heat-2: rgb(0 155 82 / .38);
-    --heat-3: rgb(0 155 82 / .62);
-    --heat-4: rgb(0 155 82 / .92);
-    --bar-idle: rgb(0 0 0 / .22);
-    --u-card-fill: rgb(255 255 255 / .93);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -71,7 +54,7 @@
   .scrim {
     position: fixed; inset: 0; pointer-events: none; z-index: -1;
     background: linear-gradient(to bottom,
-      rgba(0,0,0,1.0) 0.0%, rgba(0,0,0,1.0) 36.9%, rgba(0,0,0,0.89) 40.9%,
+      rgba(0,0,0,0.42) 0.0%, rgba(0,0,0,0.42) 36.9%, rgba(0,0,0,0.34) 40.9%,
       rgba(0,0,0,0.787) 45.0%, rgba(0,0,0,0.69) 49.0%, rgba(0,0,0,0.6) 53.1%,
       rgba(0,0,0,0.517) 57.1%, rgba(0,0,0,0.441) 61.2%, rgba(0,0,0,0.373) 65.3%,
       rgba(0,0,0,0.314) 69.3%, rgba(0,0,0,0.263) 73.4%, rgba(0,0,0,0.223) 77.4%,
@@ -94,64 +77,24 @@
   }
   html.light body { text-shadow: 0 .5px 2px rgba(255,255,255,.45); }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
-  /* 32px frosted header */
+  /* 36px frosted header */
   .p-head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-bottom: 0.5px solid var(--hairline); flex-shrink: 0; }
   .p-head .brand { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
   .p-head .brand svg { width: 15px; height: 15px; }
   .status-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 999px; background: var(--chip-bg); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .icon-btn { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); transition: transform .12s ease-out, background-color .12s ease, color .12s ease; }
   .icon-btn:hover { background: var(--pill-hover); color: var(--fg); }
+  /* quota strip */
+  .quota-strip { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-bottom: 0.5px solid var(--hairline); font-size: 11px; flex-shrink: 0; }
+  .quota-strip .lbl2 { color: var(--muted); flex-shrink: 0; }
+  .qbar { height: 4px; border-radius: 999px; background: var(--seg-track); overflow: hidden; flex: 1; min-width: 40px; }
+  .qbar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width .3s; }
+  .qbar i.warn { background: var(--warn); } .qbar i.err { background: var(--err); }
+  .quota-strip b { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .quota-strip .counts { color: var(--muted); font-size: 10.5px; white-space: nowrap; flex-shrink: 0; }
   /* mount strip — single line, inline confirm never overflows */
   .p-mount { display: flex; align-items: center; gap: 8px; height: 30px; margin: 8px 10px 0; padding: 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 16%, transparent); font-size: 11.5px; flex-shrink: 0; }
   .p-mount .sp { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* usage cards — matte dark insets so numerals read over vivid wallpaper */
-  .u-card { margin: 8px 10px 0; border-radius: 12px; background: var(--u-card-fill); border: 0.5px solid var(--hairline); padding: 10px 12px; flex-shrink: 0; }
-  .u-row { display: flex; gap: 8px; margin: 8px 10px 0; flex-shrink: 0; }
-  .u-row .u-card { margin: 0; }
-  .u-label { font-size: 10px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
-  .u-sub { font-size: 9.5px; color: var(--faint); }
-  .u-num { font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: var(--fg); }
-  /* hero quota card */
-  .hero { min-width: 0; }
-  .hero .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .hero .reset { font-size: 9.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .hero .mid { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
-  .hero .big { font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -.015em; line-height: 1.1; }
-  .hero .used { margin-left: auto; font-size: 9.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .qbar { height: 5px; border-radius: 999px; background: var(--seg-track); overflow: hidden; margin-top: 6px; }
-  .qbar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width .3s; }
-  .stats { display: flex; margin-top: 9px; padding-top: 8px; border-top: 0.5px solid var(--hairline); }
-  .stat { flex: 1; min-width: 0; overflow: hidden; }
-  .stat + .stat { border-left: 0.5px solid var(--hairline); padding-left: 10px; }
-  .stat .l { font-size: 8.5px; white-space: nowrap; overflow: hidden; color: var(--faint); line-height: 1.3; }
-  .stat .v { font-size: 16.5px; font-weight: 400; font-variant-numeric: tabular-nums; margin-top: 1px; }
-  /* account card */
-  .acct { display: flex; align-items: baseline; gap: 10px; padding-top: 7px; padding-bottom: 7px; }
-  .acct .plan { font-size: 12px; font-weight: 500; }
-  .acct .line { display: flex; align-items: baseline; font-size: 10px; color: var(--muted); gap: 4px; margin-left: auto; }
-  .acct .line + .line { margin-left: 10px; }
-  .acct .line b { font-weight: 400; color: var(--fg-2); font-variant-numeric: tabular-nums; }
-  /* cost card: big number left, daily bars middle, last-day right */
-  .cost { display: flex; align-items: stretch; gap: 10px; }
-  .cost .side { display: flex; flex-direction: column; min-width: 0; }
-  .cost .side.right { margin-left: auto; text-align: right; align-items: flex-end; }
-  .cost .bign { font-size: 20px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -.01em; margin-top: 3px; white-space: nowrap; }
-  .cost .bars { flex: 1; display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 14px 0 2px; }
-  .cost .bars i { flex: 1; min-width: 2px; border-radius: 1px; background: var(--bar-idle); }
-  .cost .bars i:last-child { background: var(--accent); }
-  /* heatmap card */
-  .heat .h-top { display: flex; align-items: center; justify-content: space-between; }
-  .heat .grid-wrap { margin-top: 9px; overflow-x: auto; scrollbar-width: none; }
-  .heat .grid-wrap::-webkit-scrollbar { display: none; }
-  .heat .grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 9px); grid-auto-columns: 9px; gap: 3px; width: max-content; }
-  .heat .c { width: 9px; height: 9px; border-radius: 2px; background: var(--heat-0); }
-  .heat .c.l1 { background: var(--heat-1); } .heat .c.l2 { background: var(--heat-2); }
-  .heat .c.l3 { background: var(--heat-3); } .heat .c.l4 { background: var(--heat-4); }
-  .heat .months { position: relative; height: 13px; margin-top: 4px; font-size: 9px; color: var(--faint); }
-  .heat .months span { position: absolute; top: 0; }
-  .heat-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--seg-track); gap: 1px; }
-  .heat-seg button { height: 16px; padding: 0 7px; border-radius: 5px; font-size: 9.5px; font-weight: 500; color: var(--muted); white-space: nowrap; transition: color .12s ease, background-color .12s ease; }
-  .heat-seg button.on { background: var(--pill-hover); color: var(--fg); }
   /* quick rows card */
   .p-rows { flex-shrink: 0; margin: 8px 10px 0; border-radius: 10px; background: var(--inset-card); border: 0.5px solid var(--hairline); overflow: hidden; }
   .mrow { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-bottom: 0.5px solid var(--hairline); cursor: pointer; }
@@ -163,11 +106,10 @@
   .pillbtn.primary { background: linear-gradient(to bottom, rgb(68,130,255), var(--cobalt)); color: #fff; font-weight: 600; box-shadow: 0 1px 4px rgba(37,93,240,.4), inset 0 .5px 0 rgba(255,255,255,.25); }
   .sw { position: relative; width: 32px; height: 19px; border-radius: 999px; background: var(--seg-track); transition: background .16s, transform .14s ease-out; flex-shrink: 0; }
   .sw i { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: rgb(255 255 255); box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .16s; }
-  .sw.on { background: var(--accent); }
+  .sw.on { background: var(--ok); }
   .sw.on i { transform: translateX(13px); }
   /* sessions */
-  .sec-h { display: flex; align-items: baseline; gap: 6px; padding: 8px 12px 2px; font-size: 10px; font-weight: 600; color: var(--faint); letter-spacing: .03em; flex-shrink: 0; }
-  .sec-h .counts { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sec-h { padding: 8px 12px 2px; font-size: 10px; font-weight: 600; color: var(--muted); letter-spacing: .03em; flex-shrink: 0; text-shadow: 0 1px 4px rgba(0,0,0,.55); }
   .p-sessions { flex: 1; min-height: 30px; overflow-y: auto; margin: 2px 10px 0; border-radius: 10px; background: var(--inset-card); border: 0.5px solid var(--hairline); }
   .srow { display: flex; align-items: center; gap: 8px; min-height: 29px; padding: 3px 12px; border-bottom: 0.5px solid var(--hairline); cursor: pointer; }
   .srow:last-child { border-bottom: none; }
@@ -182,10 +124,9 @@
   html.light .status-chip .dot.warn { box-shadow: 0 0 3px rgba(245,142,58,.55); }
   html.light .status-chip .dot.err { box-shadow: 0 0 3px rgba(214,69,69,.55); }
   .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); } .dot.off { background: var(--faint); }
-  .empty { padding: 10px; text-align: center; font-size: 11px; color: var(--faint); }
-  /* hairline footer: 更新于 + refresh + gear */
-  .p-foot { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-top: 0.5px solid var(--hairline); flex-shrink: 0; font-size: 10.5px; color: var(--muted); margin-top: auto; }
-  .p-foot .upd { font-variant-numeric: tabular-nums; }
+  .empty { padding: 14px; text-align: center; font-size: 11px; color: var(--faint); }
+  /* hairline footer */
+  .p-foot { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-top: 0.5px solid var(--hairline); flex-shrink: 0; font-size: 10.5px; color: var(--muted); margin-top: auto; }
   .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--seg-track); gap: 1px; }
   .seg button { height: 18px; padding: 0 8px; border-radius: 5px; font-size: 10px; font-weight: 500; color: var(--muted); white-space: nowrap; transition: transform .14s ease-out, color .12s ease, background-color .12s ease; }
   .seg button.on { background: var(--pill-hover); color: var(--fg); }
@@ -204,14 +145,14 @@
   .mp-pop-item .mp-opt-sub { display: block; font-size: 10.5px; opacity: .55; }
 
   /* LGDS motion physics: hover 1.01 / press .985; icon buttons 1.04 / .96; rows stay background-only */
-  :is(.pillbtn, .seg button, .heat-seg button, .sw, .mp-pop-item):hover { transform: scale(1.01); }
-  :is(.pillbtn, .seg button, .heat-seg button, .sw, .mp-pop-item):active { transform: scale(.985); transition-duration: .09s; }
+  :is(.pillbtn, .seg button, .sw, .mp-pop-item):hover { transform: scale(1.01); }
+  :is(.pillbtn, .seg button, .sw, .mp-pop-item):active { transform: scale(.985); transition-duration: .09s; }
   .icon-btn:hover { transform: scale(1.04); }
   .icon-btn:active { transform: scale(.96); transition-duration: .08s; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
-    :is(.pillbtn, .seg button, .heat-seg button, .sw, .mp-pop-item, .icon-btn):hover,
-    :is(.pillbtn, .seg button, .heat-seg button, .sw, .mp-pop-item, .icon-btn):active { transform: none !important; }
+    :is(.pillbtn, .seg button, .sw, .mp-pop-item, .icon-btn):hover,
+    :is(.pillbtn, .seg button, .sw, .mp-pop-item, .icon-btn):active { transform: none !important; }
   }
   @media (prefers-reduced-transparency: reduce) {
     .mp-pop { background: rgb(38,38,44); -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
@@ -226,22 +167,22 @@
   <span class="brand"><svg viewBox="0 0 128 128" fill="currentColor"><path d="M44 17 63.3 28V50L44 61 24.7 50V28Z"/><path d="M44 67 63.3 78V100L44 111 24.7 100V78Z"/><path d="M87.5 42 106.8 53V75L87.5 86 68.2 75V53Z"/></svg>Devin++</span>
   <span class="status-chip" id="status-chip"><span class="dot off"></span>…</span>
   <span style="flex:1"></span>
+  <button class="icon-btn" id="btn-refresh" title="刷新"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/><path d="M13.7 2.2v2.6h-2.6"/></svg></button>
   <button class="icon-btn" id="btn-openwin" title="打开主窗口"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5 8.8 7.2M6.5 13.5h-4v-4M2.5 13.5l4.7-4.7"/></svg></button>
 </div>
+<div class="quota-strip" id="quota-strip"></div>
 <div id="mount-slot"></div>
-<div class="u-card hero" id="hero"></div>
-<div class="u-card acct" id="acct"></div>
-<div class="u-card cost" id="cost"></div>
-<div class="u-card heat" id="heat"></div>
-<div class="sec-h">设置</div>
 <div class="p-rows" id="quick-rows"></div>
-<div class="sec-h">会话<span class="counts" id="sess-counts"></span></div>
 <div class="p-sessions" id="sessions"></div>
 <div class="p-foot">
-  <span class="upd" id="updated-at">更新于 —</span>
+  <span>顶栏</span>
+  <div class="seg" id="menubar-seg">
+    <button data-m="metrics">数值</button>
+    <button data-m="icon">仅图标</button>
+  </div>
+  <button class="pillbtn" id="btn-copydiag" style="height:19px;font-size:10px" title="复制 daemon 诊断包（系统信息 + 近期事件日志），反馈问题时粘贴给开发者">诊断</button>
   <span style="flex:1"></span>
-  <button class="icon-btn" id="btn-refresh" title="刷新"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/><path d="M13.7 2.2v2.6h-2.6"/></svg></button>
-  <button class="icon-btn" id="btn-gear" title="设置"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.4"/><path d="M13.3 9.9a1.4 1.4 0 0 0 .28 1.54l.05.06a1.7 1.7 0 1 1-2.4 2.4l-.06-.05a1.4 1.4 0 0 0-1.54-.28 1.4 1.4 0 0 0-.85 1.28v.17a1.7 1.7 0 1 1-3.4 0v-.09a1.4 1.4 0 0 0-.92-1.28 1.4 1.4 0 0 0-1.54.28l-.06.05a1.7 1.7 0 1 1-2.4-2.4l.05-.06A1.4 1.4 0 0 0 .83 9.9a1.4 1.4 0 0 0-1.28-.85h-.17a1.7 1.7 0 1 1 0-3.4h.09a1.4 1.4 0 0 0 1.28-.92 1.4 1.4 0 0 0-.28-1.54l-.05-.06a1.7 1.7 0 1 1 2.4-2.4l.06.05a1.4 1.4 0 0 0 1.54.28h.07a1.4 1.4 0 0 0 .85-1.28v-.17a1.7 1.7 0 1 1 3.4 0v.09a1.4 1.4 0 0 0 .85 1.28 1.4 1.4 0 0 0 1.54-.28l.06-.05a1.7 1.7 0 1 1 2.4 2.4l-.05.06a1.4 1.4 0 0 0-.28 1.54v.07a1.4 1.4 0 0 0 1.28.85h.17a1.7 1.7 0 1 1 0 3.4h-.09a1.4 1.4 0 0 0-1.28.85Z"/></svg></button>
+  <button class="pillbtn" id="btn-openmain" style="height:19px;font-size:10px">打开主窗口 ⌘O</button>
 </div>
 
 <script>
@@ -267,10 +208,9 @@ async function post(path, body) {
   } catch (e) { return false; }
 }
 
-let hud = null, cloud = null, locals = [], health = null, runtimeHealth = null, usage = null;
+let hud = null, cloud = null, locals = [], health = null, runtimeHealth = null;
 let menubarMode = window.__devinppMenubarMode || 'metrics';
 let confirmMount = false;
-let heatMode = 'day';
 
 // theme follows system in frosted popover
 if (window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
@@ -295,32 +235,6 @@ function mounted() {
 function activeTurns() {
   return hud?.activeTurnsCount || 0;
 }
-function fmtTok(n) {
-  n = Number(n) || 0;
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
-  return String(Math.round(n));
-}
-function fmtAcu(n) {
-  n = Number(n);
-  if (!Number.isFinite(n)) return '—';
-  return n >= 100 ? String(Math.round(n)) : n.toFixed(2).replace(/\.?0+$/, '');
-}
-function dayKey(d) { return d.toISOString().slice(0, 10); }
-function tokSum(row) { return (Number(row?.input) || 0) + (Number(row?.output) || 0) + (Number(row?.cache) || 0); }
-function resetCountdown(iso) {
-  const ms = Date.parse(iso || '');
-  if (!Number.isFinite(ms)) return '';
-  let s = Math.round((ms - Date.now()) / 1000);
-  if (s <= 0) return '已到重置时间';
-  const d = Math.floor(s / 86400); s -= d * 86400;
-  const h = Math.floor(s / 3600); s -= h * 3600;
-  const m = Math.floor(s / 60);
-  if (d > 0) return `${d}天${h}小时后重置`;
-  if (h > 0) return `${h}小时${m}分后重置`;
-  return `${m}分后重置`;
-}
 
 function renderHeader() {
   const online = !!health;
@@ -334,159 +248,14 @@ function renderHeader() {
   }
 }
 
-// hero quota card + account card
-function renderHero() {
-  const used = quotaPct();
-  const rem = used == null ? null : Math.max(0, 100 - used);
-  const q = cloud?.quota || {};
-  const reset = resetCountdown(q.weekly_reset_at);
-  const days = usage?.days || {};
-  const todayK = dayKey(new Date());
-  const since30 = dayKey(new Date(Date.now() - 30 * 864e5));
-  let d1 = 0, d30 = 0, all = 0;
-  for (const [k, row] of Object.entries(days)) {
-    const t = tokSum(row);
-    all += t;
-    if (k >= since30) d30 += t;
-    if (k === todayK) d1 += t;
-  }
-  $('#hero').innerHTML = `
-    <div class="top"><span class="u-label">本周额度</span><span class="reset">${esc(reset)}</span></div>
-    <div class="mid"><span class="big">${rem != null ? rem + '%' : '—'}</span><span class="u-sub">剩余</span>
-      <span class="used">${used != null ? '已使用 ' + used + '%' : ''}</span></div>
-    <div class="qbar"><i style="width:${Math.min(100, rem ?? 0)}%"></i></div>
-    <div class="stats">
-      <div class="stat"><div class="l">最近一天Tokens</div><div class="v">${fmtTok(d1)}</div></div>
-      <div class="stat"><div class="l">30 天 Tokens</div><div class="v">${fmtTok(d30)}</div></div>
-      <div class="stat"><div class="l">累计 Tokens</div><div class="v">${fmtTok(all)}</div></div>
-    </div>`;
-  const plan = q.is_quota_plan ? 'Quota' : (q.has_quota_allocation ? '配额' : '—');
-  const overage = Number(q.overage_balance);
-  const daily = q.hide_daily_quota ? '—' : (typeof q.daily_percentage === 'number' ? q.daily_percentage + '%' : '—');
-  $('#acct').innerHTML = `
-    <span class="u-label">账户</span>
-    <span class="plan">${esc(plan)}</span>
-    <span class="line"><span>超额余额</span><b>${Number.isFinite(overage) ? overage.toFixed(2) : '—'}</b></span>
-    <span class="line"><span>日额度</span><b>${daily}</b></span>`;
-}
-
-// 成本估算 card: honest ACU numbers, daily-token bars (per-day ACU has no feedstock)
-function renderCost() {
-  const sessions = (usage?.sessions || []).filter((s) => !s.internal);
-  let acuTotal = 0, acuSeen = false;
-  for (const s of sessions) {
-    const a = Number(s?.cost?.acu);
-    if (Number.isFinite(a)) { acuTotal += a; acuSeen = true; }
-  }
-  const acu24 = Number(usage?.cloudUsage?.totalDeltaAcu);
-  const days = usage?.days || {};
-  const series = [];
-  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 864e5);
-    series.push({ k: dayKey(d), v: tokSum(days[dayKey(d)]) });
-  }
-  const maxV = Math.max(...series.map((s) => s.v), 0);
-  const bars = series.map((s) => {
-    const h = s.v > 0 && maxV > 0 ? Math.max(3, Math.round(30 * Math.sqrt(s.v / maxV))) : 2;
-    return `<i style="height:${h}px" title="${s.k} · ${fmtTok(s.v)} Tokens"></i>`;
-  }).join('');
-  $('#cost').innerHTML = `
-    <div class="side">
-      <span class="u-label">ACU 消耗估算</span>
-      <span class="bign">${acuSeen ? fmtAcu(acuTotal) + ' ACU' : '—'}</span>
-      <span class="u-sub" style="margin-top:auto">累计观测 · 估算值·非账单</span>
-    </div>
-    <div class="bars">${bars}</div>
-    <div class="side right">
-      <span class="u-label">最近 24h</span>
-      <span class="bign">${Number.isFinite(acu24) ? fmtAcu(acu24) + ' ACU' : '—'}</span>
-      <span class="u-sub" style="margin-top:auto">柱：每日 Tokens</span>
-    </div>`;
-}
-
-// Token 活动 heatmap — GitHub-style weeks as columns, UTC days, green single-hue scale
-function heatLevel(v, max) {
-  if (!v || !max) return 0;
-  const r = v / max;
-  return r > 0.72 ? 4 : r > 0.42 ? 3 : r > 0.16 ? 2 : 1;
-}
-function renderHeat() {
-  const days = usage?.days || {};
-  const now = new Date();
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const dow = today.getUTCDay();
-  // span the data honestly: oldest observed week to today, min 12 / max 26 columns
-  const keys = Object.keys(days).sort();
-  let WEEKS = 12;
-  if (keys.length) {
-    const first = Date.parse(keys[0] + 'T00:00:00Z');
-    if (Number.isFinite(first)) WEEKS = Math.min(26, Math.max(12, Math.ceil((today.getTime() - first) / 6048e5) + 1));
-  }
-  const start = new Date(today); start.setUTCDate(today.getUTCDate() - dow - (WEEKS - 1) * 7);
-  // values per mode
-  const val = {};
-  if (heatMode === 'week') {
-    const wk = {};
-    for (const [k, row] of Object.entries(days)) {
-      const d = new Date(k + 'T00:00:00Z');
-      if (isNaN(d)) continue;
-      const ws = new Date(d); ws.setUTCDate(d.getUTCDate() - d.getUTCDay());
-      const wkKey = dayKey(ws);
-      wk[wkKey] = (wk[wkKey] || 0) + tokSum(row);
-    }
-    for (let w = 0; w < WEEKS; w++) for (let d = 0; d < 7; d++) {
-      const cell = new Date(start); cell.setUTCDate(start.getUTCDate() + w * 7 + d);
-      const ws = new Date(cell); ws.setUTCDate(cell.getUTCDate() - cell.getUTCDay());
-      val[dayKey(cell)] = wk[dayKey(ws)] || 0;
-    }
-  } else if (heatMode === 'cum') {
-    let run = 0;
-    for (let w = 0; w < WEEKS; w++) for (let d = 0; d < 7; d++) {
-      const cell = new Date(start); cell.setUTCDate(start.getUTCDate() + w * 7 + d);
-      run += tokSum(days[dayKey(cell)]);
-      val[dayKey(cell)] = run;
-    }
-  } else {
-    for (const [k, row] of Object.entries(days)) val[k] = tokSum(row);
-  }
-  let max = 0;
-  for (const v of Object.values(val)) if (v > max) max = v;
-  let cells = '';
-  const months = [];
-  let prevLeft = -100;
-  for (let w = 0; w < WEEKS; w++) {
-    // month label on the column containing the month's 1st (github convention);
-    // adjacent columns can both hold a 1st, so keep a minimum pixel gap
-    let colHasFirst = false;
-    let colMonth = -1;
-    for (let d = 0; d < 7; d++) {
-      const cell = new Date(start); cell.setUTCDate(start.getUTCDate() + w * 7 + d);
-      if (cell.getUTCDate() === 1) { colHasFirst = true; colMonth = cell.getUTCMonth(); }
-    }
-    if (colHasFirst && w * 12 - prevLeft >= 30) { months.push({ w, label: colMonth + 1 + '月' }); prevLeft = w * 12; }
-    for (let d = 0; d < 7; d++) {
-      const cell = new Date(start); cell.setUTCDate(start.getUTCDate() + w * 7 + d);
-      const k = dayKey(cell);
-      const future = cell.getTime() > today.getTime();
-      const v = future ? 0 : (val[k] || 0);
-      const lv = future ? 0 : heatLevel(v, max);
-      cells += `<span class="c${lv ? ' l' + lv : ''}" title="${k}${future ? '' : ' · ' + fmtTok(v) + ' Tokens'}"></span>`;
-    }
-  }
-  const monthHtml = months.map((mo) => `<span style="left:${mo.w * 12}px">${mo.label}</span>`).join('');
-  $('#heat').innerHTML = `
-    <div class="h-top"><span class="u-label">Token 活动</span>
-      <span class="heat-seg" id="heat-seg">
-        <button data-h="day" class="${heatMode === 'day' ? 'on' : ''}">每天</button>
-        <button data-h="week" class="${heatMode === 'week' ? 'on' : ''}">每周</button>
-        <button data-h="cum" class="${heatMode === 'cum' ? 'on' : ''}">累计</button>
-      </span></div>
-    <div class="grid-wrap"><div class="grid">${cells}</div></div>
-    <div class="months">${monthHtml}</div>`;
-  document.querySelectorAll('#heat-seg button').forEach((b) => {
-    b.onclick = () => { heatMode = b.dataset.h; renderHeat(); };
-  });
+function renderQuota() {
+  const pct = quotaPct();
+  const { waiting, running } = counts();
+  const cls = pct > 85 ? 'err' : pct > 65 ? 'warn' : '';
+  $('#quota-strip').innerHTML = `<span class="lbl2">本周额度</span>
+    <div class="qbar"><i class="${cls}" style="width:${Math.min(100, pct || 0)}%"></i></div>
+    <b>${pct != null ? pct + '%' : '—'}</b>
+    <span class="counts">${waiting} 待 · ${running} 跑</span>`;
 }
 
 function renderMount() {
@@ -540,7 +309,8 @@ async function runHealthAction(kind) {
 }
 
 function pedMode() {
-  return window.__pedCache || 'daily';
+  const pol = window.__pedCache;
+  return pol || 'daily';
 }
 const MP_CHECK_SVG = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m2 6.5 2.7 2.7L10 3.5"/></svg>';
 function openMpMenu(anchorEl, options, currentVal, onSelect) {
@@ -632,35 +402,13 @@ function mpCostMenu() {
   const subs = { observe: '超额只通知不干预', gentle: '自动纠正回免费模型', strict: '纠正并强制 standard speed' };
   openMpMenu(anchor, Object.entries(names).map(([id, label]) => ({ value: id, label, sub: subs[id] })), costState, (id) => applyCost(id));
 }
-function mpGearMenu() {
-  openMpMenu($('#btn-gear'), [
-    { value: 'open', label: '打开主窗口', sub: '完整面板与全部设置' },
-    { value: 'mb-metrics', label: '菜单栏：数值', sub: '顶栏显示额度与速率' },
-    { value: 'mb-icon', label: '菜单栏：仅图标', sub: '顶栏只显示图标' },
-    { value: 'diag', label: '复制诊断包', sub: '系统信息 + 近期事件日志' },
-  ], menubarMode === 'icon' ? 'mb-icon' : 'mb-metrics', (v) => {
-    if (v === 'open') openMainWindow();
-    else if (v === 'diag') copyDiag();
-    else setMenubarMode(v === 'mb-icon' ? 'icon' : 'metrics');
-  });
-}
-function setMenubarMode(mode) {
-  menubarMode = mode === 'icon' ? 'icon' : 'metrics';
-  window.__devinppMenubarMode = menubarMode;
-  postNative({ action: 'setMenubarMode', mode: menubarMode });
-  try { localStorage.setItem('devinpp:menubar-mode', menubarMode); } catch (e) {}
-}
-async function copyDiag() {
-  const bundle = await j('/api/diagnostics/bundle');
-  if (bundle) await copyTextToClipboard(JSON.stringify(bundle, null, 2));
-}
 async function applyPed(next) {
   window.__pedCache = next;
   renderQuick();
   const defs = {
-    daily: { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'warn' },
-    marathon: { continuityCapsule: true, safetyShield: 'protect', doomLoop: 'intervene' },
-    frugal: { continuityCapsule: false, safetyShield: 'warn', doomLoop: 'warn' },
+    daily: { continuityCapsule: true, shieldMode: 'protect', doomLoop: 'warn' },
+    marathon: { continuityCapsule: true, shieldMode: 'protect', doomLoop: 'intervene' },
+    frugal: { continuityCapsule: false, shieldMode: 'warn', doomLoop: 'warn' },
   };
   await post('/api/ped/policy', defs[next]);
   if (next === 'frugal') { costState = 'strict'; await post('/api/policy', { mode: 'enforce', requireStandardSpeed: true }); }
@@ -676,6 +424,30 @@ async function applyCost(next) {
     : { mode: 'enforce', requireStandardSpeed: costState === 'strict' };
   await post('/api/policy', patch);
 }
+async function cyclePed() {
+  const next = { daily: 'marathon', marathon: 'frugal', frugal: 'daily' }[pedMode()];
+  window.__pedCache = next;
+  renderQuick();
+  const defs = {
+    daily: { continuityCapsule: true, shieldMode: 'protect', doomLoop: 'warn' },
+    marathon: { continuityCapsule: true, shieldMode: 'protect', doomLoop: 'intervene' },
+    frugal: { continuityCapsule: false, shieldMode: 'warn', doomLoop: 'warn' },
+  };
+  await post('/api/ped/policy', defs[next]);
+  // frugal pairs with strict cost protection; marathon with gentle — policy follows scenario
+  if (next === 'frugal') { costState = 'strict'; await post('/api/policy', { mode: 'enforce', requireStandardSpeed: true }); }
+  if (next === 'daily') { costState = 'observe'; await post('/api/policy', { mode: 'warn', requireStandardSpeed: false }); }
+  if (next === 'marathon') { costState = 'gentle'; await post('/api/policy', { mode: 'enforce', requireStandardSpeed: false }); }
+  renderQuick();
+}
+async function cycleCost() {
+  costState = { observe: 'gentle', gentle: 'strict', strict: 'observe' }[costState];
+  renderQuick();
+  const patch = costState === 'observe'
+    ? { mode: 'warn', requireStandardSpeed: false }
+    : { mode: 'enforce', requireStandardSpeed: costState === 'strict' };
+  await post('/api/policy', patch);
+}
 async function toggleTakeover() {
   window.__takeoverCache = !takeoverOn();
   renderQuick();
@@ -685,9 +457,7 @@ async function toggleTakeover() {
 function renderSessions() {
   const order = { waiting_question: 0, waiting_permission: 0, needs_rescue: 1, working: 2, possibly_active: 2 };
   const sorted = [...locals].sort((a, b) => (order[a.assessment?.status] ?? 3) - (order[b.assessment?.status] ?? 3));
-  const top = sorted.slice(0, 6);
-  const { waiting, running } = counts();
-  $('#sess-counts').textContent = locals.length ? ` · ${running} 跑 ${waiting} 待` : '';
+  const top = sorted.slice(0, 3);
   if (!top.length) {
     $('#sessions').innerHTML = '<div class="empty">暂无本地会话</div>';
     return;
@@ -704,50 +474,54 @@ function renderSessions() {
   });
 }
 
+function renderMenubar() {
+  document.querySelectorAll('#menubar-seg button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.m === menubarMode);
+    b.onclick = () => {
+      menubarMode = b.dataset.m;
+      window.__devinppMenubarMode = menubarMode;
+      postNative({ action: 'setMenubarMode', mode: menubarMode });
+      try { localStorage.setItem('devinpp:menubar-mode', menubarMode); } catch (e) {}
+      renderMenubar();
+    };
+  });
+}
+
 function renderAll() {
   renderHeader();
-  renderHero();
-  renderCost();
-  renderHeat();
+  renderQuota();
   renderMount();
   renderQuick();
   renderSessions();
-  const t = new Date();
-  $('#updated-at').textContent = '更新于 ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
-}
-
-function seedFromState(st) {
-  if (st?.policy) {
-    costState = st.policy.mode === 'enforce' ? (st.policy.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
-  }
-  if (st?.autoTakeover) window.__takeoverCache = !!st.autoTakeover.enabled;
-  if (!window.__pedCache && st?.ped) {
-    const p = st.ped;
-    if (p.shieldMode === 'protect' && p.doomLoopMode === 'intervene' && p.continuityCapsule) window.__pedCache = 'marathon';
-    else if (!p.continuityCapsule && p.shieldMode === 'warn') window.__pedCache = 'frugal';
-    else window.__pedCache = 'daily';
-  }
+  renderMenubar();
 }
 
 async function refreshAll() {
-  // two stages: the light endpoints paint immediately, /api/usage can take
-  // seconds on a cold sqlite scan and must not hold the first render hostage
   const [h, c, st, he] = await Promise.all([
     j('/api/hud-state'), j('/api/cloud'), j('/api/state'), j('/api/health'),
   ]);
   hud = h; cloud = c; health = he;
+  // stale-tray self-heal: the shell loads this HTML once per app process, so a
+  // daemon restart (update) would otherwise leave this UI permanently stale.
+  // health.startedAt changes with every daemon boot — reload once to pick up
+  // the fresh document, then the marker matches and the cycle settles.
+  if (he?.startedAt) {
+    if (!window.__daemonBirth) window.__daemonBirth = he.startedAt;
+    else if (window.__daemonBirth !== he.startedAt) { location.reload(); return false; }
+  }
   locals = st?.locals || [];
   runtimeHealth = st?.runtimeHealth || null;
-  seedFromState(st);
-  renderAll();
-  usage = await j('/api/usage');
+  if (st?.policy) {
+    costState = st.policy.mode === 'enforce' ? (st.policy.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
+  }
+  if (st?.autoTakeover) window.__takeoverCache = !!st.autoTakeover.enabled;
   renderAll();
   return true;
 }
 
 $('#btn-refresh').onclick = refreshAll;
 $('#btn-openwin').onclick = () => openMainWindow();
-$('#btn-gear').onclick = mpGearMenu;
+$('#btn-openmain').onclick = () => openMainWindow();
 async function copyTextToClipboard(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
   try {
@@ -761,12 +535,22 @@ async function copyTextToClipboard(text) {
     return ok;
   } catch (e) { return false; }
 }
+$('#btn-copydiag').onclick = async () => {
+  const b = $('#btn-copydiag');
+  const prev = b.textContent;
+  b.textContent = '…';
+  const bundle = await j('/api/diagnostics/bundle');
+  const ok = bundle ? await copyTextToClipboard(JSON.stringify(bundle, null, 2)) : false;
+  b.textContent = ok ? '已复制' : '失败';
+  setTimeout(() => { b.textContent = prev; }, 1600);
+};
 
 // hooks consumed by devinpp-app.swift
 window.__devinppTrayRefresh = refreshAll;
 window.__devinppMenubarModeChanged = (mode) => {
   menubarMode = mode === 'icon' ? 'icon' : 'metrics';
   window.__devinppMenubarMode = menubarMode;
+  renderMenubar();
 };
 
 // offline state: daemon unreachable → swift-side fallback already covers hard failure;
