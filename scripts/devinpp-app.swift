@@ -46,7 +46,7 @@ func drawDevinppMark(size: CGFloat, padding: CGFloat) -> NSImage {
 
 func trayTemplateIcon() -> NSImage {
   // exact Devin Desktop icon (from the installed app) + a small plus badge —
-  // user-specified branding: "devin desktop 一模一样的图标加一个加号"
+  // user-approved design: white tile, white-ring badge with black plus
   let size: CGFloat = 18
   guard let devin = NSImage(contentsOfFile: "/Applications/Devin.app/Contents/Resources/Devin.icns")
          ?? NSImage(contentsOfFile: "/Applications/Devin.app/Contents/Resources/Devin.default.icns") else {
@@ -55,13 +55,15 @@ func trayTemplateIcon() -> NSImage {
     return img
   }
   let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-    // the tile, slightly inset so the badge can overlap its corner
     devin.draw(in: NSRect(x: 0, y: 1.5, width: size - 3, height: size - 3),
                from: .zero, operation: .sourceOver, fraction: 1)
-    // bare black plus, bottom-right — matches the app icon's bare-plus treatment
+    let badgeD: CGFloat = 9
+    let badge = NSRect(x: size - badgeD, y: 0, width: badgeD, height: badgeD)
+    NSColor.white.setFill()
+    NSBezierPath(ovalIn: badge).fill()
     NSColor.black.setStroke()
-    let cx = size - 4.4, cy: CGFloat = 4.4
-    let arm: CGFloat = 3.0
+    let cx = badge.midX, cy = badge.midY
+    let arm: CGFloat = 2.6
     let plus = NSBezierPath()
     plus.lineWidth = 1.4
     plus.lineCapStyle = .round

@@ -445,13 +445,10 @@
   }
   .boot-loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
   .boot-logo-stage { position: relative; width: 122px; aspect-ratio: 690/780; }
-  .boot-piece { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; animation-duration: 2.15s; animation-timing-function: cubic-bezier(.2,.7,.2,1); animation-iteration-count: infinite; }
-  .boot-piece.one { clip-path: polygon(0 0,50% 0,50% 45%,31% 54%,0 45%); animation-name: piece-one; }
-  .boot-piece.two { clip-path: polygon(0 55%,31% 46%,50% 55%,50% 100%,0 100%); animation-name: piece-two; }
-  .boot-piece.three { clip-path: polygon(38% 26%,100% 26%,100% 74%,38% 74%); animation-name: piece-three; }
-  @keyframes piece-one { 0% { opacity:0; transform:translate(-14px,-10px) scale(.94); } 12%,32% { opacity:.92; transform:translate(-14px,-10px) scale(.94); } 52%,86% { opacity:1; transform:translate(0,0) scale(1); } 100% { opacity:0; transform:translate(0,0) scale(1); } }
-  @keyframes piece-two { 0% { opacity:0; transform:translate(-14px,10px) scale(.94); } 12%,32% { opacity:.92; transform:translate(-14px,10px) scale(.94); } 52%,86% { opacity:1; transform:translate(0,0) scale(1); } 100% { opacity:0; transform:translate(0,0) scale(1); } }
-  @keyframes piece-three { 0% { opacity:0; transform:translate(14px,0) scale(.94); } 12%,32% { opacity:.92; transform:translate(14px,0) scale(.94); } 52%,86% { opacity:1; transform:translate(0,0) scale(1); } 100% { opacity:0; transform:translate(0,0) scale(1); } }
+  .boot-piece { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 1; }
+  .boot-piece.one { clip-path: polygon(0 0,50% 0,50% 45%,31% 54%,0 45%); }
+  .boot-piece.two { clip-path: polygon(0 55%,31% 46%,50% 55%,50% 100%,0 100%); }
+  .boot-piece.three { clip-path: polygon(38% 26%,100% 26%,100% 74%,38% 74%); }
   .boot-hex { fill: var(--wa9); transform-box: fill-box; transform-origin: center; opacity: 0; animation-duration: 2.15s; animation-timing-function: cubic-bezier(.2,.7,.2,1); animation-iteration-count: infinite; }
   .boot-hex.one { animation-name: merge-one; }
   .boot-hex.two { animation-name: merge-two; }
