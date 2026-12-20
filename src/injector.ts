@@ -66,6 +66,14 @@ const HUD_PAYLOAD_RAW = `
 (function devinppBootstrap(state) {
   var VERSION = '__DPP_VERSION__';
   function installRuntime() {
+  // ---- generation token ------------------------------------------------------
+  // every installRuntime call is one generation: a reinjection brings a whole new
+  // set of closures, but the old generation's timers and listeners stay attached
+  // to the page and only trust flags inside their own closure. each persistent
+  // hook captures this number and self-terminates once a newer generation is
+  // live, so reinjection replaces the machinery instead of stacking it.
+  const generation = window.__devinppGeneration = (window.__devinppGeneration || 0) + 1;
+  const staleGeneration = () => generation !== window.__devinppGeneration;
   // ---- adaptive theme engine: devin desktop native css vars with fallbacks --
   function dppTheme() {
     let light = false;
@@ -740,10 +748,11 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       .catch((e) => { noteCommandFailed('/api/prompts/expand', e); commandFeedback('模板展开失败: ' + String(e && e.message || e).slice(0, 140), '#f53b3a'); });
   }
   function installComposerExpandHook() {
-    if (window.__devinppComposerHookInstalled) return;
     if (typeof window.addEventListener !== 'function') return;
-    window.__devinppComposerHookInstalled = true;
-    window.addEventListener('keydown', (event) => {
+    const prev = window.__devinppComposerHookHandler;
+    if (typeof prev === 'function') { try { window.removeEventListener('keydown', prev, true); } catch (e) {} }
+    const handler = (event) => {
+      if (staleGeneration()) return;
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || String(event.key || '') !== 'Enter') return;
       const composer = findDevinComposer();
       if (!composer) return;
@@ -753,7 +762,9 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       event.preventDefault();
       event.stopPropagation();
       expandPresetAndInsert(m[1].toLowerCase(), m[2] || '', true);
-    }, true);
+    };
+    window.__devinppComposerHookHandler = handler;
+    window.addEventListener('keydown', handler, true);
   }
 
   // ---- dock + popover shell -------------------------------------------------
@@ -855,7 +866,7 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     // daemon-side fallback: read /api/cloud throttled when neither desktop scraping
     // nor the injected state carries the quota yet (first paint, harness, fresh boot)
     const cloudRead = window.__devinppCloudRead = window.__devinppCloudRead || { at: 0, pct: null, busy: false };
-    if (!cloudQ && !(stateQ && typeof stateQ.weekly_percentage === 'number') && !cloudRead.busy && Date.now() - cloudRead.at > 30000) {
+    if (!cloudQ && !(stateQ && typeof stateQ.weekly_percentage === 'number') && !document.hidden && !cloudRead.busy && Date.now() - cloudRead.at > 30000) {
       cloudRead.busy = true;
       daemonFetch('http://127.0.0.1:' + commandPort() + '/api/cloud', localReadInit())
         .then((r) => (r.ok ? r.json() : null))
@@ -1061,11 +1072,16 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
     if (commandPaletteOpen() && window.__devinppPaletteTab === tab) closeCommandPalette();
     else openCommandPalette(tab);
   }
-  // bulletproof click-outside + Escape dismissal, installed once idempotently.
+  // bulletproof click-outside + Escape dismissal, rebound per generation.
   function installDismissal() {
-    if (window.__devinppDismissalInstalled) return;
-    window.__devinppDismissalInstalled = true;
+    if (typeof window.addEventListener !== 'function') return;
+    const prev = window.__devinppDismissalHandler;
+    if (typeof prev === 'function') {
+      try { window.removeEventListener('pointerdown', prev, true); } catch (e) {}
+      try { window.removeEventListener('mousedown', prev, true); } catch (e) {}
+    }
     const outsideHandler = (event) => {
+      if (staleGeneration()) return;
       if (!commandPaletteOpen()) return;
       const palette = document.querySelector(CMD_PALETTE_SELECTOR);
       const dock = document.getElementById('devinpp-dock');
@@ -1076,23 +1092,34 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       }
       closeCommandPalette();
     };
-    if (typeof window.addEventListener === 'function') {
-      window.addEventListener('pointerdown', outsideHandler, true);
-      window.addEventListener('mousedown', outsideHandler, true);
-    }
+    window.__devinppDismissalHandler = outsideHandler;
+    window.addEventListener('pointerdown', outsideHandler, true);
+    window.addEventListener('mousedown', outsideHandler, true);
   }
   function installTasksPolling() {
-    if (window.__devinppTasksPollingInstalled) return;
-    window.__devinppTasksPollingInstalled = true;
+    const prev = window.__devinppTasksPoller;
+    if (prev) { try { window.clearInterval(prev); } catch (e) {} }
+    if (window.__devinppTasksPoller === prev) window.__devinppTasksPoller = null;
     fetchTasksIntoCache();
     if (typeof window.setInterval === 'function') {
-      window.setInterval(() => fetchTasksIntoCache(), 45000);
+      const timer = window.setInterval(() => {
+        if (staleGeneration()) {
+          try { window.clearInterval(timer); } catch (e) {}
+          if (window.__devinppTasksPoller === timer) window.__devinppTasksPoller = null;
+          return;
+        }
+        if (document.hidden) return;
+        fetchTasksIntoCache();
+      }, 45000);
+      window.__devinppTasksPoller = timer;
     }
   }
   function installCommandPaletteHotkey() {
-    if (window.__devinppCmdPaletteInstalled) return;
-    window.__devinppCmdPaletteInstalled = true;
-    window.__devinppCmdPaletteHandler = (event) => {
+    if (typeof window.addEventListener !== 'function') return;
+    const prev = window.__devinppCmdPaletteHandler;
+    if (typeof prev === 'function') { try { window.removeEventListener('keydown', prev, true); } catch (e) {} }
+    const handler = (event) => {
+      if (staleGeneration()) return;
       const key = String(event.key || '').toLowerCase();
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === 'k') {
         event.preventDefault();
@@ -1111,7 +1138,8 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
         renderCommandPalette();
       }
     };
-    if (typeof window.addEventListener === 'function') window.addEventListener('keydown', window.__devinppCmdPaletteHandler, true);
+    window.__devinppCmdPaletteHandler = handler;
+    window.addEventListener('keydown', handler, true);
   }
   // shared palette building blocks
   function paletteMiniBtn(label, onClick, opts) {
@@ -2727,8 +2755,13 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
       ensureDock();
       ensureCommandPalette();
       updateDock();
-      try { runDataPlane(); } catch (e) {}
-      try { renderSidebarPanel(); } catch (e) {}
+      // hidden-window polling stops here: the data plane and sidebar scan fetch
+      // and re-render every 3s daemon tick — skip that work while the page is
+      // hidden. state bookkeeping above still runs so the HUD comes back fresh.
+      if (!document.hidden) {
+        try { runDataPlane(); } catch (e) {}
+        try { renderSidebarPanel(); } catch (e) {}
+      }
       if (commandPaletteOpen() && !window.__devinppPromptEditing) {
         try { renderCommandPalette(); } catch (e) {}
       }
@@ -2744,9 +2777,24 @@ ${RATE_LIMIT_NOTIFICATION_PARSER}
   installTasksPolling();
   installDismissal();
   // offline watchdog: applyState-driven updateDock stops when the daemon dies,
-  // so a self-powered 5s tick is what lets the offline pill ever appear.
-  if (!window.__devinppOfflineWatchdog && typeof window.setInterval === 'function') {
-    window.__devinppOfflineWatchdog = window.setInterval(() => { try { updateDock(); } catch (e) {} }, 5000);
+  // so a self-powered 5s tick is what lets the offline pill ever appear. it is
+  // the one timer that keeps ticking while the page is hidden — offline has to
+  // still surface — but it only touches the dock DOM, never the network.
+  {
+    const prevWatchdog = window.__devinppOfflineWatchdog;
+    if (prevWatchdog) { try { window.clearInterval(prevWatchdog); } catch (e) {} }
+    if (window.__devinppOfflineWatchdog === prevWatchdog) window.__devinppOfflineWatchdog = null;
+    if (typeof window.setInterval === 'function') {
+      const timer = window.setInterval(() => {
+        if (staleGeneration()) {
+          try { window.clearInterval(timer); } catch (e) {}
+          if (window.__devinppOfflineWatchdog === timer) window.__devinppOfflineWatchdog = null;
+          return;
+        }
+        try { updateDock(); } catch (e) {}
+      }, 5000);
+      window.__devinppOfflineWatchdog = timer;
+    }
   }
   diagnosticsLog('hud.installed', { version: VERSION });
   return runtime;

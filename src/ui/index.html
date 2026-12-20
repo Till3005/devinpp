@@ -2503,6 +2503,10 @@ function dismissBootLoader() {
 let stateLoading = false;
 async function load(fromPoll = false) {
   if (stateLoading && fromPoll) return;
+  // poll-driven loads (3s interval, SSE change events) skip while the webview is
+  // hidden — the window is often closed-but-alive and nothing is looking. the
+  // visibilitychange handler below refetches once on return.
+  if (fromPoll && document.hidden) return;
   stateLoading = true;
   try {
     const r = await fetch('/api/state', { signal: AbortSignal.timeout(8000) });

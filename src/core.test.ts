@@ -1071,6 +1071,129 @@ test('runtime delta protocol installs once and applies state deltas', () => {
   assert.equal(compact.locals[0].assessment.status, 'working');
 });
 
+// minimal DOM/window stand-ins for payload-install tests: enough for the
+// bootstrap to reach devinpp-hud-ok while we count listeners, timers, fetches.
+function hudInstallHarness() {
+  const listeners: Array<{ type: string; fn: any; cap: any }> = [];
+  const removed: Array<{ type: string; fn: any }> = [];
+  const intervals = new Map<number, { cb: () => void; ms: number }>();
+  const clearedIds: number[] = [];
+  let nextTimerId = 0;
+  const mkEl = (): any => {
+    const el: any = {
+      children: [], style: {}, dataset: {}, className: '', textContent: '', parentElement: null,
+      _attrs: {} as Record<string, string>,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(c: any) { c.parentElement = el; el.children.push(c); return c; },
+      insertBefore(c: any) { c.parentElement = el; el.children.unshift(c); return c; },
+      remove() { if (el.parentElement) el.parentElement.children = el.parentElement.children.filter((x: any) => x !== el); el.parentElement = null; },
+      setAttribute(n: string, v: string) { el._attrs[n] = String(v); },
+      getAttribute(n: string) { return el._attrs[n] ?? null; },
+      addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [],
+      getClientRects: () => [], focus() {},
+    };
+    Object.defineProperty(el, 'id', { get: () => el._attrs.id ?? '', set: (v: string) => { el._attrs.id = v; } });
+    Object.defineProperty(el, 'firstChild', { get: () => el.children[0] ?? null });
+    return el;
+  };
+  const body = mkEl();
+  const fakeDocument: any = {
+    hidden: false,
+    body,
+    head: mkEl(),
+    documentElement: mkEl(),
+    title: '',
+    createElement: () => mkEl(),
+    createElementNS: () => mkEl(),
+    getElementById(id: string) {
+      const walk = (n: any): any => {
+        if (n._attrs?.id === id) return n;
+        for (const c of n.children || []) { const f = walk(c); if (f) return f; }
+        return null;
+      };
+      return walk(body);
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const win: any = {
+    addEventListener: (type: string, fn: any, cap: any) => listeners.push({ type, fn, cap }),
+    removeEventListener: (type: string, fn: any) => {
+      removed.push({ type, fn });
+      const i = listeners.findIndex((l) => l.fn === fn);
+      if (i >= 0) listeners.splice(i, 1);
+    },
+    setInterval: (cb: () => void, ms: number) => { const id = ++nextTimerId; intervals.set(id, { cb, ms }); return id; },
+    clearInterval: (id: number) => { clearedIds.push(id); intervals.delete(id); },
+    setTimeout: () => 0,
+  };
+  let fetches = 0;
+  const fetchStub = () => { fetches++; return Promise.reject(new Error('offline')); };
+  const localStorageMock = { getItem: () => null, setItem() {} };
+  const state = { port: 3426, features: {}, locals: [], sessions: [], queue: [], dispatching: [] };
+  const run = () => new Function('document', 'window', 'localStorage', 'fetch', 'setTimeout', `return (${buildExpression(state)})`)(fakeDocument, win, localStorageMock, fetchStub, () => 0);
+  return { listeners, removed, intervals, clearedIds, fakeDocument, win, state, run, fetchesCount: () => fetches };
+}
+
+test('hud payload generation token rebinds timers and listeners on reinstall', () => {
+  // reinjection brings a whole new set of closures; a lost runtime (context
+  // reset, devtools clearing window state) forces a second installRuntime on
+  // the same version — the generation counter must move and gen-1's persistent
+  // hooks must be retired, never stacked.
+  const h = hudInstallHarness();
+  assert.equal(h.run(), 'devinpp-hud-ok');
+  assert.equal(h.win.__devinppGeneration, 1);
+  const gen1Poller = h.win.__devinppTasksPoller;
+  const gen1Watchdog = h.win.__devinppOfflineWatchdog;
+  assert.ok(gen1Poller && gen1Watchdog, 'poller + watchdog armed');
+  assert.equal([...h.intervals.values()].filter((t) => t.ms === 45000).length, 1);
+  assert.equal([...h.intervals.values()].filter((t) => t.ms === 5000).length, 1);
+  const gen1Listeners = h.listeners.slice();
+  assert.equal(gen1Listeners.length, 4, 'keydown x2 + pointerdown + mousedown');
+  const gen1PollerCb = h.intervals.get(gen1Poller)!.cb;
+
+  h.win.__devinppRuntime = null; // lost runtime: forces installRuntime on next eval
+  assert.equal(h.run(), 'devinpp-hud-ok');
+  assert.equal(h.win.__devinppGeneration, 2);
+  assert.notEqual(h.win.__devinppTasksPoller, gen1Poller);
+  assert.notEqual(h.win.__devinppOfflineWatchdog, gen1Watchdog);
+  assert.ok(h.clearedIds.includes(gen1Poller), 'gen-1 tasks poller cleared on reinstall');
+  assert.ok(h.clearedIds.includes(gen1Watchdog), 'gen-1 watchdog cleared on reinstall');
+  assert.equal([...h.intervals.values()].filter((t) => t.ms === 45000).length, 1, 'exactly one tasks poller after reinstall');
+  assert.equal([...h.intervals.values()].filter((t) => t.ms === 5000).length, 1, 'exactly one watchdog after reinstall');
+  for (const l of gen1Listeners) assert.ok(h.removed.some((r) => r.fn === l.fn), 'gen-1 listener removed');
+  assert.equal(h.listeners.length, 4, 'only live-generation listeners remain attached');
+
+  // a stale-generation tick must self-terminate silently without doing work
+  const at = h.fetchesCount();
+  gen1PollerCb();
+  assert.equal(h.fetchesCount(), at, 'stale poller does not fetch');
+});
+
+test('hud payload skips network work while the page is hidden', () => {
+  const h = hudInstallHarness();
+  h.fakeDocument.hidden = true; // page already hidden when the payload installs
+  assert.equal(h.run(), 'devinpp-hud-ok');
+  const pollerCb = [...h.intervals.values()].find((t) => t.ms === 45000)!.cb;
+  const watchdogCb = [...h.intervals.values()].find((t) => t.ms === 5000)!.cb;
+
+  const at = h.fetchesCount();
+  pollerCb();
+  assert.equal(h.fetchesCount(), at, 'tasks poller does not fetch while hidden');
+  watchdogCb();
+  assert.equal(h.fetchesCount(), at, 'watchdog minimal tick stays DOM-only while hidden');
+  assert.equal(h.win.__devinppRuntime.applyState(h.state), 'devinpp-hud-ok');
+  assert.equal(h.fetchesCount(), at, 'applyState data plane does no network work while hidden');
+
+  h.fakeDocument.hidden = false;
+  pollerCb();
+  assert.equal(h.fetchesCount(), at + 1, 'tasks poller fetches once when visible again');
+  h.win.__devinppRuntime.applyState(h.state);
+  assert.ok(h.fetchesCount() > at + 1, 'applyState data plane resumes fetches when visible');
+});
+
 test('slate composer insertion uses paste transactions and never wipes contenteditable', () => {
   // behavioral proof: inserting into a slate-style composer dispatches a paste
   // ClipboardEvent carrying the text, never wipes textContent directly.
@@ -5969,7 +6092,7 @@ test('desktop HUD exposes PED badges and quick command palette without breaking 
   assert.doesNotThrow(() => new Function('state', HUD_PAYLOAD));
   assert.match(HUD_PAYLOAD, /#devinpp-cmd-palette/);
   assert.match(HUD_PAYLOAD, /devinpp-cmd-btn/);
-  assert.match(HUD_PAYLOAD, /__devinppCmdPaletteInstalled/);
+  assert.match(HUD_PAYLOAD, /__devinppCmdPaletteHandler/);
   assert.match(HUD_PAYLOAD, /metaKey \|\| event\.ctrlKey/);
   assert.match(HUD_PAYLOAD, /state && state\.ped/);
   assert.match(HUD_PAYLOAD, /doomLoopSessions/);

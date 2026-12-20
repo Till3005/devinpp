@@ -494,7 +494,10 @@ window.__devinppMenubarModeChanged = (mode) => {
 // offline state: daemon unreachable → swift-side fallback already covers hard failure;
 // here we show inline offline chip gracefully
 refreshAll();
-setInterval(refreshAll, 20000);
+// the popover spends most of its life hidden: skip the 20s refresh while
+// document.hidden and refresh once when the popover is shown again.
+setInterval(() => { if (!document.hidden) refreshAll(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
 </script>
 </body>
 </html>
