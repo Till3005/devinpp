@@ -17,6 +17,9 @@
   // native macos window mode: inset sidebar for traffic lights, no chrome needed
   const isNativeMac = new URLSearchParams(location.search).get('native') === '1' || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.devinpp);
   if (isNativeMac) {
+    // html gets the class too: html { background } paints the canvas under a
+    // transparent body, and CSS alone can't reliably reach it (no :has on old WKWebView)
+    document.documentElement.classList.add('native-mac');
     const applyNativeClass = () => document.body && document.body.classList.add('native-mac');
     if (document.body) applyNativeClass();
     else document.addEventListener('DOMContentLoaded', applyNativeClass, { once: true });
@@ -1273,6 +1276,8 @@
   }
   /* aurora is a dark-mode material; light mode keeps a whisper */
   body.light::before, html.light body::before { opacity: .5; }
+  /* real NSVisualEffect material refracts the desktop itself — the fake aurora is pure noise under it */
+  html.native-mac body::before { display: none; }
   h1, h2, h3, .usage-head h2 { text-wrap: balance; }
   p, .banner, .setting-copy span, .note { text-wrap: pretty; }
   .utable, .stat .v, .quota, .metric-value, .ev, .mp-num, .mmeta, .big, .rowtime { font-variant-numeric: tabular-nums; }
@@ -1805,6 +1810,19 @@
     :is(.btn, .mini-btn, .mp-act, .mp-quiet, .mp-pop-btn, .qpill, .mode-btn, .choice-pill, .model-chip, .boost-pill, .conn-pill, .ov-cell, .cap-card, .ped-preset, .seg button, .mp-seg button, .mbar-item, .mp-pop-item, .palette-item, .switch, .qsw, .icon):hover,
     :is(.btn, .mini-btn, .mp-act, .mp-quiet, .mp-pop-btn, .qpill, .mode-btn, .choice-pill, .model-chip, .boost-pill, .conn-pill, .ov-cell, .cap-card, .ped-preset, .seg button, .mp-seg button, .mbar-item, .mp-pop-item, .palette-item, .switch, .qsw, .icon):active { transform: none !important; }
   }
+  /* ================= real liquid glass (native window only) =================
+     The WKWebView floats over an NSVisualEffectView material — the fogged
+     desktop is the real backdrop, so chrome zones drop their fills. The titlebar
+     keeps backdrop-filter: it still blurs page content scrolling under it; the
+     material handles what lies beyond the window. The aurora stays — it tints
+     the real material the way it tinted the fake canvas (same recipe as the
+     tray). Dense surfaces get a stronger matte card so busy refractions never
+     reach the text. Browser build (no material behind) untouched. */
+  html.native-mac, html.native-mac body { background: transparent; }
+  body.native-mac .top { background: transparent; }
+  body.native-mac #side { background: transparent; }
+  body.native-mac .boot-loader { background: transparent; }
+  html.native-mac:not(.light) { --inset-card: rgba(0,0,0,.55); }
   /* reduced transparency: glass falls back to a solid canvas-colored surface */
   @media (prefers-reduced-transparency: reduce) {
     :root { --glass-bg: var(--elevated); }
@@ -1812,6 +1830,12 @@
       -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
     }
     .top, .mp-pop, .palette-card, #tour-card, .mbar { text-shadow: none; }
+    /* native glass degrades to the same opaque canvas the browser build has */
+    html.native-mac, html.native-mac body { background: var(--bg); }
+    html.native-mac:not(.light) { --inset-card: rgba(0,0,0,.22); }
+    body.native-mac .top { background: var(--glass-bg); }
+    body.native-mac #side { background: var(--bg); }
+    body.native-mac .boot-loader { background: var(--panel); }
   }
 </style>
 <body data-tab="home">

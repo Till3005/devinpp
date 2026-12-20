@@ -58,14 +58,10 @@ func trayTemplateIcon() -> NSImage {
     // the tile, slightly inset so the badge can overlap its corner
     devin.draw(in: NSRect(x: 0, y: 1.5, width: size - 3, height: size - 3),
                from: .zero, operation: .sourceOver, fraction: 1)
-    // plus badge: white ring circle + black plus, bottom-right
-    let badgeD: CGFloat = 9
-    let badge = NSRect(x: size - badgeD, y: 0, width: badgeD, height: badgeD)
-    NSColor.white.setFill()
-    NSBezierPath(ovalIn: badge).fill()
+    // bare black plus, bottom-right — matches the app icon's bare-plus treatment
     NSColor.black.setStroke()
-    let cx = badge.midX, cy = badge.midY
-    let arm: CGFloat = 2.6
+    let cx = size - 4.4, cy: CGFloat = 4.4
+    let arm: CGFloat = 3.0
     let plus = NSBezierPath()
     plus.lineWidth = 1.4
     plus.lineCapStyle = .round
@@ -328,7 +324,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
   private func installGlass(_ win: NSWindow) {
     guard let content = win.contentView else { return }
     let effect = NSVisualEffectView(frame: content.bounds)
-    let matName = ProcessInfo.processInfo.environment["MAIN_MATERIAL"] ?? "underWindowBackground"
+    let matName = ProcessInfo.processInfo.environment["MAIN_MATERIAL"] ?? "hudWindow"
     effect.material = [
       "underWindowBackground": NSVisualEffectView.Material.underWindowBackground,
       "hudWindow": .hudWindow,
