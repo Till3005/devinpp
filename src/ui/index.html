@@ -980,8 +980,12 @@
   .settings-page-head h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
   .settings-page-head p { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
   .doctor-actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+  .ob-num { width: 22px; height: 22px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 650; background: var(--mp-surface-hover, rgba(128,128,128,.14)); color: var(--mp-sub); margin-right: 8px; }
+  .ob-num.done { background: var(--mp-green, #3fb970); color: #fff; }
+  .onboard-step.ob-done { opacity: .78; }
+  .ob-hero { padding: 16px 18px; margin-bottom: 14px; border: 1px solid var(--mp-border); border-radius: 10px; background: linear-gradient(180deg, rgba(63,185,112,.10), rgba(63,185,112,.03)); }
   .onboard-step { margin-bottom: 18px; }
-  .onboard-step > header { margin-bottom: 8px; }
+  .onboard-step > header { margin-bottom: 8px; display: flex; align-items: center; gap: 2px; }
   .onboard-step > header b { font-size: 13.5px; display: block; }
   .onboard-step > header span { font-size: 12px; color: var(--muted); }
 
@@ -1451,6 +1455,7 @@
   }
   /* conn banner rides fixed under the glass bar */
   #conn-banner { position: fixed; top: var(--top-h); left: 0; right: 0; z-index: 55; }
+  body.has-banner .content { padding-top: calc(var(--top-h) + var(--banner-h, 0px)); }
   #conn-banner:empty { display: none; }
 
   /* ================= content + list cards ================= */
@@ -1855,11 +1860,16 @@ function renderConnBanner() {
   if (!banner) return;
   if (connState === 'offline') {
     banner.innerHTML = `<div class="offline-banner"><div class="offline-copy"><b>Daemon 离线</b><span>连续 3 次健康检查失败。先尝试重连；仍失败时在终端运行 <code>devinpp start</code>。</span></div><div class="offline-actions"><button class="btn primary" onclick="manualReconnect()">立即重连</button><button class="btn" onclick="copyText('devinpp start', this)">复制 devinpp start</button></div></div>`;
-  } else if (false && currentTab === 'home' && !localStorage.getItem('devinpp:onboardingDone') && state?.runtimeHealth && state.runtimeHealth.overall !== 'ready') {
-    banner.innerHTML = `<div class="onboarding-banner"><div class="offline-copy"><b>还差一步就就绪</b><span>${esc(state.runtimeHealth.summary || '完成 2 步配置，让 Devin++ 全自动守护会话。')}</span></div><div class="offline-actions"><button class="btn primary" onclick="switchTab('settings','onboarding')">开始 2 步配置</button><button class="btn" onclick="dismissOnboarding()">跳过</button></div></div>`;
+  } else if (currentTab !== 'home' && state?.runtimeHealth && state.runtimeHealth.overall && state.runtimeHealth.overall !== 'ready' && !(currentTab === 'settings' && settingsSub === 'onboarding')) {
+    banner.innerHTML = `<div class="onboarding-banner"><div class="offline-copy"><b>守护未就绪</b><span>${esc(state.runtimeHealth.summary || '')}</span></div><div class="offline-actions"><button class="btn primary" onclick="switchTab('settings','onboarding')">去修复</button></div></div>`;
   } else {
     banner.innerHTML = '';
   }
+  requestAnimationFrame(() => {
+    const h = banner.firstElementChild ? banner.offsetHeight : 0;
+    document.documentElement.style.setProperty('--banner-h', h + 'px');
+    document.body.classList.toggle('has-banner', h > 0);
+  });
 }
 window.manualReconnect = async () => {
   healthFails = 0;
@@ -2106,7 +2116,7 @@ async function renderDoctorPage() {
   const statusMeta = { pass: ['通过', 'ok'], warn: ['注意', 'warn'], fail: ['失败', 'err'] };
   const overallMeta = statusMeta[d.overall] || ['未知', 'muted'];
   $('#content').innerHTML = `<div class="settings-page">
-    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div></div>
+    <div class="settings-page-head"><div><h2>配置体检</h2><p>8 项检查覆盖 Daemon、Desktop、HUD、CLI、钩子与进程健康 · ${esc((d.generatedAt || '').slice(11, 19))}</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${overallMeta[1]}">${overallMeta[0]}</span><button class="btn" onclick="renderDoctorPage()">重新体检</button><button class="btn" onclick="onboardFixAll(this)">一键修复全部</button><button class="btn" onclick="copyDoctorSummary()">复制诊断摘要</button></div></div>
     <div class="card-rows">
       ${(d.checks || []).map((check) => `<div class="card-row" data-check="${esc(check.id)}">
         <div class="card-row-main"><div class="card-row-title"><span class="status-badge ${statusMeta[check.status]?.[1] || 'muted'}">${statusMeta[check.status]?.[0] || check.status}</span><b>${esc(check.title)}</b></div><div class="card-row-sub">${esc(check.detail)}${doctorImpact(check)}</div></div>
@@ -2141,7 +2151,9 @@ window.runDoctorFix = async (action, destructive, btn) => {
   const r = await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, confirm: destructive || action === 'install_service' || action === 'configure_hooks' }) });
   const d = await r.json().catch(() => ({}));
   showToast(d.ok ? (d.detail || '修复完成') : (d.error || d.message || '修复失败'));
-  renderDoctorPage();
+  await load(true);
+  if (currentTab === 'settings') renderSettingsMode();
+  else if (currentTab === 'home') renderHome();
 };
 
 async function renderServicePage() {
@@ -2172,31 +2184,78 @@ async function renderTakeoverPage() {
 }
 
 async function renderOnboardingPage() {
+  window.__onboardAllReady = false;
   const d = await fetch('/api/doctor').then((r) => r.ok ? r.json() : null).catch(() => null);
   const rt = state?.runtimeHealth || latestHealth?.runtimeHealth || {};
   const at = state?.autoTakeover || latestHealth?.autoTakeover || {};
   const check = (id) => d?.checks?.find((c) => c.id === id);
+  const smeta = { pass: ['✓', 'ok'], warn: ['!', 'warn'], fail: ['×', 'err'] };
   const row = (id, label) => {
     const c = check(id);
-    const meta = { pass: ['已通过', 'ok'], warn: ['需注意', 'warn'], fail: ['待修复', 'err'] };
-    const m = meta[c?.status] || ['检查中', 'muted'];
-    return `<div class="card-row"><div class="card-row-main"><div class="card-row-title"><span class="status-badge ${m[1]}">${m[0]}</span><b>${label}</b></div><div class="card-row-sub">${esc(c?.detail || '…')}</div></div><div class="card-row-control">${c?.fixAction ? `<button class="btn primary" onclick="runDoctorFix('${esc(c.fixAction.id)}', ${c.fixAction.destructive ? 'true' : 'false'}, this)">${esc(c.fixAction.label)}</button>` : ''}</div></div>`;
+    const m = smeta[c?.status] || ['…', 'muted'];
+    return `<div class="card-row"><div class="card-row-main"><div class="card-row-title"><span class="status-badge ${m[1]}">${c ? c.status === 'pass' ? '已通过' : c.status === 'warn' ? '需注意' : '待修复' : '检查中'}</span><b>${label}</b></div><div class="card-row-sub">${esc(c?.detail || '…')}</div></div><div class="card-row-control">${c?.fixAction ? `<button class="btn primary" onclick="onboardFix('${esc(c.fixAction.id)}', ${c.fixAction.destructive ? 'true' : 'false'}, this)">${esc(c.fixAction.label)}</button>` : ''}</div></div>`;
   };
+  const envIds = ['node', 'daemon', 'hooks'];
+  const envChecks = envIds.map((id) => check(id)).filter(Boolean);
+  const envReady = d && envIds.every((id) => { const c = check(id); return c && c.status !== 'fail'; });
   const appReady = rt.devinApp?.status === 'running_attached';
+  const hudLive = ['live', 'attached'].includes(rt.debugger?.status);
+  const allReady = !!(envReady && appReady && hudLive);
+  const doneCount = [envReady, appReady, hudLive].filter(Boolean).length;
+  const cta = desktopCtaFor(rt.devinApp);
+  const stepHead = (n, done, title, sub) => `<header><span class="ob-num ${done ? 'done' : ''}">${done ? '✓' : n}</span><div style="flex:1"><b>${title}</b><span>${sub}</span></div></header>`;
+  const fixRow = `<div class="card-row"><div class="card-row-main"><div class="card-row-title"><b>环境异常？</b></div><div class="card-row-sub">依次执行全部非破坏性修复（安装服务、配置钩子等）</div></div><div class="card-row-control"><button class="btn" onclick="onboardFixAll(this)">一键修复全部</button></div></div>`;
   $('#content').innerHTML = `<div class="settings-page onboarding-page">
-    <div class="settings-page-head"><div><h2>上手引导</h2><p>两步完成 Devin++ 全自动守护配置</p></div></div>
-    <section class="onboard-step"><header><b>第 1 步 · 基础运行环境</b><span>Node、launchd 服务与 Context Guard 钩子</span></header>
-      <div class="card-rows">${row('node', 'Node.js 运行时')}${row('daemon', 'Devin++ Daemon 服务')}${row('hooks', 'Context Guard 钩子')}</div>
+    <div class="settings-page-head"><div><h2>上手引导</h2><p>三步完成全自动守护 · 完成后此页自动闭嘴，异常时才会再次出现</p></div><div style="display:flex;gap:8px;align-items:center;flex:none"><span class="status-badge ${allReady ? 'ok' : 'muted'}">${doneCount}/3 就绪</span><button class="btn" onclick="renderOnboardingPage()">刷新</button></div></div>
+    ${allReady ? `<div class="ob-hero"><div style="font-size:15px;font-weight:650;margin-bottom:4px">全部就绪 — Devin++ 正在守护你的会话</div><div style="font-size:12px;color:var(--mp-sub);margin-bottom:12px">HUD 已注入 Devin Desktop。在 Desktop 里按 <kbd style="padding:1px 5px;border:1px solid var(--mp-border);border-radius:4px;font-size:11px">⌘⇧K</kbd> 打开命令面板，或回到总览查看会话。</div><button class="btn primary" onclick="finishOnboarding()">进入总览</button></div>` : ''}
+    <section class="onboard-step ${envReady ? 'ob-done' : ''}">${stepHead(1, envReady, '基础运行环境', 'Node、Daemon 服务与 Context Guard 钩子')}
+      <div class="card-rows">${row('node', 'Node.js 运行时')}${row('daemon', 'Devin++ Daemon 服务')}${row('hooks', 'Context Guard 钩子')}${envReady ? '' : fixRow}</div>
     </section>
-    <section class="onboard-step"><header><b>第 2 步 · 挂载 Devin Desktop</b><span>带调试端口运行，HUD 才能注入状态条</span></header>
+    <section class="onboard-step ${appReady ? 'ob-done' : ''}">${stepHead(2, appReady, '挂载 Devin Desktop', '带调试端口运行，HUD 才能注入')}
       <div class="card-rows">
-        <div class="card-row"><div class="card-row-main"><div class="card-row-title"><span class="status-badge ${appReady ? 'ok' : 'warn'}">${appReady ? '已挂载' : '待挂载'}</span><b>Devin Desktop</b></div><div class="card-row-sub">${esc(rt.devinApp?.message || '检查中')}</div></div><div class="card-row-control">${appReady ? '' : '<button class="btn primary" onclick="desktopLaunchFlow(false)">启动 / 挂载 Desktop</button>'}</div></div>
-        <div class="card-row"><div class="card-row-main"><div class="card-row-title"><b>自动接管</b></div><div class="card-row-sub">之后 Desktop 被手动重启时自动重新挂载</div></div><div class="card-row-control"><button class="switch ${at.enabled ? 'on' : ''}" role="switch" aria-checked="${at.enabled ? 'true' : 'false'}" aria-label="自动接管" onclick="toggleAutoTakeover(${at.enabled ? 'false' : 'true'})"><i></i></button></div></div>
+        <div class="card-row"><div class="card-row-main"><div class="card-row-title"><span class="status-badge ${appReady ? 'ok' : 'warn'}">${appReady ? '已挂载' : '待挂载'}</span><b>Devin Desktop</b></div><div class="card-row-sub">${esc(rt.devinApp?.message || '检查中')}</div></div><div class="card-row-control">${appReady ? '' : `<button class="btn primary" onclick="onboardMount(this)">${esc(cta.label)}</button>`}</div></div>
+        <div class="card-row"><div class="card-row-main"><div class="card-row-title"><b>自动接管</b></div><div class="card-row-sub">Desktop 被手动重启时自动重新挂载 — 建议开启</div></div><div class="card-row-control"><button class="switch ${at.enabled ? 'on' : ''}" role="switch" aria-checked="${at.enabled ? 'true' : 'false'}" aria-label="自动接管" onclick="toggleAutoTakeover(${at.enabled ? 'false' : 'true'})"><i></i></button></div></div>
       </div>
     </section>
-    <div class="doctor-actions"><button class="btn primary" onclick="finishOnboarding()">完成引导</button><button class="btn" onclick="renderOnboardingPage()">刷新状态</button></div>
+    <section class="onboard-step ${hudLive ? 'ob-done' : ''}">${stepHead(3, hudLive, '验证增强生效', 'HUD 注入后 Desktop 内出现状态胶囊')}
+      <div class="card-rows">
+        <div class="card-row"><div class="card-row-main"><div class="card-row-title"><span class="status-badge ${hudLive ? 'ok' : 'warn'}">${hudLive ? '已生效' : '未生效'}</span><b>HUD 注入器</b></div><div class="card-row-sub">${esc(rt.debugger?.message || '检查中')}${rt.debugger?.lastError ? ` · ${esc(rt.debugger.lastError)}` : ''}</div></div><div class="card-row-control">${hudLive ? '' : '<button class="btn" onclick="onboardFixAll(this)">尝试修复</button>'}</div></div>
+      </div>
+    </section>
+    <div style="font-size:11px;color:var(--mp-sub);margin-top:10px">此页每 5 秒自动复检 — 完成任意步骤后无需手动刷新</div>
   </div>`;
+  window.__onboardAllReady = allReady;
+  if (allReady) {
+    try { localStorage.setItem('devinpp:onboardingDone', '1'); } catch (e) {}
+  }
 }
+window.onboardFix = async (action, destructive, btn) => {
+  window.__onboardBusyUntil = Date.now() + 8000;
+  return runDoctorFix(action, destructive, btn);
+};
+window.onboardMount = async (btn) => {
+  window.__onboardBusyUntil = Date.now() + 15000;
+  if (btn) { btn.disabled = true; btn.textContent = '操作中…'; }
+  await desktopLaunchFlow(false);
+  if (currentTab === 'settings' && settingsSub === 'onboarding') renderOnboardingPage();
+};
+window.onboardFixAll = async (btn) => {
+  window.__onboardBusyUntil = Date.now() + 20000;
+  if (btn) { btn.disabled = true; btn.textContent = '修复中…'; }
+  const d = await fetch('/api/doctor').then((r) => r.ok ? r.json() : null).catch(() => null);
+  const fixes = (d?.checks || []).filter((c) => c.fixAction && !c.fixAction.destructive && c.status !== 'pass');
+  let okCount = 0;
+  for (const c of fixes) {
+    try {
+      const r = await fetch('/api/doctor/fix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: c.fixAction.id, confirm: true }) });
+      const body = await r.json().catch(() => ({}));
+      if (body.ok) okCount++;
+    } catch (e) {}
+  }
+  showToast(fixes.length ? `修复完成 ${okCount}/${fixes.length}` : '没有可自动修复的项');
+  await load(true);
+  if (currentTab === 'settings') renderSettingsMode();
+};
 window.finishOnboarding = () => {
   try { localStorage.setItem('devinpp:onboardingDone', '1'); } catch (e) {}
   showToast('引导完成');
@@ -2324,6 +2383,7 @@ async function load(fromPoll = false) {
     if (!window.devinppDeviceToken) void loadUiRegistry();
     markStateOk();
     updateTabChrome();
+    renderConnBanner();
     renderSidebar();
     const active = document.activeElement;
     const userIsEditing = !!document.querySelector('#create-modal.open')
@@ -4404,6 +4464,7 @@ window.switchTab = (tab, sub) => {
   syncNavSelection();
   fitNav();
   renderCurrentTab();
+  renderConnBanner();
 };
 
 /* the leftmost titlebar control folds the whole switcher into one pop-up menu */
@@ -4676,10 +4737,10 @@ window.renderHome = function () {
   const weekly = state?.officialCloud?.quota?.weekly_percentage;
   const policyMode = state?.policy?.mode || 'off';
   let mountStrip = '';
-  if (devinApp && devinApp.status !== 'running_attached' && cta.action !== 'none') {
-    const label = { activate: '切到 Devin 桌面端', mount: '重启并挂载', launch: '启动 Devin（带增强）' }[cta.action] || '挂载增强';
-    const fn = cta.action === 'activate' ? 'desktopActivate()' : 'desktopLaunchFlow(false)';
-    mountStrip = `<div class="qstrip"><i class="chain-dot warn"></i><span style="flex:1">Devin Desktop 未挂载增强</span><button class="mp-act primary" onclick="${fn}">${label}</button></div>`;
+  const na = rt?.nextAction || null;
+  if (rt && rt.overall !== 'ready' && na && na.kind !== 'none') {
+    const naFn = { restart_mount_desktop: 'desktopLaunchFlow(false)', launch_desktop: 'desktopLaunchFlow(false)', install_service: "runDoctorFix('install_service', false, this)", inspect_doctor: "switchTab('settings','doctor')" }[na.kind] || "switchTab('settings','onboarding')";
+    mountStrip = `<div class="qstrip"><i class="chain-dot warn"></i><span style="flex:1">${esc(rt.summary || '守护未就绪')}</span><button class="mp-act primary" onclick="${naFn}">${esc(na.label)}</button></div>`;
   }
   const segMode = policyMode === 'enforce' ? (state?.policy?.requireStandardSpeed ? 'strict' : 'gentle') : 'observe';
   const cliCfg = state?.cliBridge?.config || {};
@@ -5135,7 +5196,7 @@ window.renderSettingsMode = async function () {
       subs.className = 'mp-list';
       subs.innerHTML = `<div class="mp-list-h">诊断子视图</div>
         <div class="mp-row clickable" onclick="mpServicePage()"><div class="who"><div class="mp-row-title">本地服务</div><div class="mp-row-sub">Daemon 进程 · LaunchAgent · HUD 注入器状态与修复</div></div><span class="rowtime">打开</span></div>
-        <div class="mp-row clickable" onclick="mpOnboardPage()"><div class="who"><div class="mp-row-title">上手引导</div><div class="mp-row-sub">两步完成挂载与守护配置</div></div><span class="rowtime">打开</span></div>
+        <div class="mp-row clickable" onclick="mpOnboardPage()"><div class="who"><div class="mp-row-title">上手引导</div><div class="mp-row-sub">三步完成挂载与守护配置</div></div><span class="rowtime">打开</span></div>
         <div class="mp-row clickable" onclick="mpProofsPage()"><div class="who"><div class="mp-row-title">运行证据</div><div class="mp-row-sub">探测、接管与守护的运行记录</div></div><span class="rowtime">打开</span></div>`;
       page.appendChild(subs);
     }
@@ -5190,8 +5251,28 @@ if (initialTab.startsWith('session-')) {
   switchTab('home');
   load();
 }
+// first-run landing: when setup is verifiably incomplete and the wizard was never
+// finished, the wizard IS the home page. regressions after completion are covered
+// by the state-driven banner + home health card instead.
+if (!initialHash && !initialParams.get('tab')) {
+  try {
+    if (!localStorage.getItem('devinpp:onboardingDone')) {
+      Promise.resolve(load(true)).then(() => {
+        const overall = (state?.runtimeHealth || latestHealth?.runtimeHealth || {}).overall;
+        if (overall && overall !== 'ready' && currentTab === 'home') switchTab('settings', 'onboarding');
+      }).catch(() => {});
+    }
+  } catch (e) {}
+}
 setInterval(() => { if (currentTab === 'sessions') load(true); }, 3000);
 setInterval(() => { pollHealth(); }, 4000);
+setInterval(() => {
+  if (document.hidden) return;
+  if (currentTab !== 'settings' || settingsSub !== 'onboarding') return;
+  if ((window.__onboardBusyUntil || 0) > Date.now()) return;
+  if (window.__onboardAllReady) return;
+  renderOnboardingPage();
+}, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollHealth(); load(true); } });
 pollHealth();
 let devinppEvents = null;
