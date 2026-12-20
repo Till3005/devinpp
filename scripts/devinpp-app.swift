@@ -146,7 +146,7 @@ final class TrayViewController: NSViewController, WKNavigationDelegate, WKScript
     // outside click before it closes, so followsWindowActiveState would die flat.
     // TRAY_MATERIAL env picks the backdrop for tuning: none|popover|hudWindow|
     // toolTip|contentBackground|underWindowBackground|fullScreenUI|menu
-    let frame = NSRect(x: 0, y: 0, width: 440, height: 660)
+    let frame = NSRect(x: 0, y: 0, width: 360, height: 660)
     let root: NSView
     let matName = ProcessInfo.processInfo.environment["TRAY_MATERIAL"] ?? "none"
     if matName == "none" {
@@ -595,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // window stays opaque no matter what the content does, which is why the
     // wallpaper never refracted through. isOpaque=false + clear background is
     // what lets the .behindWindow vibrancy reach the desktop.
-    trayPanel = TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 660), styleMask: [.borderless], backing: .buffered, defer: false)
+    trayPanel = TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 660), styleMask: [.borderless], backing: .buffered, defer: false)
     trayPanel.isOpaque = false
     trayPanel.backgroundColor = .clear
     // spec lists hasShadow=false for glass windows; kept true deliberately —
